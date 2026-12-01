@@ -1,0 +1,89 @@
+recipe_version = 1
+
+[windows.band1]
+range_nm = [1598.0, 1683.0]
+continuum_degree = 3
+continuum = "post_ils"
+emission = "none"
+states = [
+    "co2_strat", "co2_ft", "co2_bl",
+    "ch4_strat", "ch4_ft", "ch4_bl",
+    "h2o_strat", "h2o_ft", "h2o_bl",
+]
+
+[solver]
+algorithm = "safeguarded_gauss_newton"
+max_iter = 20
+tolerance = 0.0001
+
+[states.co2_strat]
+kind = "scale"
+species = "CO2"
+unit = "1"
+mean = 1.0
+sigma = 0.005
+pressure_hpa = [0.0, 192.0]
+
+[states.co2_ft]
+kind = "scale"
+species = "CO2"
+unit = "1"
+mean = 1.0
+sigma = 0.01
+pressure_hpa = [192.0, 800.0]
+
+[states.co2_bl]
+kind = "scale"
+species = "CO2"
+unit = "1"
+mean = 1.0
+sigma = 0.05
+pressure_hpa = [800.0, 1100.0]
+
+[states.ch4_strat]
+kind = "scale"
+species = "CH4"
+unit = "1"
+mean = 1.0
+sigma = 0.005
+pressure_hpa = [0.0, 192.0]
+
+[states.ch4_ft]
+kind = "scale"
+species = "CH4"
+unit = "1"
+mean = 1.0
+sigma = 0.01
+pressure_hpa = [192.0, 800.0]
+
+[states.ch4_bl]
+kind = "scale"
+species = "CH4"
+unit = "1"
+mean = 1.0
+sigma = 0.05
+pressure_hpa = [800.0, 1100.0]
+
+[states.h2o_strat]
+kind = "scale"
+species = "H2O"
+unit = "1"
+mean = 1.0
+sigma = 0.2
+pressure_hpa = [0.0, 192.0]
+
+[states.h2o_ft]
+kind = "scale"
+species = "H2O"
+unit = "1"
+mean = 1.0
+sigma = 0.5
+pressure_hpa = [192.0, 800.0]
+
+[states.h2o_bl]
+kind = "scale"
+species = "H2O"
+unit = "1"
+mean = 1.0
+sigma = 0.5
+pressure_hpa = [800.0, 1100.0]

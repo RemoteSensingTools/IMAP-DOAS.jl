@@ -1,0 +1,6 @@
+run_version = 1
+recipe = "recipe.toml"
+scene = "two_layers.h5"
+output = "result.h5"
+backend = "cpu"
+precision = "Float64"

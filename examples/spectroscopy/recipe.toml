@@ -1,0 +1,19 @@
+recipe_version = 1
+
+[windows.co2]
+range_nm = [1612.0, 1614.0]
+continuum_degree = 1
+continuum = "pre_ils"
+emission = "none"
+states = ["co2_scale"]
+
+[states.co2_scale]
+kind = "scale"
+species = "CO2"
+mean = 1.0
+sigma = 0.4
+
+[spectroscopy.CO2]
+source = "hitran"
+edition = "synthetic example"
+file = "co2_example.par"

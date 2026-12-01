@@ -1,0 +1,24 @@
+[deps]
+TOML = "fa267f1f-6049-4f14-aa54-33bafae1ed76"
+AtmosphericAbsorption = "e0e35e18-ffce-4906-90bd-929a5e163038"
+Documenter = "e30172f5-a6a5-5a46-863b-614d45cd2de4"
+Printf = "de0858da-6303-5e67-8744-51eddeeeb8d7"
+Statistics = "10745b16-79ce-11e8-11f9-7d13ad32a3b2"
+Aqua = "4c88cf16-eb10-579e-8560-4a9242c79595"
+JET = "c3a54625-cd67-489e-a8e7-0a5a0ff4e31b"
+ExplicitImports = "7d51a73a-1435-4ff3-83d9-f097790105c7"
+HDF5 = "f67ccb44-e63f-5c2f-98bd-6dc0ccc4ba2f"
+LinearAlgebra = "37e2e46d-f89d-539d-b4ee-838fcccc9c8e"
+Test = "8dfed614-e22c-5e08-85e1-65c5234f0b40"
+IMAPDOAS = "a88d4489-87aa-4a26-933b-8d6408b74e03"
+OptimalEstimation = "8b9d75e2-f43c-48c3-b960-67e08bc0a1b3"
+[sources]
+AtmosphericAbsorption = {path="../../AtmosphericAbsorption.jl"}
+IMAPDOAS = {path = ".."}
+OptimalEstimation = {path = "../../OptimalEstimation"}
+[compat]
+AtmosphericAbsorption = "0.1"
+Documenter = "1"
+Aqua = "0.8"
+JET = "0.11"
+ExplicitImports = "1"

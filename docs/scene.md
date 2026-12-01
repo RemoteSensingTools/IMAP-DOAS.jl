@@ -1,0 +1,23 @@
+# Spectral data interface
+
+A scene file is HDF5. Array dimensions below use Julia order; reverse the dimension order when writing multidimensional datasets with h5py. Each recipe window has a group `/windows/<window ID>`. Observations that share an instrument and atmospheric basis can occupy multiple columns in one group. For changing optics, use `/soundings/<key>/windows/<window ID>` with one observation per group. Sounding keys sort lexically. For sequential shift priors, supply positive integer `frame` and `footprint` attributes on each sounding, and store keys in acquisition order.
+
+| Dataset in each window | Dimensions and convention |
+|---|---|
+| `wavelength_nm`, `detector_nm` | Ascending fine-grid and detector wavelengths in vacuum nm. The recipe selects detector centers in its closed fit interval. |
+| `solar`, optional `solar_wavelength_nm` | Incident spectrum on its own ascending grid, defaulting to the fine grid. Include absolute radiometric and geometric normalization in this input as required by the retrieval. |
+| `response` | Detector × fine-grid integration weights. Each row integrates a constant to one. For sparse matrices, use a group with one-based Julia CSC arrays `colptr`, `rowval`, and `nzval`. |
+| `ils_delta_nm`, `ils_response` | Sample × detector tables, used with `instrument = "measured"`. Delta is relative to each detector center. |
+| `radiance`, `noise_sigma` | Detector × observation, or vectors for one observation. Both must use the same radiometric normalization. Nonfinite radiances and nonpositive or nonfinite uncertainties are masked. |
+| `pressure_hpa`, `optical_depth/<species>` | Layer pressures and per-layer prior vertical optical depths (absorption wavelength × layer). Optional `absorption_wavelength_nm` defaults to the fine grid. A gas prior scale of one reproduces the supplied depths. |
+| `incident_airmass`, `viewing_airmass` | Nonnegative path multipliers, scalar or one value per observation, default one per leg. A slant optical-depth fixture can provide the fractional contribution of each leg. |
+| `telluric_doppler_factor`, `solar_doppler_factor` | Positive dimensionless factors, default one. After applying the fitted detector shift, divide by the telluric factor for gas sampling and by the product for solar sampling. |
+| `sif_shape`, `sif_reference_nm` | Optional tabulated shape on the fine grid, normalized at the recipe reporting wavelength. The default shape is flat. |
+| `pressure_edges_hpa`, `optical_depth_quadratic/<species>` | An effective reflecting boundary integrates each layer to a fraction `f`. The partial depth is `f * total + (f^2 - f) * quadratic`, with zero curvature by default. Edges must increase from top to bottom. Include any allowed below-surface optical-path extension in the supplied layers. |
+| `dry_air_column`, `prior_vmr/<species>` | Dry molecules cm⁻² and dry mole fraction by layer. Their presence enables dry mole fractions, column uncertainties, and vertical columns in molecules cm⁻². |
+| `cross_section_cm2/<species>`, `temperature_k` | The tabulated cross-section provider uses a wavelength × layer array in cm² per molecule. External spectroscopy models use layer temperatures in kelvin, pressure in hPa, dry columns and prior mole fractions. An ABSCO table with multiple broadening nodes also requires a layer profile in `broadener_vmr/<species>` (mole fraction). |
+| `prior_mean/<state>`, `prior_sigma/<state>`, `prior_upper/<state>` | Optional sounding-specific values in the recipe state coordinates. `h2o_anchor_kg_m2` converts the previous OCO water-column warm start to the current log-scale coordinate. |
+
+Provide solar and absorption tables covering the nonzero ILS response at the allowed shifts and Doppler factors. Linear interpolation uses constant endpoint continuation outside each table. The OCO reference fixture retains its original spectroscopy margins and endpoint convention.
+
+The result HDF5 group `/soundings/<scene index>/<window IDs>/<observation index>` stores state names, units, estimates, full covariance and averaging kernel, mask, modeled spectrum, observation-minus-model residual, reduced chi-square, degrees of freedom for signal `tr(A)`, and convergence status. Reduced chi-square divides the squared whitened residual norm by `n_valid − tr(A)`. Spectral arrays concatenate the selected detectors in the listed window order. The output includes the resolved nonlinear prior and initial guess so the shift chain can be audited. The root records backend, precision, recipe text and digest, and the scene path and digest. Science fixtures include the independent input provenance.

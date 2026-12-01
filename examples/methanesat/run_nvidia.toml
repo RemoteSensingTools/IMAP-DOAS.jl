@@ -1,0 +1,6 @@
+run_version = 1
+recipe = "recipe.toml"
+scene = "band1.h5"
+output = "result_nvidia.h5"
+backend = "cuda"
+precision = "Float64"

@@ -1,0 +1,17 @@
+#!/usr/bin/env julia
+using IMAPDOAS
+
+if length(ARGS)==2 && first(ARGS) in ("validate","run")
+    using TOML: parsefile
+    path = last(ARGS)
+    if haskey(parsefile(path),"run_version")
+        config = read_run(path)
+        if config.backend isa NVIDIA
+            using CUDA
+        end
+        if any(w->w.instrument isa IMAPDOAS.MeasuredResponse,config.recipe.windows)
+            using InstrumentOperator
+        end
+    end
+end
+IMAPDOAS.main(ARGS)

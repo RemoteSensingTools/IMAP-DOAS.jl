@@ -1,0 +1,14 @@
+[deps]
+AtmosphericAbsorption = "e0e35e18-ffce-4906-90bd-929a5e163038"
+HDF5 = "f67ccb44-e63f-5c2f-98bd-6dc0ccc4ba2f"
+CUDA = "052768ef-5323-5732-b1bb-66c8b64840ba"
+IMAPDOAS = "a88d4489-87aa-4a26-933b-8d6408b74e03"
+OptimalEstimation = "8b9d75e2-f43c-48c3-b960-67e08bc0a1b3"
+[sources]
+AtmosphericAbsorption = {path="../../../AtmosphericAbsorption.jl"}
+IMAPDOAS = {path="../.."}
+OptimalEstimation = {path="../../../OptimalEstimation"}
+[compat]
+AtmosphericAbsorption = "0.1"
+HDF5 = "0.17"
+CUDA = "5"

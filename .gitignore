@@ -1,0 +1,4 @@
+/Manifest.toml
+/examples/**/result*.h5
+/test/Manifest.toml
+/examples/cuda/Manifest.toml

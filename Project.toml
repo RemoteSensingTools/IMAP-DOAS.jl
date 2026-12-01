@@ -1,0 +1,45 @@
+name = "IMAPDOAS"
+uuid = "a88d4489-87aa-4a26-933b-8d6408b74e03"
+version = "0.1.0"
+
+[deps]
+AtmosphericAbsorption = "e0e35e18-ffce-4906-90bd-929a5e163038"
+HDF5 = "f67ccb44-e63f-5c2f-98bd-6dc0ccc4ba2f"
+KernelAbstractions = "63c18a36-062a-441e-b654-da1e3ab1ce7c"
+LinearAlgebra = "37e2e46d-f89d-539d-b4ee-838fcccc9c8e"
+OptimalEstimation = "8b9d75e2-f43c-48c3-b960-67e08bc0a1b3"
+SHA = "ea8e919c-243c-51af-8825-aaa63cd721ce"
+SparseArrays = "2f01184e-e22b-5df5-ae63-d93ebab69eaf"
+TOML = "fa267f1f-6049-4f14-aa54-33bafae1ed76"
+
+[weakdeps]
+CUDA = "052768ef-5323-5732-b1bb-66c8b64840ba"
+InstrumentOperator = "9e589c1b-9e01-4e00-831a-aa39ce86e3ef"
+
+[extensions]
+IMAPDOASCUDAExt = "CUDA"
+IMAPDOASInstrumentOperatorExt = "InstrumentOperator"
+
+[sources]
+AtmosphericAbsorption = {path = "../AtmosphericAbsorption.jl"}
+OptimalEstimation = {path = "../OptimalEstimation"}
+
+[compat]
+AtmosphericAbsorption = "0.1"
+CUDA = "5"
+HDF5 = "0.17"
+InstrumentOperator = "0.1.4"
+KernelAbstractions = "0.9"
+LinearAlgebra = "1"
+OptimalEstimation = "0.2"
+SHA = "0.7"
+SparseArrays = "1"
+TOML = "1"
+Test = "1"
+julia = "1.12"
+
+[extras]
+Test = "8dfed614-e22c-5e08-85e1-65c5234f0b40"
+
+[targets]
+test = ["Test"]
