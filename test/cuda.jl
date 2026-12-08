@@ -171,6 +171,9 @@ end
     end
     @testset "MethaneSAT" begin
         for file in ("run.toml", "run_aod025.toml")
+            # The MethaneSAT scenes are not distributed with the repository; skip when absent.
+            scene = joinpath(EXAMPLES,"methanesat",parsefile(joinpath(EXAMPLES,"methanesat",file))["scene"])
+            isfile(scene) || (@test_skip isfile(scene); continue)
             run = read_run(joinpath(EXAMPLES,"methanesat",file))
             compare_backends("MethaneSAT $(basename(run.scene))",run)
             compare_float32("MethaneSAT $(basename(run.scene))",run)
