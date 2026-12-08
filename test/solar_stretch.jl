@@ -1,5 +1,5 @@
 using IMAPDOAS, LinearAlgebra, Test
-import OptimalEstimation as OE
+import OptimalEstimationRetrievals as OE
 
 function check_solar_stretch(backend; precision=Float64, coordinate=SolarStretch())
     velocity = coordinate isa ResidualSolarVelocity

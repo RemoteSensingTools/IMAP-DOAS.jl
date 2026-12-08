@@ -1,5 +1,5 @@
 using IMAPDOAS, HDF5, Test
-import OptimalEstimation as OE
+import OptimalEstimationRetrievals as OE
 import AtmosphericAbsorption as AA
 
 @testset "A composed model drives the same retrieval as TOML" begin

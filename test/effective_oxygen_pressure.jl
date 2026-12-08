@@ -1,6 +1,6 @@
 using IMAPDOAS, LinearAlgebra, Test, TOML
 import AtmosphericAbsorption as AA
-import OptimalEstimation as OE
+import OptimalEstimationRetrievals as OE
 
 @testset "Effective reflecting pressure" begin
     path = EffectiveOxygenPath()

@@ -1,5 +1,5 @@
 using IMAPDOAS, LinearAlgebra, Test
-import OptimalEstimation as OE
+import OptimalEstimationRetrievals as OE
 
 function check_wavelength_calibration(backend; precision=Float64)
     window = Window(:calibration; range_nm=(769.6,771.2), reference_nm=770.0,

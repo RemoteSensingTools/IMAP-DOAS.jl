@@ -10,7 +10,7 @@ using SparseArrays: sparse, SparseMatrixCSC
 using SHA: sha256
 import TOML
 using TOML: parsefile
-import OptimalEstimation as OE
+import OptimalEstimationRetrievals as OE
 import AtmosphericAbsorption as AA
 import RetrievalIO
 import Dates

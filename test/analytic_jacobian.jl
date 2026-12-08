@@ -3,7 +3,7 @@
 using IMAPDOAS, LinearAlgebra, Test, HDF5
 import KernelAbstractions as KA
 using KernelAbstractions: @kernel, @index
-import OptimalEstimation as OE
+import OptimalEstimationRetrievals as OE
 const IJac = IMAPDOAS
 
 """

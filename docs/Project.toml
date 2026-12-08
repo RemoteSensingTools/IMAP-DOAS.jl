@@ -3,17 +3,17 @@ AtmosphericAbsorption = "e0e35e18-ffce-4906-90bd-929a5e163038"
 Documenter = "e30172f5-a6a5-5a46-863b-614d45cd2de4"
 DocumenterVitepress = "4710194d-e776-4893-9690-8d956a29c365"
 IMAPDOAS = "a88d4489-87aa-4a26-933b-8d6408b74e03"
-OptimalEstimation = "8b9d75e2-f43c-48c3-b960-67e08bc0a1b3"
+OptimalEstimationRetrievals = "8b9d75e2-f43c-48c3-b960-67e08bc0a1b3"
 
 [sources]
 AtmosphericAbsorption = {path = "../../AtmosphericAbsorption.jl"}
 IMAPDOAS = {path = ".."}
-OptimalEstimation = {path = "../../OptimalEstimation"}
+OptimalEstimationRetrievals = {path = "../../OptimalEstimation"}
 
 [compat]
-AtmosphericAbsorption = "0.1"
+AtmosphericAbsorption = "0.2"
 Documenter = "1"
 DocumenterVitepress = "0.2.7"
 IMAPDOAS = "0.1"
-OptimalEstimation = "0.2"
+OptimalEstimationRetrievals = "0.1"
 julia = "1.12"

@@ -1,5 +1,5 @@
 using IMAPDOAS, LinearAlgebra, Test
-import OptimalEstimation as OE
+import OptimalEstimationRetrievals as OE
 const IStack = IMAPDOAS
 
 # Independent single-sounding scenes in the 758–759 nm window. Each sounding has

@@ -11,7 +11,7 @@ JET = "c3a54625-cd67-489e-a8e7-0a5a0ff4e31b"
 KernelAbstractions = "63c18a36-062a-441e-b654-da1e3ab1ce7c"
 LinearAlgebra = "37e2e46d-f89d-539d-b4ee-838fcccc9c8e"
 NCDatasets = "85f8d34a-cbdd-5861-8df4-14fed0d494ab"
-OptimalEstimation = "8b9d75e2-f43c-48c3-b960-67e08bc0a1b3"
+OptimalEstimationRetrievals = "8b9d75e2-f43c-48c3-b960-67e08bc0a1b3"
 Printf = "de0858da-6303-5e67-8744-51eddeeeb8d7"
 SHA = "ea8e919c-243c-51af-8825-aaa63cd721ce"
 SparseArrays = "2f01184e-e22b-5df5-ae63-d93ebab69eaf"
@@ -23,11 +23,11 @@ Test = "8dfed614-e22c-5e08-85e1-65c5234f0b40"
 AtmosphericAbsorption = {path = "../../AtmosphericAbsorption.jl"}
 IMAPDOAS = {path = ".."}
 InstrumentOperator = {path = "../../InstrumentOperator.jl"}
-OptimalEstimation = {path = "../../OptimalEstimation"}
+OptimalEstimationRetrievals = {path = "../../OptimalEstimation"}
 
 [compat]
 Aqua = "0.8"
-AtmosphericAbsorption = "0.1"
+AtmosphericAbsorption = "0.2"
 Documenter = "1"
 ExplicitImports = "1"
 InstrumentOperator = "0.1.4"

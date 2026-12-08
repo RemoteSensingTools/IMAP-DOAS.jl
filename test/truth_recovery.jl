@@ -1,5 +1,5 @@
 using IMAPDOAS, LinearAlgebra, Test, HDF5
-import OptimalEstimation as OE
+import OptimalEstimationRetrievals as OE
 
 # A 758 nm window with analytic solar and H₂O lines, a finite instrument
 # response, a first-degree continuum and flat SIF; the second sounding adds

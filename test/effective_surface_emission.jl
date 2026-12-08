@@ -1,6 +1,6 @@
 using IMAPDOAS, LinearAlgebra, Test
 import AtmosphericAbsorption as AA
-import OptimalEstimation as OE
+import OptimalEstimationRetrievals as OE
 
 function check_effective_surface_emission(backend; precision=Float64)
     center, gaussian_hwhm = 770.108, 0.002

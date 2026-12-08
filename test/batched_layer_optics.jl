@@ -1,5 +1,5 @@
 using IMAPDOAS, LinearAlgebra, Test
-import OptimalEstimation as OE
+import OptimalEstimationRetrievals as OE
 const IBatch = IMAPDOAS
 
 # Defers on every backend, so the batched sums also run on CPU matrices.

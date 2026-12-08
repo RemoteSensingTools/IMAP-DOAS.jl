@@ -1,5 +1,5 @@
 using IMAPDOAS, LinearAlgebra, Test
-import OptimalEstimation as OE
+import OptimalEstimationRetrievals as OE
 
 # Two profile modes and a log scale of CO₂; also an analytic Jacobian fixture.
 function profile_mode_problem(; precision=Float64)

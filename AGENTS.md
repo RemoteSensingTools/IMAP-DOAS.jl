@@ -11,7 +11,7 @@ This guide is for changing the code. To run a retrieval, start with the [executa
 
 ## Set up a development checkout
 
-Use Julia 1.12 from the package root. This development checkout expects `AtmosphericAbsorption.jl` and `OptimalEstimation` in sibling directories. The modern CUDA path needs `solve_batch` (revision `7fd3f9e0aa717332750fc7e898cb0e8bd68e2ea5` or a compatible descendant). Historical log fits need the local `solve_batch(...; affine_offset=true)` implementation. The four-window OCO gas fits also use the active-bound solver from the sibling development checkout on both backends. Native OCO runs and the full test environment also use the sibling `InstrumentOperator.jl` checkout.
+Use Julia 1.12 from the package root. This development checkout expects `AtmosphericAbsorption.jl` and `OptimalEstimationRetrievals` (checkout directory `OptimalEstimation`) in sibling directories. The modern CUDA path needs `solve_batch` (revision `7fd3f9e0aa717332750fc7e898cb0e8bd68e2ea5` or a compatible descendant). Historical log fits need the local `solve_batch(...; affine_offset=true)` implementation. The four-window OCO gas fits also use the active-bound solver from the sibling development checkout on both backends. Native OCO runs and the full test environment also use the sibling `InstrumentOperator.jl` checkout.
 
 ```sh
 julia --project=. -e 'using Pkg; Pkg.instantiate()'
@@ -29,7 +29,7 @@ Run the [quickstart](docs/src/index.md) before changing code. It should report a
 | Array dimensions, units, instrument or spectroscopy bindings | [Scene contract](docs/scene.md), [scene preparation](src/scene.jl) and [providers](src/providers.jl) |
 | Modeled spectrum, continuum or SIF | [Forward model](src/forward.jl). Spectroscopy and Toon synthesis belong in AtmosphericAbsorption.jl, and ILS integration in InstrumentOperator.jl. |
 | Prior center, uncertainty, units, or physical source | [Prior rules](src/priors.jl) and [fixed physical inputs](src/physical_priors.jl). Follow a prepared estimate into [scene preparation](src/scene.jl), then inspect the recorded evidence in [the prior reader](src/prior_audit.jl). |
-| Inverse problem, priors across frames, or product fields | [Retrieval](src/retrieval.jl) and [HDF5 writer](src/run.jl). The numerical MAP solver belongs in OptimalEstimation.jl. |
+| Inverse problem, priors across frames, or product fields | [Retrieval](src/retrieval.jl) and [HDF5 writer](src/run.jl). The numerical MAP solver belongs in OptimalEstimationRetrievals.jl. |
 
 For a change to priors, run the bundled case first. Check the state’s units, base center, effective center and initial value before investigating the numerical solver. Run the focused checks from the package root. They exercise physical inputs, sequence history and the HDF5 audit.
 
@@ -122,7 +122,7 @@ noise units. Use `profile_diagnostics` for posterior VMRs on the common
 pressure grid. The [transport guide](docs/src/transport.md) describes how
 another RT model supplies layer-resolved radiance before instrument sampling.
 
-Profile covariance on CPU or GPU requires the local OptimalEstimation
+Profile covariance on CPU or GPU requires the local OptimalEstimationRetrievals
 `solve_batch(...; nonlinear_prior_root=...)` implementation as well as the
 affine-term support described above.
 

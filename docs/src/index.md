@@ -4,7 +4,7 @@ IMAP-DOAS retrieves gas abundances and solar-induced fluorescence from measured 
 
 ## Fit a CO₂ column
 
-Use Julia 1.12 and the adjacent `AtmosphericAbsorption.jl` and `OptimalEstimation` checkouts described in the [repository guide](repository.md). From the IMAP-DOAS.jl checkout, install the project dependencies.
+Use Julia 1.12 and the adjacent `AtmosphericAbsorption.jl` and `OptimalEstimationRetrievals` (directory `OptimalEstimation`) checkouts described in the [repository guide](repository.md). From the IMAP-DOAS.jl checkout, install the project dependencies.
 
 ```sh
 julia --project=. -e 'using Pkg; Pkg.instantiate()'

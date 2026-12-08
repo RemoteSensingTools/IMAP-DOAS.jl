@@ -12,7 +12,7 @@ Keep quantities, data sources and statistical assumptions independent. This lets
 | Value source | `AbstractValueSource` with `Specified(value)`, `SceneField(path)`, `PhysicalEstimate(provider)` | Obtain a value by dispatch on source, quantity and typed observation context. Example providers are OCO L1B geometry and meteorology. A numerical uncertainty can also come from a specified value or a scene field. |
 | Use in retrieval | `FixedInput(source)` for a forward input; `AbstractStatePrior` with `Uninformative(initial)` and `GaussianPrior(center, uncertainty)` | A fixed input is evaluated during preparation. A Gaussian supplies a mean and standard deviation in the retrieval coordinate. An uninformative prior supplies an initial value and zero precision inside the state bounds. |
 | Sequence policy | `Independent()`, `PreviousAccepted(process_sigma, acceptance)` | Resolve the base prior for each scene, then apply an eligible earlier posterior from the same state and footprint. |
-| Resolved record | `ResolvedPrior(center, sigma, evidence)` | Pass numerical arrays to OptimalEstimation.jl and retain the evidence needed to explain them. |
+| Resolved record | `ResolvedPrior(center, sigma, evidence)` | Pass numerical arrays to OptimalEstimationRetrievals.jl and retain the evidence needed to explain them. |
 
 In Julia, `State{K,P,S}` composes a quantity kind, state prior and sequence policy. A fixed physical input can be shared by several windows.
 
