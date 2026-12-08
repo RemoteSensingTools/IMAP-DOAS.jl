@@ -1,6 +1,9 @@
 using Test, IMAPDOAS, LinearAlgebra
 import TOML
 
+# Reconstructed continuum against the forward model's basis product (Float64 on both sides).
+const HISTORICAL_CONTINUUM_RTOL = 1e-12
+
 # Integrate independent Gaussian solar, telluric and instrument profiles on a
 # 0.025 pm reference grid. A 2 pm model can converge with a biased O₂ column
 # when line centers fall between its samples, as seen on OCO-2 orbit 58704a.
@@ -138,6 +141,17 @@ function check_historical_sif(backend; precision=Float64)
         @test product.relative_sigma ≈ sqrt(covariance[4,4]) rtol=posterior_tolerance
         @test product.amplitude ≈ exp(x[1])*x[4]
         @test product.sigma_legacy ≈ exp(x[1])*product.relative_sigma
+        # The reconstructed detector-polynomial continuum in log space is the
+        # forward model's exp(P) at every detector sample, and exp(P)(1+f) with SIF.
+        window = only(only(scene.groups))
+        model = continuum_model(result,window)
+        detector = window.ref .+ Float64.(window.d)
+        reported = result.product_state
+        @test fitted_continuum(model,detector) ≈ exp.(basis*reported[1:3]) rtol=HISTORICAL_CONTINUUM_RTOL
+        @test fitted_continuum(model,detector,WithFluorescence()) ≈ exp.(basis*reported[1:3]) .* (1 + reported[4]) rtol=HISTORICAL_CONTINUUM_RTOL
+        @test only(result.continuum).with_sif.normalized ≈ only(result.continuum).no_sif.normalized*(1 + reported[4]) rtol=HISTORICAL_CONTINUUM_RTOL
+        # Detector coordinate and relative SIF through the product (all soundings, failed ones as NaN).
+        k == 1 && check_product_round_trip(recipe,scene,fit)
         @test product.reference_pixel == 54
         gradient = exp(x[1]) .* [x[4],0,0,1]
         @test product.sigma ≈ sqrt(dot(gradient,covariance,gradient)) rtol=posterior_tolerance

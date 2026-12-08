@@ -72,6 +72,9 @@ function compare_fit(fit, data, ref, window, shift)
     names = read(fit["names"])
     expected_names = vcat(["$id.P$k" for k in 0:window.degree], ["$id.sif"], window.states)
     names == expected_names || error("$id unexpected state layout: $names")
+    # States by name; the reference uses the same order (checked above and in `reference_state`).
+    shift_index = only(findall(==(shift.id),names))
+    gas_index = only(findall(==(last(window.states)),names))
     model, ref_model = read(fit["modeled"]), read(ref["fitted_radiance"])
     length(ref_model) == n || error("$id reference fitted spectrum length differs")
     x = reference_state(ref,data,id)
@@ -89,8 +92,12 @@ function compare_fit(fit, data, ref, window, shift)
     ref_prior_sigma = 1000*read(ref["shift_sigma_nm"])
     prior, sigma, initial = (read(fit[k]) for k in ("nonlinear_prior_mean","nonlinear_prior_sigma","nonlinear_initial"))
     status = attr(fit,"status")
+    # The nonlinear prior and initial vectors follow the window's nonlinear states.
+    shift_state, gas_state = (only(findall(==(s),window.states)) for s in (shift.id,last(window.states)))
     upper = IMAPDOAS.quantity(data,"prior_upper/$(shift.id)",shift.upper)
-    accepted = status == "converged" && chi2 <= shift.accept_chi2 && IMAPDOAS.inside_walk_bounds(state[end-1],shift.lower,upper)
+    # The walking prior's rule: the recipe's fit acceptance, the χ² ceiling and the bound margin.
+    accepted = Bool(read(fit["accepted"])) && chi2 <= shift.accept_chi2 &&
+               IMAPDOAS.inside_walk_bounds(state[shift_index],shift.lower,upper)
     (; window=id, channels=n, used=mask_count, mask_source, mask_equal=true, wavelength_equal=true,
        detector_pixel_checked=pixels_available, status, reference_converged=Bool(read(ref["converged"])),
        iterations=read(fit["iterations"]), reference_iterations=read(ref["iterations"]),
@@ -103,11 +110,11 @@ function compare_fit(fit, data, ref, window, shift)
        model_rms_sigma=sqrt(mean(abs2,delta)), model_max_sigma=maximum(abs,delta),
        previous_prior=Bool(attr(fit,"previous_frame_prior")), reference_previous_prior=isfinite(ref_prior_sigma),
        next_prior_accepted=accepted, reference_next_prior_accepted=Bool(read(ref["shift_chain_accepted"])),
-       shift_prior_pm=prior[1], reference_shift_prior_pm=1000*read(ref["shift_prior_nm"]),
-       shift_prior_sigma_pm=sigma[1], reference_shift_prior_sigma_pm=ref_prior_sigma,
-       shift_initial_pm=initial[1], reference_shift_initial_pm=1000*read(ref["shift_initial_nm"]),
-       shift_pm=state[end-1], reference_shift_pm=x.state[end-1],
-       gas_initial=initial[2], reference_gas_initial=x.initial_gas, gas_state=state[end], reference_gas_state=x.state[end])
+       shift_prior_pm=prior[shift_state], reference_shift_prior_pm=1000*read(ref["shift_prior_nm"]),
+       shift_prior_sigma_pm=sigma[shift_state], reference_shift_prior_sigma_pm=ref_prior_sigma,
+       shift_initial_pm=initial[shift_state], reference_shift_initial_pm=1000*read(ref["shift_initial_nm"]),
+       shift_pm=state[shift_index], reference_shift_pm=x.state[shift_index],
+       gas_initial=initial[gas_state], reference_gas_initial=x.initial_gas, gas_state=state[gas_index], reference_gas_state=x.state[gas_index])
 end
 
 function compare(scene, result, recipe, dest)

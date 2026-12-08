@@ -153,7 +153,8 @@ function score_window(io,label,scene,input,band,detector,model,truth,fixed,sourc
         for (gas,lut) in pairs(absorption)
             key = "optical_depth/$gas"
             get!(optics,key) do
-                IMAP.depth_from(lut,optics,gas,optics["absorption_wavelength_nm"],optics["pressure_hpa"])
+                IMAP.depth_from(lut,optics,gas,optics["absorption_wavelength_nm"],optics["pressure_hpa"];
+                                model.absco_interpolation)
             end
         end
         data = prepared(model,optics,scene,source)

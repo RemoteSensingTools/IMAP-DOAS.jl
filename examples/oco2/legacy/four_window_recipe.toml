@@ -4,6 +4,10 @@ recipe_version = 1
 algorithm = "safeguarded_gauss_newton"
 max_iter = 35
 tolerance = 1e-5
+# The v42_4 IDP post-processing this recipe replicates has no χ² cut; the CO₂
+# bands' bulk reduced χ² (median 3–4, 90th percentile 14–16) would otherwise
+# turn about 18 % of soundings into fit_failed ratio categories.
+acceptance_reduced_chi2_ceiling = inf
 
 [solar]
 source = "toon"

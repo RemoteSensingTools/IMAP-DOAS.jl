@@ -34,16 +34,29 @@ function physical_fit(fit,group,k,noise)
     return (;fit...,units,modeled,residual,fit_residual=fit.residual,fit_noise_sigma=noise,chi2_nminus1)
 end
 
-function sif_quality(w,status)
+# Generated linear coefficients have flat priors. The log-continuum solver
+# regularizes them with σ = LOG_CONTINUUM_LINEAR_SIGMA (the archive's
+# variance 10³⁰); products report that prior as flat, σ = Inf.
+reported_linear_prior_sigma(space) = Inf
+
+# Scenes without a radiance scale carry physical radiance.
+scene_radiance_scale(scale) = isfinite(scale) ? Float64(scale) : 1.0
+
+# A converged fit that the acceptance policy rejects (reduced-χ² ceiling) is
+# `not_accepted`; other rejected fits report their solver status.
+unaccepted_reason(status) = status == OE.BatchConverged ? :not_accepted : batch_status(status)
+
+# `accepted` is the recipe's fit-acceptance decision (`accepted_fit`).
+function sif_quality(w,status,accepted)
     requested = w.sif_requested
     fitted = !(w.w.emission isa NoEmission)
-    usable = fitted && status === :converged
-    reason = !requested ? :not_requested : !fitted ? :fire : usable ? :usable : status
+    usable = fitted && accepted
+    reason = !requested ? :not_requested : !fitted ? :fire : usable ? :usable : unaccepted_reason(status)
     return (;window=w.w.id,requested,usable,reason)
 end
 
-function sif_product(::RadianceSpace,w,names,x,covariance,status)
-    quality = sif_quality(w,status)
+function sif_product(::RadianceSpace,w,names,x,covariance,status,accepted)
+    quality = sif_quality(w,status,accepted)
     missing_value = eltype(x)(NaN)
     i = findfirst(==(w.w.id * ".sif"),names)
     amplitude = quality.usable && !isnothing(i) ? x[i] : missing_value
@@ -51,8 +64,8 @@ function sif_product(::RadianceSpace,w,names,x,covariance,status)
     return (;quality...,amplitude,sigma)
 end
 
-function sif_product(::LogRadianceSpace,w,names,x,covariance,status)
-    quality = sif_quality(w,status)
+function sif_product(::LogRadianceSpace,w,names,x,covariance,status,accepted)
+    quality = sif_quality(w,status,accepted)
     missing_value = eltype(x)(NaN)
     pixel = historical_reference_pixel(w)
     if !quality.usable
@@ -63,7 +76,7 @@ function sif_product(::LogRadianceSpace,w,names,x,covariance,status)
     j = only(findall(==(f.id),names))
     # Evaluate the continuum at the reported detector. Even-order Legendre
     # and Chebyshev terms can contribute there, including to its uncertainty.
-    mid = length(w.d) ÷ 2 + 1
+    mid = middle_index(w.d)
     family = w.w.polynomial.basis
     half = eltype(w.d)((w.w.range_nm[2]-w.w.range_nm[1])/2)
     u = continuum_coordinate(family,w,mid,half)

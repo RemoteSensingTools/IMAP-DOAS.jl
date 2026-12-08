@@ -43,8 +43,9 @@ import AtmosphericAbsorption as AA
         port = AA.HitranPort(path;edition="synthetic")
         raw_models = [AA.LineByLineModel(AA.load_lines(port;mol=:CO2,iso=i);architecture=AA.CPU()) for i in 1:2]
         enrichment = 1.8
-        reference_depth = optical_depth(raw_models[1],λ,p,t,dry.*vmr) +
-                          optical_depth(raw_models[2],λ,p,t,enrichment.*dry.*vmr)
+        # Line-by-line models: no ABSCO lookup applies.
+        reference_depth = optical_depth(raw_models[1],λ,p,t,dry.*vmr;absco_interpolation=nothing) +
+                          optical_depth(raw_models[2],λ,p,t,enrichment.*dry.*vmr;absco_interpolation=nothing)
         data["radiance"] = vec(exp.(-1.2 .* sum(reference_depth;dims=2)))
         state = State(:minor,GasScale();species=minor,lower=0.1,upper=3.0)
         w = Window(:co2;range_nm=extrema(λ),fixed_gases=(main,),states=(:minor,),path=DirectSun())

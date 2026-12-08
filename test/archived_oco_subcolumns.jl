@@ -1,6 +1,8 @@
 using IMAPDOAS, LinearAlgebra, Test
 
-@testset "Archived OCO subcolumns in multiplier and amount coordinates" begin
+# Archived OCO subcolumns of H₂O and CO₂ with independent layer optics; also an
+# analytic Jacobian fixture.
+function archived_subcolumn_problem(; precision=Float64)
     λ = collect(range(1600.,1601.;length=100))
     n = length(λ)
     line(center) = exp.(-((λ .- center) ./ 0.04).^2)
@@ -15,10 +17,15 @@ using IMAPDOAS, LinearAlgebra, Test
     water_line(p) = 1e-23 .* (line(1600.17) .+ (p/1000) .* line(1600.84))
     pressures = [10.,1300.]
     temperatures = [200.,300.]
-    cube = [water_line(p)[i] * (1 + 20broadener)
-            for i in n:-1:1,broadener in [0.,0.2],_ in temperatures,p in pressures]
+    # The table holds one node beyond each end of the window, which the default
+    # Catmull–Rom ABSCO lookup reads; its interior nodes are the window samples.
+    λtable = [2λ[1]-λ[2]; λ; 2λ[end]-λ[end-1]]
+    table_line(center) = exp.(-((λtable .- center) ./ 0.04).^2)
+    water_table(p) = 1e-23 .* (table_line(1600.17) .+ (p/1000) .* table_line(1600.84))
+    cube = [water_table(p)[i] * (1 + 20broadener)
+            for i in reverse(eachindex(λtable)),broadener in [0.,0.2],_ in temperatures,p in pressures]
     IMAA = IMAPDOAS.AA
-    spectroscopy = IMAA.AbscoLUT(1,0,reverse(1e7 ./ λ),pressures,repeat(temperatures,1,2),[0.,0.2],cube;architecture=IMAA.CPU())
+    spectroscopy = IMAA.AbscoLUT(1,0,reverse(1e7 ./ λtable),pressures,repeat(temperatures,1,2),[0.,0.2],cube;architecture=IMAA.CPU())
     # The effective centers are 108, 371, 648, 980, 1207.5 and 1160 hPa.
     # At 0.8*1160 only layers 4 and 6 are in the lower water group.
     # The 350 and 700 hPa carbon layers contribute to both adjacent groups.
@@ -46,7 +53,13 @@ using IMAPDOAS, LinearAlgebra, Test
     co2 = GasProfile(:carbon,:CO2,ArchivedOCOSubcolumns(((0.,0.35),(0.35,0.7),(0.7,1.)));prior=ProfilePrior(ones(3),Sc))
     window = Window(:co2;range_nm=extrema(λ),continuum_degree=0,continuum=AfterILS(),states=(h2o,co2))
     model = RetrievalModel((window,h2o,co2);spectroscopy=(H2O=spectroscopy,))
-    scene = prepare(model,Dict("co2"=>g))
+    scene = prepare(model,Dict("co2"=>g);precision)
+    return NamedTuple(Base.@locals())
+end
+
+@testset "Archived OCO subcolumns in multiplier and amount coordinates" begin
+    (; λ, n, dry, water, pressure, water_amount, carbon_amount, τw, sum_layers, water_layers, carbon_layers,
+       τ, amount, response, air_mass, truth, σ, modeled, g, Sc, model, scene, spectroscopy) = archived_subcolumn_problem()
     prepared = only(only(scene.groups))
     @test prepared.coefficients ≈ τ rtol=5e-14
     @test all(iszero,prepared.fixed)
@@ -113,7 +126,8 @@ using IMAPDOAS, LinearAlgebra, Test
     signed_dry[2] *= -1
     signed = merge(working,Dict("dry_air_column"=>signed_dry))
     @test_throws "negative dry-air layer weights" prepare(recipe,Dict("co2"=>signed))
-    @test_throws "gas columns must be finite and nonnegative" optical_depth(spectroscopy,λ,pressure,fill(250.,6),signed_dry .* water)
+    @test_throws "gas columns must be finite and nonnegative" optical_depth(spectroscopy,λ,pressure,fill(250.,6),signed_dry .* water;
+                                                                                        model.absco_interpolation)
     signed["oco_atmosphere"] = "oco_v42_4"
     signed_window = only(only(prepare(model,Dict("co2"=>signed)).groups))
     signed_water = copy(τw)

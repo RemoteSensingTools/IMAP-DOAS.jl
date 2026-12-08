@@ -105,7 +105,7 @@ function comparison_rows(scenes,fits)
             map(variants) do v
                 fit = v.fits[j]
                 T = promote_type(eltype(fit.residual),eltype(σ))
-                rms = fit.status===:converged && any(common) ?
+                rms = fit.accepted && any(common) ?
                     sqrt(sum(abs2,fit.residual[v.order[common]] ./ σ[common])/count(common)) : T(NaN)
                 (;model=v.model,windows=ids,sounding=j,status=fit.status,
                     channels=count(fit.mask),common_channels=count(common),dof=fit.dof,

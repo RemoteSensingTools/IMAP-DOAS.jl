@@ -59,7 +59,7 @@ struct ComponentPriorProvider end
     @test diagnostics(4).protected == [true,false]
     @test diagnostics(5).protected == [false,false]
 
-    raw_state = State("unsafe",Shift(),"","nm",(0.,Inf),Uninformative(),Independent(),false,-5.,5.,0.05)
+    raw_state = State("unsafe",Shift(),"","nm",(0.,Inf),Uninformative(),Independent(),false,-5.,5.,0.05,RecipeFirstGuess())
     @test_throws "unit must be pm" IMAPDOAS.validate_state_options(raw_state)
     @test_throws "nonnegative integer" Window("unsafe",(758.,759.),758.5,-1,BeforeILS(),NoEmission(),String[],String[],
                         instrument,ReflectedSun(),nothing,nothing,RadianceSpace())

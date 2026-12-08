@@ -1,7 +1,8 @@
 using IMAPDOAS, LinearAlgebra, Test
 import OptimalEstimation as OE
 
-function check_profile_modes_physics(backend; precision=Float64)
+# Two profile modes and a log scale of CO₂; also an analytic Jacobian fixture.
+function profile_mode_problem(; precision=Float64)
     # The upper edges 400 and 700 belong to the pressure interval ending there.
     # The ordinary log scale is disjoint from the modes, including at 150 hPa.
     pressure = [100.0,150.0,400.0,700.0,900.0,1080.0]
@@ -37,6 +38,12 @@ function check_profile_modes_physics(backend; precision=Float64)
         "dry_air_column"=>dry,"prior_vmr/CO2"=>vmr,"incident_airmass"=>incident,
         "viewing_airmass"=>viewing,"radiance"=>observations,"noise_sigma"=>fill(0.001,size(observations)))
     scene = prepare(recipe,Dict("profile"=>data);precision)
+    return NamedTuple(Base.@locals())
+end
+
+function check_profile_modes_physics(backend; precision=Float64)
+    (; pressure, U, modes, upper, window, recipe, R, incident, viewing, τ, dry, vmr, truth, injected_factors, data, scene) =
+        profile_mode_problem(;precision)
     prepared = only(only(scene.groups))
     modeled_reference = R*exp.(-(incident+viewing).*vec(sum(τ;dims=2)))
     @test simulate(scene,[1.0],zeros(3)) ≈ modeled_reference atol=(precision === Float32 ? 2e-6 : 1e-12)

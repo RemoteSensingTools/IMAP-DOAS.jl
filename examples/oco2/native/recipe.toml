@@ -1,5 +1,11 @@
 recipe_version = 1
 
+[solver]
+# One ceiling serves all three windows. The CO₂ bands' bulk reduced χ² runs
+# at 3–4 (90th percentile 14–16), so the default 10 would reject about 18 %
+# of their fits; 50 still removes gross failures in the far-red window.
+acceptance_reduced_chi2_ceiling = 50.0
+
 [solar]
 source = "toon"
 file = "solar_merged.108.gz"

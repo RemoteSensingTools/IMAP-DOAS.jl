@@ -1,19 +1,22 @@
 [deps]
-NVTX = "5da4648a-3479-48b8-97b9-01cb529c0a1f"
-InstrumentOperator = "9e589c1b-9e01-4e00-831a-aa39ce86e3ef"
 AtmosphericAbsorption = "e0e35e18-ffce-4906-90bd-929a5e163038"
-HDF5 = "f67ccb44-e63f-5c2f-98bd-6dc0ccc4ba2f"
 CUDA = "052768ef-5323-5732-b1bb-66c8b64840ba"
+HDF5 = "f67ccb44-e63f-5c2f-98bd-6dc0ccc4ba2f"
 IMAPDOAS = "a88d4489-87aa-4a26-933b-8d6408b74e03"
+InstrumentOperator = "9e589c1b-9e01-4e00-831a-aa39ce86e3ef"
+KernelAbstractions = "63c18a36-062a-441e-b654-da1e3ab1ce7c"
+NVTX = "5da4648a-3479-48b8-97b9-01cb529c0a1f"
 OptimalEstimation = "8b9d75e2-f43c-48c3-b960-67e08bc0a1b3"
+
 [sources]
-InstrumentOperator = {path="../../../InstrumentOperator.jl"}
-AtmosphericAbsorption = {path="../../../AtmosphericAbsorption.jl"}
-IMAPDOAS = {path="../.."}
-OptimalEstimation = {path="../../../OptimalEstimation"}
+AtmosphericAbsorption = {path = "../../../AtmosphericAbsorption.jl"}
+IMAPDOAS = {path = "../.."}
+InstrumentOperator = {path = "../../../InstrumentOperator.jl"}
+OptimalEstimation = {path = "../../../OptimalEstimation"}
+
 [compat]
-NVTX = "1"
-InstrumentOperator = "0.1.4"
 AtmosphericAbsorption = "0.1"
-HDF5 = "0.17"
 CUDA = "5"
+HDF5 = "0.17"
+InstrumentOperator = "0.1.4"
+NVTX = "1"

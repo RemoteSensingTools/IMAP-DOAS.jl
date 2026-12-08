@@ -45,7 +45,7 @@ const PotassiumScreenResult = @NamedTuple{status::Symbol,detected::Bool,score::F
     T = eltype(nonlinear)
     for j in axes(nonlinear,2)
         fit = fits[j]
-        fit.status === :converged || continue
+        fit.accepted || continue
         state = fit.state::Vector{T}
         variance = fit.area_variance::T
         @views nonlinear[:,j] .= state[linear_count+1:end]
@@ -58,14 +58,15 @@ const PotassiumScreenResult = @NamedTuple{status::Symbol,detected::Bool,score::F
     return nothing
 end
 
-function screen_template(data, configured, policy, width_pm, scene, algorithm, backend)
+function screen_template(data, configured, policy, width_pm, scene, algorithm, backend; jacobian::NonlinearJacobian,
+                         acceptance::FitAcceptance)
     reference_line = configured.potassium
     line = PotassiumLine(reference_line.center_nm, reference_line.gaussian_hwhm_nm,
                          width_pm/1000, reference_line.plane)
     w = select_potassium_model(data, configured, ApparentSIF(), line, Val(false))
     check_line_sampling(line,w.ref .+ w.λ,w.ref .+ w.d,w.tel,w.w,w.states,w.priors,eltype(w.λ))
     group = (w,)
-    args = group_inputs(group, scene, nothing; use_walk=false)
+    args = group_inputs(group, scene, nothing; acceptance, use_walk=false)
     # Evaluate the actual convolved K signature at each fitted shift and gas state.
     # Fall back to the prior state for the support diagnostic when a fit fails.
     nonlinear = copy(args.initial)
@@ -73,7 +74,7 @@ function screen_template(data, configured, policy, width_pm, scene, algorithm, b
     # Detector offsets follow the line in the solver layout. The detector
     # basis ends at the convolved line and excludes those additive offsets.
     area_index = nlinear(w.w)
-    fits = fit_group(group,args,algorithm,backend,LineScreenOutput(area_index))
+    fits = fit_group(group,args,algorithm,backend,LineScreenOutput(area_index);jacobian)
     linear_count = length(args.linear)
     screen_fit_support!(nonlinear,scores,fits,linear_count,area_index)
     design = window_design(w,String[s.id for s in args.states],backend,axes(nonlinear,2))
@@ -101,7 +102,7 @@ function screen_template(data, configured, policy, width_pm, scene, algorithm, b
 end
 
 """
-    potassium_screen(window_data, configured_window, policy, scene, algorithm, backend)
+    potassium_screen(window_data, configured_window, policy, scene, algorithm, backend; jacobian, acceptance)
 
 Test a signed terrestrial K area for each sounding at the configured fixed Lorentz
 half-widths. Each fit includes a separate, flat apparent broadband emission term,
@@ -110,14 +111,16 @@ one-sided statistic is the best supported positive area divided by its joint
 posterior standard deviation. The threshold is a screening criterion across the
 tested templates, with no conversion to a multiple-testing false-alarm probability.
 
+Only screen fits that the recipe's `acceptance` policy accepts contribute a score.
 External fire classification is independent of this test. A sounding with an
 ambiguous spike or insufficient support can still require a fire-conditional fit.
 """
-function potassium_screen(window_data, configured, policy, scene, algorithm, backend)
+function potassium_screen(window_data, configured, policy, scene, algorithm, backend; jacobian::NonlinearJacobian,
+                          acceptance::FitAcceptance)
     T = eltype(window_data.emission)
     data = (;window_data..., noise=potassium_screen_noise(window_data),
             emission=ones(T,length(window_data.emission)))
-    trials = Vector{PotassiumScreenResult}[screen_template(data, configured, policy, width, scene, algorithm, backend)
+    trials = Vector{PotassiumScreenResult}[screen_template(data, configured, policy, width, scene, algorithm, backend; jacobian, acceptance)
               for width in policy.lorentz_hwhm_pm]
     return map(axes(data.y,2)) do j
         # A candidate requires a fully clean, independently qualifying template.

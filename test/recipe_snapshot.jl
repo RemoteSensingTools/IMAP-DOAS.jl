@@ -54,7 +54,12 @@ using SHA: sha256
         @test explain_prior(output,"co2_scale").sigma == 0.7
 
         fields = (recipe.windows,recipe.states,recipe.algorithm,recipe.spectroscopy,recipe.solar,recipe.detection)
-        @test typeof(recipe)(fields...).snapshot === nothing
+        # A parameterized acceptance policy is never reset by a typed rebuild.
+        @test_throws ArgumentError typeof(recipe)(fields...)
+        @test typeof(recipe)(fields...,nothing,recipe.acceptance).snapshot === nothing
+        loose = IMAPDOAS.ReducedChi2Ceiling(IMAPDOAS.DecrementBounded(0.2),IMAPDOAS.DEFAULT_REDUCED_CHI2_CEILING)
+        rebuilt = typeof(recipe)(fields...,nothing,loose)
+        @test rebuilt.acceptance === loose && rebuilt.acceptance.policy.bound == 0.2
         programmatic = Recipe(fields...)
         output = run_retrieval(Run(programmatic,recipe_path,job.scene,joinpath(dir,"programmatic.h5"),CPU(),Float64))
         h5open(output) do h

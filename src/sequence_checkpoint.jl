@@ -75,8 +75,24 @@ end
 
 checkpoint_toml(table) = sprint(io -> TOML.print(io,table;sorted=true))
 
-function checkpoint_contents(checkpoint, metadata)
-    footprints = map(sort!(collect(keys(checkpoint.coverage)))) do fp
+"""
+Version of the native sequence checkpoint. Version 2 stores warm starts in the
+fitted coordinates (see `fitted_origin`), as the walking history holds them;
+version 1 stored the reported coordinates and is still read.
+"""
+const SEQUENCE_CHECKPOINT_VERSION = 2
+"""Warm starts of a version-1 checkpoint, in the reported coordinates."""
+struct ReportedWarmStarts end
+"""Warm starts of a version-2 checkpoint, in the fitted coordinates."""
+struct FittedWarmStarts end
+# Coordinates of the stored warm starts, by checkpoint version.
+const CHECKPOINT_WARM_COORDINATES = (ReportedWarmStarts(), FittedWarmStarts())
+# A stored warm start in the fitted coordinate of a state of `kind`, in Float64.
+fitted_warm(::ReportedWarmStarts, kind, value) = Float64(value) - fitted_origin(kind)
+fitted_warm(::FittedWarmStarts, kind, value) = Float64(value)
+
+checkpoint_footprints(checkpoint) =
+    map(sort!(collect(keys(checkpoint.coverage)))) do fp
         history = get(checkpoint.histories,fp,nothing)
         records = Dict{String,Any}()
         if !isnothing(history)
@@ -94,8 +110,11 @@ function checkpoint_contents(checkpoint, metadata)
         end
         Dict{String,Any}("footprint"=>fp, "processed_frames"=>[[first(r),last(r)] for r in checkpoint.coverage[fp]], "walking_states"=>records)
     end
-    return Dict{String,Any}("version"=>1, "bindings"=>checkpoint_bindings(metadata),
-                            "fire_sounding_ids"=>sort!(collect(checkpoint.fire_ids)), "footprints"=>footprints)
+
+function checkpoint_contents(checkpoint, metadata)
+    return Dict{String,Any}("version"=>SEQUENCE_CHECKPOINT_VERSION, "bindings"=>checkpoint_bindings(metadata),
+                            "fire_sounding_ids"=>sort!(collect(checkpoint.fire_ids)),
+                            "footprints"=>checkpoint_footprints(checkpoint))
 end
 
 function write_sequence_checkpoint(file::File, checkpoint::NativeSequenceCheckpoint)
@@ -119,7 +138,9 @@ function read_sequence_checkpoint(run, metadata)
         digest == metadata_value(attributes(old),"sequence_checkpoint_sha256") ||
             throw(ArgumentError("native sequence checkpoint SHA-256 mismatch: $path"))
         data = TOML.parse(text)
-        get(data,"version",nothing) === 1 || throw(ArgumentError("unsupported native sequence checkpoint version"))
+        version = get(data,"version",nothing)
+        version isa Int && version in eachindex(CHECKPOINT_WARM_COORDINATES) ||
+            throw(ArgumentError("unsupported native sequence checkpoint version"))
         expected = checkpoint_bindings(metadata)
         actual = data["bindings"]
         for field in union(keys(expected),keys(actual))
@@ -134,7 +155,8 @@ function decode_sequence_checkpoint(run, data)
     T = run.precision
     checkpoint = NativeSequenceCheckpoint(T,Set(Int64.(data["fire_sounding_ids"])))
     walking = Set(s.id for s in run.recipe.states if s.sequence isa PreviousAccepted)
-    state_ids = Set(s.id for s in run.recipe.states)
+    kinds = Dict(s.id => s.kind for s in run.recipe.states)
+    coordinates = CHECKPOINT_WARM_COORDINATES[data["version"]]
     for seen in data["footprints"]
         fp = seen["footprint"]
         fp isa Int && fp > 0 && !haskey(checkpoint.coverage,fp) ||
@@ -154,9 +176,11 @@ function decode_sequence_checkpoint(run, data)
                 throw(ArgumentError("invalid walking state or frame in native sequence checkpoint"))
             posterior = if entry["accepted"]
                 sigma = T(entry["shift_sigma_pm"])
-                warm = Dict{String,T}(k=>T(v) for (k,v) in entry["warm"])
-                isfinite(sigma) && sigma >= 0 && haskey(warm,id) &&
-                    all(in(state_ids),keys(warm)) && all(isfinite,values(warm)) ||
+                stored = entry["warm"]
+                isfinite(sigma) && sigma >= 0 && haskey(stored,id) && all(in(keys(kinds)),keys(stored)) ||
+                    throw(ArgumentError("invalid shift posterior in native sequence checkpoint"))
+                warm = Dict{String,T}(k=>T(fitted_warm(coordinates,kinds[k],v)) for (k,v) in stored)
+                all(isfinite,values(warm)) ||
                     throw(ArgumentError("invalid shift posterior in native sequence checkpoint"))
                 WalkPosterior(warm,sigma)
             else

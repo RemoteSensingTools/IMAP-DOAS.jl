@@ -22,14 +22,17 @@ band = Window(:co2; range_nm=(1612., 1614.), continuum_degree=1, states=(:co2_sc
 lines = HitranLines(joinpath(dir,"co2_example.par"); edition="synthetic example")
 model = RetrievalModel((band, co₂); spectroscopy=(CO2=lines,))
 
-scene = only(prepare(model, joinpath(dir,"two_layers.h5")))
-fit = only(only(retrieve(model, scene)).fits)
+prepared = prepare_retrieval(model, joinpath(dir,"two_layers.h5"))
+soundings = retrieve(prepared)   # one entry per sounding in the file
+groups = only(soundings)         # the sounding's window groups
+group = only(groups)             # windows that share a state are fitted together
+fit = only(group.fits)           # one fit per spectrum in the group
 i = only(findall(==("co2_scale"), fit.names))
 @assert fit.status == :converged && isapprox(fit.state[i], 1.04; atol=1e-6) # hide
-(; parameter=fit.names[i], scale=round(fit.state[i]; digits=5), status=fit.status)
+(; windows=group.windows, parameter=fit.names[i], scale=round(fit.state[i]; digits=5), status=fit.status)
 ```
 
-The spectrum was generated with a CO₂ profile 4% above its reference. The model also fits a continuum level and slope. A `Run` binds the model to observations and selects the compute backend. This example writes and reads a temporary HDF5 product.
+The spectrum was generated with a CO₂ profile 4% above its reference. The model also fits a continuum level and slope. `prepare_retrieval` reads the spectra and binds them to the model that prepared them. A prepared scene owns its windows, priors and bounds. `retrieve(prepared; algorithm, acceptance)` can change only the solver and the fit-acceptance policy. The two-argument forms `retrieve(model, scene)` and `retrieve_batch(model, scenes)` check that `model` prepared the scenes. They throw an error for any other model. A `Run` binds the model to observations and selects the compute backend. This example writes and reads a temporary HDF5 product.
 
 ```@example first_fit
 mktempdir() do out
@@ -48,6 +51,10 @@ julia --project=. bin/imap-doas run examples/spectroscopy/run.toml
 ```
 
 The command writes `examples/spectroscopy/result.h5`. To keep multiple runs, give each run file its own `output` path. The [scene and result format](scene.md) describes the fitted state, uncertainties, residuals and convergence status.
+
+## Extend the model
+
+Each physical choice is a Julia type, and the code selects its behavior by dispatch. A new component adds a type and its methods, and no existing branch changes. Radiative transfer is the worked example. A new transport model subtypes `AbstractRadiativeTransfer` and implements `prepare_transport` and `transport_evaluator`. It then serves every window on CPU and GPU, as the [transport guide](transport.md) shows. Emission planes, continuum placements, fit spaces, priors and acceptance policies follow the same pattern.
 
 ## Use your own observations
 

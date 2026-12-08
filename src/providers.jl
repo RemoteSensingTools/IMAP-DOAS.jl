@@ -142,8 +142,10 @@ end
 function gas_column(g,id)
     sample(g,:dry_air_column) .* prepared_vmr(g,id)
 end
-depth_from(::PreparedDepth,g,id,λ,p) = sample(g,"optical_depth/$id")
-depth_from(::PreparedCrossSection,g,id,λ,p) =
+# Prepared depths and cross-sections are already sampled on the absorption
+# grid; no table is interpolated, so `absco_interpolation` and `nodes` do not apply.
+depth_from(::PreparedDepth,g,id,λ,p; absco_interpolation=nothing,nodes=nothing) = sample(g,"optical_depth/$id")
+depth_from(::PreparedCrossSection,g,id,λ,p; absco_interpolation=nothing,nodes=nothing) =
     sample(g,"cross_section_cm2/$id") .* reshape(gas_column(g,id),1,:)
 instrument_response(source,g,λ,d,T) = throw(ArgumentError("no instrument_response for $(typeof(source)) and scene $(typeof(g))"))
 instrument_response(::PreparedResponse,g,λ,d,T) = response(g,length(d),length(λ),T)

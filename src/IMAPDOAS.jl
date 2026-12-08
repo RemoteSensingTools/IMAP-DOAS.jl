@@ -1,9 +1,11 @@
 module IMAPDOAS
 
+import HDF5
 using HDF5: h5open, attributes, Dataset, File, Group, create_group
 import KernelAbstractions as KA
+import Adapt
 using KernelAbstractions: @kernel, @index
-using LinearAlgebra: Diagonal, dot, tr, rank, SingularException, PosDefException, LAPACKException
+using LinearAlgebra: Diagonal, diag, dot, tr, rank, SingularException, PosDefException, LAPACKException
 using SparseArrays: sparse, SparseMatrixCSC
 using SHA: sha256
 import TOML
@@ -12,11 +14,15 @@ import OptimalEstimation as OE
 import AtmosphericAbsorption as AA
 
 export RetrievalModel, Recipe, Window, State, Run, CPU, NVIDIA, read_recipe, read_run, inspect,
-    prepare, simulate, compare_models, retrieve, retrieve_batch, run_retrieval, validate, profile_diagnostics, ColumnRatio, column_ratio, IDPCloudScreen, main,
+    AnalyticJacobian, FiniteDifferenceJacobian, FitAcceptance, ConvergedOnly, DecrementBounded, ReducedChi2Ceiling, AbstractFirstGuess, RecipeFirstGuess, PreviousFootprintMedian, SpectralInterpolant, LinearInterpolant, CatmullRomInterpolant,
+    ContinuumModel, continuum_model, fitted_continuum, fitted_continuum_sigma, ContinuumOnly, WithFluorescence, WithinWindow, Extrapolate,
+    WavelengthCoordinate, DetectorCoordinate,
+    prepare, prepare_retrieval, PreparedRetrieval, simulate, compare_models, retrieve, retrieve_batch, run_retrieval, validate, profile_diagnostics, ColumnRatio, column_ratio, IDPCloudScreen, main,
     AbstractRadiativeTransfer, NonScattering, parse_radiative_transfer, prepare_transport, transport_evaluator, transport_name,
     optical_depth, response_matrix, GasScale, GasLogScale, Shift, WavelengthCalibration, SolarStretch, ResidualSolarVelocity, ReflectorPressure, EffectiveOxygenPath, PotassiumWidth,
     GasProfile, PressureLayers, ArchivedOCOSubcolumns, ProfileModes, ProfilePrior, ColumnScale, eigenprofile,
-    FullLayerOptics, ArchivedAbscoSubcolumnOptics,
+    FullLayerOptics, ArchivedAbscoSubcolumnOptics, BatchedLayerOptics,
+    WarnTableNodes, ErrorTableNodes, AllowTableNodes,
     DetectorOffset, FlatShape, TabulatedShape,
     Polynomial, Legendre, Chebyshev, Monomial, DetectorPolynomial,
     RadianceSpace, LogRadianceSpace, RelativeSIF, BeforeILS, AfterILS, NoEmission, ApparentSIF, SurfaceSIF, SpectralScene, DirectSun, ReflectedSun,
@@ -28,25 +34,34 @@ export RetrievalModel, Recipe, Window, State, Run, CPU, NVIDIA, read_recipe, rea
     GasReference, GasVMR, PressureTableVMR, SolarRelativeVelocity, SpacecraftLOSVelocity, OCOGeometry, OCOMeteorology,
     OCOGeometryContext, GasProfileContext, PreparedPhysicalContext, explain_prior
 
+include("constants.jl")
 include("providers.jl")
 include("software_provenance.jl")
 include("solar.jl")
 include("priors.jl")
 include("physical_priors.jl")
 include("polynomials.jl")
+include("interpolation.jl")
 include("spectral_shapes.jl")
 include("transport.jl")
 include("column_ratios.jl")
+include("acceptance.jl")
+include("first_guess.jl")
 include("recipe.jl")
 include("profiles.jl")
 include("model.jl")
 include("absorption.jl")
 include("scene.jl")
+include("state_terms.jl")
+include("batched_layer_optics.jl")
 include("forward.jl")
+include("jacobian.jl")
 include("fit_space.jl")
+include("continuum.jl")
 include("retrieval.jl")
 include("potassium_detection.jl")
 include("screened_retrieval.jl")
+include("stacked_retrieval.jl")
 include("prior_audit.jl")
 include("sequence_checkpoint.jl")
 include("run.jl")

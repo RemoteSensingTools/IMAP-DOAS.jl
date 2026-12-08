@@ -46,22 +46,27 @@ end
         νq = reverse(1e7 ./ λ)
         reference_depth = hcat([reverse(AA.compute_cross_section(co2,νq,p[j],t[j])) .* column[j]
                                 for j in eachindex(p)]...)
-        layer_depth = I.depth_from(I.load_spectroscopy(species,"CO2",AA.CPU()),data,"CO2",λ,p)
+        # Line-by-line models take no ABSCO scheme (`nothing`); interpolation tables
+        # are linear in ν whatever the scheme; the ABSCO references below use
+        # AtmosphericAbsorption's linear lookup.
+        linear = AA.LinearSpectralInterpolation()
+        layer_depth = I.depth_from(I.load_spectroscopy(species,"CO2",AA.CPU()),data,"CO2",λ,p;absco_interpolation=nothing)
         @test layer_depth ≈ reference_depth
         @test I.depth_matrix(Float64,co2,layer_depth) === layer_depth
         @test I.depth_matrix(Float32,co2,layer_depth) == Float32.(layer_depth)
         # A custom transport may modify its private copy of an input depth matrix.
         owned_copy = I.depth_matrix(Float64,I.PreparedDepth(),layer_depth)
         @test owned_copy == layer_depth && !Base.mightalias(owned_copy,layer_depth)
-        single = I.optical_depth(co2,λ,p[1:1],t[1:1],column[1:1])
+        single = I.optical_depth(co2,λ,p[1:1],t[1:1],column[1:1];absco_interpolation=nothing)
         @test size(single) == (length(λ),1)
         @test single[:,1] ≈ reference_depth[:,1]
-        @test I.optical_depth(co2,λ,p,t,column; broadener_vmr=[0.01,0.02])[:,2] ≈
+        @test I.optical_depth(co2,λ,p,t,column; broadener_vmr=[0.01,0.02],absco_interpolation=nothing)[:,2] ≈
               reverse(AA.compute_cross_section(co2,νq,p[2],t[2]; vmr=0.02)) .* column[2]
 
         interpolation = AA.build_interpolation_model(co2,collect(6197.5:0.025:6202.5),p,t)
         AA.save_interpolation_model(joinpath(tmp,"co2.interp"),interpolation)
-        @test I.depth_from(I.load_spectroscopy(I.InterpolatedTable(joinpath(tmp,"co2.interp")),"CO2",AA.CPU()),data,"CO2",λ,p) ≈ reference_depth
+        @test I.depth_from(I.load_spectroscopy(I.InterpolatedTable(joinpath(tmp,"co2.interp")),"CO2",AA.CPU()),data,"CO2",λ,p;
+                           absco_interpolation=linear) ≈ reference_depth
 
         νabs = collect(6197.0:1.0:6203.0)
         temperatures = [220.0 240.0; 260.0 290.0]
@@ -75,16 +80,35 @@ end
             "wavenumber_ranges_cm1"=>[[6197.,6199.],[6201.,6203.]])),tmp)["CO2"]
         loaded = I.load_spectroscopy(sliced,"CO2",AA.CPU())
         wl(low,high) = [1e7/high,1e7/low]
-        @test I.spectroscopy_for_window(loaded,wl(6197.3,6198.5),"CO2") === loaded.lut
-        @test_throws "saved ABSCO slices" I.spectroscopy_for_window(loaded,wl(6199.4,6200.8),"CO2")
-        @test_throws "saved ABSCO slices" I.spectroscopy_for_window(loaded,wl(6198.0,6202.0),"CO2")
+        cr = AA.CatmullRomSpectralInterpolation()
+        @test I.spectroscopy_for_window(loaded,wl(6197.3,6198.5),"CO2",linear,"co2") === loaded.lut
+        @test_throws "saved ABSCO slice" I.spectroscopy_for_window(loaded,wl(6199.4,6200.8),"CO2",linear,"co2")
+        @test_throws "saved ABSCO slice" I.spectroscopy_for_window(loaded,wl(6198.0,6202.0),"CO2",linear,"co2")
+        # Catmull–Rom reads one node beyond each bracket: each slice shrinks by
+        # one node at each end, which leaves these three-node slices no interval.
+        @test_throws "window co2" I.spectroscopy_for_window(loaded,wl(6197.3,6198.5),"CO2",cr,"co2")
+        # A plain table must hold the grid and the stencil's extra nodes.
+        nodes = AA.SpectralNodes(lut)
+        @test isnothing(I.check_table_coverage(lut,nodes,wl(6197.3,6202.5),"CO2",linear,"co2"))
+        @test_throws "does not cover window co2" I.check_table_coverage(lut,nodes,wl(6197.3,6202.5),"CO2",cr,"co2")
+        @test isnothing(I.check_table_coverage(lut,nodes,wl(6198.0,6202.0),"CO2",cr,"co2"))
+        # Concatenated segments: a window across their gap is rejected for
+        # every lookup, a window inside one segment passes.
+        segmented = AA.AbscoLUT(2,-1,[νabs[1:3];νabs[4:end] .+ 11],p,temperatures,broad,cube)
+        segments = AA.SpectralNodes(segmented)
+        @test findall(segments.gap) == [3]
+        for scheme in (linear,cr)
+            @test_throws "gap between table segments inside window co2" I.check_table_coverage(segmented,segments,wl(6198.5,6211.5),"CO2",scheme,"co2")
+        end
+        @test isnothing(I.check_table_coverage(segmented,segments,wl(6212.2,6212.8),"CO2",cr,"co2"))
+        @test isnothing(I.check_table_coverage(segmented,segments,wl(6197.2,6198.8),"CO2",linear,"co2"))
         @test_throws ArgumentError I.AbscoTable(absco.path;wavenumber_ranges_cm1=[(1,3),(2,4)])
         @test_throws "does not match" I.load_spectroscopy(absco,"H2O",AA.CPU())
-        @test_throws "broadener_vmr" I.depth_from(I.load_spectroscopy(absco,"CO2",AA.CPU()),data,"CO2",λ,p)
+        @test_throws "broadener_vmr" I.depth_from(I.load_spectroscopy(absco,"CO2",AA.CPU()),data,"CO2",λ,p;absco_interpolation=linear)
         humid = merge(data,Dict("broadener_vmr/CO2"=>[0.01,0.03]))
         for j in eachindex(p)
             reference = reverse(AA.compute_cross_section(lut,νq,p[j],t[j]; vmr=humid["broadener_vmr/CO2"][j]))
-            @test I.depth_from(I.load_spectroscopy(absco,"CO2",AA.CPU()),humid,"CO2",λ,p)[:,j] ≈ reference .* column[j]
+            @test I.depth_from(I.load_spectroscopy(absco,"CO2",AA.CPU()),humid,"CO2",λ,p;absco_interpolation=linear)[:,j] ≈ reference .* column[j]
         end
 
         spectrum = vec(exp.(-2 .* sum(reference_depth; dims=2)))
@@ -148,7 +172,7 @@ if haskey(ENV,"IMAPDOAS_O2_ABSCO")
         λ = reverse(1e7 ./ model.ν[2:end-1])
         p, t, column = [510.0,910.0], [255.0,285.0], [2e24,3e24]
         q = [0.007,0.016]
-        τ = I.optical_depth(model,λ,p,t,column; broadener_vmr=q)
+        τ = I.optical_depth(model,λ,p,t,column; broadener_vmr=q,absco_interpolation=AA.LinearSpectralInterpolation())
         @test all(isfinite,τ) && maximum(τ)>0
         for j in eachindex(p)
             σ = AA.compute_cross_section(model,reverse(1e7 ./ λ),p[j],t[j]; vmr=q[j])

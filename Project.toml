@@ -3,6 +3,7 @@ uuid = "a88d4489-87aa-4a26-933b-8d6408b74e03"
 version = "0.1.0"
 
 [deps]
+Adapt = "79e6a3ab-5dfb-504d-930d-738a2a938a0e"
 AtmosphericAbsorption = "e0e35e18-ffce-4906-90bd-929a5e163038"
 HDF5 = "f67ccb44-e63f-5c2f-98bd-6dc0ccc4ba2f"
 KernelAbstractions = "63c18a36-062a-441e-b654-da1e3ab1ce7c"
@@ -16,15 +17,16 @@ TOML = "fa267f1f-6049-4f14-aa54-33bafae1ed76"
 CUDA = "052768ef-5323-5732-b1bb-66c8b64840ba"
 InstrumentOperator = "9e589c1b-9e01-4e00-831a-aa39ce86e3ef"
 
-[extensions]
-IMAPDOASCUDAExt = "CUDA"
-IMAPDOASInstrumentOperatorExt = "InstrumentOperator"
-
 [sources]
 AtmosphericAbsorption = {path = "../AtmosphericAbsorption.jl"}
 OptimalEstimation = {path = "../OptimalEstimation"}
 
+[extensions]
+IMAPDOASCUDAExt = "CUDA"
+IMAPDOASInstrumentOperatorExt = "InstrumentOperator"
+
 [compat]
+Adapt = "4"
 AtmosphericAbsorption = "0.1"
 CUDA = "5"
 HDF5 = "0.17"

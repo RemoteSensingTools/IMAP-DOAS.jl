@@ -19,9 +19,11 @@ function check_effective_surface_emission(backend; precision=Float64)
     T_grid = repeat([220., 310.],1,length(pressure_grid))
     σ(w,p,t) = 1.5e-25*((0.3+p/1400)*exp(-((w-769.80)/0.040)^2) +
                          (0.5+t/500)*exp(-((w-center)/0.085)^2))
-    lookup = [σ(λ[k],p,t) for k in reverse(eachindex(λ)), _ in (0.,),
+    # One table node beyond each end of the window, read by the default Catmull–Rom lookup.
+    λtable = [2λ[1]-λ[2]; λ; 2λ[end]-λ[end-1]]
+    lookup = [σ(λtable[k],p,t) for k in reverse(eachindex(λtable)), _ in (0.,),
               t in T_grid[:,1], p in pressure_grid]
-    atlas = AA.AbscoLUT(AA.resolve_molecule("O2"),-1,reverse(1e7 ./ λ),pressure_grid,
+    atlas = AA.AbscoLUT(AA.resolve_molecule("O2"),-1,reverse(1e7 ./ λtable),pressure_grid,
                         T_grid,[0.0],lookup;architecture=AA.CPU())
     met, upper, oxygen = 1000., 1300., 0.2095
     centers, t, q = [450.,800.], [254.,281.], [0.001,0.012]

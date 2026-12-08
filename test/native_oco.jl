@@ -81,31 +81,7 @@ end
     @test finished[] == 3
 end
 
-# A recipe-controlled solar feature and terrestrial line keep the ingestion test
-# offline. The real-file mode tests L1B/Met and ILS parity, not an operational SIF product.
-function recipe_files(dir)
-    write(joinpath(dir,"solar.108"), @sprintf("%3d%13.6f%9.5f%9.5f%9.5f%9.5f%9.5f%9.5f",
-          26, 1e7/769.90, 0.42, 0.37, 0.10, 0.12, 0.20, 0.22) * "\n")
-    write(joinpath(dir,"oxygen.par"), rpad(@sprintf("%2d1%12.6f%10.3e%10.3e%5.3f%5.3f%10.3f%4.2f%8.5f",
-          7, 1e7/770.10, 1e-26, 1.0, 0.06, 0.09, 100., 0.7, 0.0),160) * "\n")
-    write(joinpath(dir,"science.toml"), """
-        recipe_version = 1
-        [solar]
-        source = "toon"
-        file = "solar.108"
-        [spectroscopy.O2]
-        source = "hitran"
-        file = "oxygen.par"
-        edition = "HITRAN2024"
-        [windows.a]
-        range_nm = [769.0, 771.0]
-        reference_nm = 771.0
-        continuum_degree = 1
-        instrument = "measured"
-        emission = "apparent"
-        fixed_gases = ["O2"]
-        """)
-end
+include("offline_oco.jl")
 
 function write_run(dir, l1, met, frames, fps; atmosphere=nothing, workers=nothing)
     recipe_files(dir)
@@ -117,71 +93,6 @@ function write_run(dir, l1, met, frames, fps; atmosphere=nothing, workers=nothin
     path = joinpath(dir,"run.toml")
     open(io -> TOML.print(io,config),path,"w")
     return read_run(path)
-end
-
-function offline_l1(path; frames=2)
-    nf, np, pixels = 8, frames, 1016
-    ids = [2025071511271900 + 10*t + fp for fp in 1:nf,t in 1:np]
-    h5open(path,"w") do h
-        h["SoundingGeometry/sounding_id"] = ids
-        quality = zeros(UInt64,nf,np)
-        quality[8,2] = 1
-        h["SoundingGeometry/sounding_qual_flag"] = quality
-        h["FootprintGeometry/footprint_o2_qual_flag"] = zeros(Int32,nf,np)
-        h["SoundingGeometry/sounding_zenith"] = [13.0 + fp/4 + t for fp in 1:nf, t in 1:np]
-        h["SoundingGeometry/sounding_solar_zenith"] = [49.0 - fp/3 - t for fp in 1:nf, t in 1:np]
-        h["SoundingGeometry/sounding_relative_velocity"] = [230.0 - 56fp + t for fp in 1:nf,t in 1:np]
-        h["SoundingGeometry/sounding_solar_relative_velocity"] = [-130.0 - 8fp - t for fp in 1:nf,t in 1:np]
-        h["SoundingGeometry/sounding_latitude"] = [-40.0 + 10fp + t for fp in 1:nf,t in 1:np]
-        h["SoundingGeometry/sounding_altitude"] = [-100.0 + 400fp + 30t for fp in 1:nf,t in 1:np]
-        h["Metadata/MaxMS"] = [7.0e20]
-        h["InstrumentHeader/measureable_signal_max_observed"] = [8.8e20]
-        coef = zeros(3,nf,1)
-        for fp in 1:nf
-            coef[:,fp,1] = [0.7600 + fp*1e-7, 1.24e-5, -1e-11]
-        end
-        h["InstrumentHeader/dispersion_coef_samp"] = coef
-        flags = zeros(Int16,pixels,nf,1)
-        flags[800,:,:] .= 2
-        h["InstrumentHeader/bad_sample_list"] = flags
-        knots = [-0.070,-0.038,-0.012,0.008,0.031,0.066]
-        h["InstrumentHeader/ils_delta_lambda"] = repeat(knots ./ 1000, 1, pixels,nf,1)
-        h["InstrumentHeader/ils_relative_response"] = repeat([0.,0.15,0.7,1.,0.33,0.],1,pixels,nf,1)
-        h["InstrumentHeader/snr_coef"] = [k==1 ? 0.052+fp/3000 : 0.12+p/1e5
-                                           for k in 1:2,p in 1:pixels,fp in 1:nf,b in 1:1]
-        scale = [3e19 + fp*1e18 + t*4e17 for fp in 1:nf,t in 1:np]
-        radiance = [scale[fp,t] * (0.82 - 0.09*exp(-((p-800)/3.2)^2) + p*1e-5)
-                    for p in 1:pixels,fp in 1:nf,t in 1:np]
-        radiance[808,1,2] = NaN
-        radiance[812,2,1] = 9e20
-        radiance[813,2,1] = 7.5e20  # exceeds noise normalization but falls below saturation
-        h["SoundingMeasurements/radiance_o2"] = radiance
-        h["SoundingMeasurements/rad_continuum_o2"] = scale
-    end
-    return ids
-end
-
-function offline_met(path, ids; reduced, invalid=:none, surface_bands=1)
-    # Deliberately reverse frame order, so index-by-index matching gives the wrong profile.
-    metids = reverse(ids;dims=2)
-    invalid == :duplicate && (metids[1,1] = metids[1,2])
-    invalid == :absent && (metids[1,1] += 500)
-    nf, nt = size(ids)
-    pressure = [p + 35fp + 400*(nt+1-j) for p in (1800.,31000.,80200.), fp in 1:nf, j in 1:nt]
-    h5open(path,"w") do h
-        key(p) = reduced ? replace(p,'/'=>'_') : p
-        if reduced
-            h["SoundingGeometry_sounding_id_Date"] = Int32.(div.(metids .- 2_000_000_000_000_000,1_000_000))
-            h["SoundingGeometry_sounding_id_Time"] = Int32.(mod.(metids,1_000_000))
-        else
-            h["SoundingGeometry/sounding_id"] = metids
-        end
-        h[key("Meteorology/vector_pressure_levels_met")] = pressure
-        h[key("Meteorology/temperature_profile_met")] = [204+14k+fp+t for k in 1:3,fp in 1:nf,t in 1:nt]
-        h[key("Meteorology/specific_humidity_profile_met")] = [1e-4*k*(fp+t) for k in 1:3,fp in 1:nf,t in 1:nt]
-        h[key("FootprintMeteorology/footprint_surface_pressure_met")] =
-            [98400.0+20fp+300j+40(b-1) for b in 1:surface_bands,fp in 1:nf,j in 1:nt]
-    end
 end
 
 function check_scene(scene,h,m,metids)
@@ -426,6 +337,87 @@ end
     end
 end
 
+@testset "Chunked native retrieval keeps acquisition order and per-sounding fits" begin
+    mktempdir() do dir
+        l1,met = joinpath(dir,"obs.h5"),joinpath(dir,"met.nc4")
+        ids = offline_l1(l1;frames=3)
+        offline_met(met,ids;reduced=true)
+        job = write_run(dir,l1,met,[1,2,3],collect(1:8);workers=2)
+        # A bounded independent shift makes each sounding a nonlinear fit.
+        recipe = TOML.parsefile(job.recipe_path)
+        recipe["windows"]["a"]["states"] = ["shift"]
+        recipe["states"] = Dict("shift"=>Dict("kind"=>"shift","mean"=>0,"sigma"=>1,"lower"=>-20,"upper"=>20))
+        open(io -> TOML.print(io,recipe),job.recipe_path,"w")
+        job = read_run(joinpath(dir,"run.toml"))
+        @test job.sounding_batch_size == I.CPU_SOUNDING_BATCH_SIZE
+        stages = Dict{Symbol,Int}()
+        guard = ReentrantLock()
+        measure(f,stage) = (lock(() -> stages[stage] = get(stages,stage,0) + 1,guard); f())
+        paths = map((1,2)) do batch
+            run = I.Run(job.recipe,job.recipe_path,job.scene,joinpath(dir,"batch$batch.h5"),I.CPU(),Float64,
+                        job.fire_sounding_ids,job.layer_optics,batch)
+            run_retrieval(run;measure)
+        end
+        # Each footprint fits frames 1–2 together once both are prepared and
+        # frame 3 at the end. Footprint 8 rejects frame 2 at L1.
+        @test stages[:batch_solve] == 16
+        h5open(paths[1]) do single
+            h5open(paths[2]) do batched
+                @test read(attributes(single)["sounding_batch_size"]) == 1
+                @test read(attributes(batched)["sounding_batch_size"]) == 2
+                n = length(keys(single["soundings"]))
+                converged = 0
+                @test n == 24 == length(keys(batched["soundings"]))
+                for i in 1:n
+                    a, b = single["soundings/$i"], batched["soundings/$i"]
+                    for key in ("sounding_id","frame","footprint","status")
+                        @test read(attributes(a)[key]) == read(attributes(b)[key])
+                    end
+                    read(attributes(a)["status"]) == "ready" || (@test isempty(keys(b)); continue)
+                    fa, fb = a["a/1"], b["a/1"]
+                    status = read(attributes(fa)["status"])
+                    @test read(attributes(fb)["status"]) == status
+                    converged += status == "converged"
+                    for key in ("mask","detector_pixel","names","iterations","nonlinear_prior_mean","nonlinear_initial")
+                        @test isequal(read(fa[key]),read(fb[key]))
+                    end
+                    @test read(fb["state"]) ≈ read(fa["state"]) rtol=1e-9
+                    @test read(fb["covariance"]) ≈ read(fa["covariance"]) rtol=1e-9
+                end
+                @test converged >= 20
+            end
+        end
+        # A walking prior keeps acquisition order whatever batch size is requested.
+        recipe["states"]["shift"]["walk_sigma"] = 0.3
+        open(io -> TOML.print(io,recipe),job.recipe_path,"w")
+        walking = read_run(joinpath(dir,"run.toml"))
+        empty!(stages)
+        walked = map((1,2)) do batch
+            run = I.Run(walking.recipe,walking.recipe_path,walking.scene,joinpath(dir,"walk$batch.h5"),I.CPU(),Float64,
+                        walking.fire_sounding_ids,walking.layer_optics,batch)
+            run_retrieval(run;measure)
+        end
+        @test !haskey(stages,:batch_solve)
+        h5open(walked[1]) do single
+            h5open(walked[2]) do requested
+                @test read(attributes(requested)["sounding_batch_size"]) == 1
+                used = 0
+                for i in 1:length(keys(single["soundings"]))
+                    a, b = single["soundings/$i"], requested["soundings/$i"]
+                    @test read(attributes(a)["sounding_id"]) == read(attributes(b)["sounding_id"])
+                    haskey(a,"a/1") || (@test !haskey(b,"a/1"); continue)
+                    for key in ("state","covariance","mask","iterations")
+                        @test isequal(read(a["a/1/$key"]),read(b["a/1/$key"]))
+                    end
+                    @test read(attributes(a["a/1"])["previous_frame_prior"]) == read(attributes(b["a/1"])["previous_frame_prior"])
+                    used += read(attributes(a["a/1"])["previous_frame_prior"])
+                end
+                @test used > 0
+            end
+        end
+    end
+end
+
 const NativeExtension = Base.get_extension(I,:IMAPDOASInstrumentOperatorExt)
 
 function fixture_native_window(recipe,input,window,detector,band,atmosphere,geometry,metadata,::Type{T}) where T
@@ -655,18 +647,25 @@ end
     d = [759.98,760.0,760.02]
     shift = (-0.015,0.025)
     tel, sol = 1.000013,0.999966
-    support(factor) = collect(range((first(fine)+shift[1])/factor,(last(fine)+shift[2])/factor;length=4))
-    gasgrid, sungrid = support(tel),support(tel*sol)
+    # Four nodes span the shifted, Doppler-scaled fine grid exactly. The gas and
+    # solar interpolation stencils also read `left` nodes below and `right - 1` above them.
+    left, right = I.stencil_reach(recipe.spectral_interpolant)
+    nodes = 4
+    n = left + nodes + right - 1
+    support(factor) = range((first(fine)+shift[1])/factor,(last(fine)+shift[2])/factor;length=nodes)
+    padded(span) = collect(range(first(span)-left*step(span);step=step(span),length=n))
+    gasgrid, sungrid = padded(support(tel)),padded(support(tel*sol))
     g = Dict{String,Any}("wavelength_nm"=>fine,"detector_nm"=>d,"detector_pixel"=>[38,39,40],
         "fixed_detector_pixels"=>UInt8(1), "response"=>[0.2 0.8 0 0; 0 0.5 0.5 0; 0 0 0.8 0.2],
         "radiance"=>[0.2,0.6,0.3],"noise_sigma"=>[0.01,Inf,0.01],"pressure_hpa"=>[700.],
-        "optical_depth/O2"=>reshape([0.1,0.11,0.12,0.13],:,1),"solar"=>[0.9,1.0,0.8,1.0],
+        "optical_depth/O2"=>reshape(collect(range(0.1;step=0.01,length=n)),:,1),"solar"=>collect(range(0.8;step=0.02,length=n)),
         "absorption_wavelength_nm"=>gasgrid,"solar_wavelength_nm"=>sungrid,
         "telluric_doppler_factor"=>tel,"solar_doppler_factor"=>sol)
     build() = only(only(I.prepare(recipe,Dict("a"=>g)).groups))
     @test build().pixel == [38,39,40]
-    for (key,grid,name) in (("absorption_wavelength_nm",gasgrid,"gas"),("solar_wavelength_nm",sungrid,"solar"))
-        for (i,amount) in ((1,0.001),(4,-0.001))
+    for (key,grid,name,ends) in (("absorption_wavelength_nm",gasgrid,"gas",(left+1,left+nodes)),
+                                 ("solar_wavelength_nm",sungrid,"solar",(left+1,left+nodes)))
+        for (i,amount) in ((first(ends),0.001),(last(ends),-0.001))
             truncated = copy(grid)
             truncated[i] += amount
             g[key] = truncated
@@ -680,9 +679,9 @@ end
     @test_throws "requires detector_pixel" build()
     g["detector_pixel"] = [38,39,40]
     g["solar_wavelength_nm"] = fine
-    g["solar"] .= 1
+    g["solar"] = ones(length(fine))
     g["absorption_wavelength_nm"] = fine
-    g["optical_depth/O2"] .= 0
+    g["optical_depth/O2"] = zeros(length(fine),1)
     @test build().pixel == [38,39,40]
     delete!(g,"fixed_detector_pixels")
     @test build().pixel == [39]
@@ -797,8 +796,19 @@ end
         writetoml(run_path,config)
         @test_throws "positive and finite" read_run(run_path)
         config["oco"]["window_grid_step_nm"]["a"] = 0.001
+        # Run files and Run(model; scene) share one window-name check (P2-b).
+        config["oco"]["window_grid_step_nm"]["b"] = 0.001
+        writetoml(run_path,config)
+        @test_throws "window_grid_step_nm names a window outside this model: b" read_run(run_path)
+        delete!(config["oco"]["window_grid_step_nm"],"b")
         writetoml(run_path,config)
         run = read_run(run_path)
+        run.scene.window_grid_step_nm["b"] = 0.001
+        @test_throws "window_grid_step_nm names a window outside this model: b" I.Run(run.recipe;scene=run.scene,output=run.output)
+        delete!(run.scene.window_grid_step_nm,"b")
+        run.scene.pixel_ranges["b"] = 1:2
+        @test_throws "pixel_ranges names a window outside this model: b" I.Run(run.recipe;scene=run.scene,output=run.output)
+        delete!(run.scene.pixel_ranges,"b")
         scenes = prepare(run)
         @test scenes[1].status == :ready && scenes[1].quality_flag == UInt64(1)<<34
         @test [s.is_fire for s in scenes] == [true,false]
@@ -821,10 +831,17 @@ end
             lo,hi = extrema(w.λ .+ w.ref)
             @test (first(w.d)+w.ref) - lo >= 0.070
             @test hi - (last(w.d)+w.ref) >= 0.070
-            @test first(w.abs_wl)+w.ref ≈ (lo-0.020)/only(w.tel) atol=2e-12
-            @test last(w.abs_wl)+w.ref ≈ (hi+0.012)/only(w.tel) atol=2e-12
-            @test first(w.solar_wl)+w.ref ≈ (lo-0.020)/only(w.sol) atol=2e-12
-            @test last(w.solar_wl)+w.ref ≈ (hi+0.012)/only(w.sol) atol=2e-12
+            # The gas grid spans the telluric support plus the stencil reach,
+            # in nodes of its own uniform spacing.
+            spacing = (last(w.abs_wl)-first(w.abs_wl))/(length(w.abs_wl)-1)
+            reach = I.solar_padding_nodes(w.interpolant)*spacing
+            @test first(w.abs_wl)+w.ref ≈ (lo-0.020)/only(w.tel) - reach atol=1e-10
+            @test last(w.abs_wl)+w.ref ≈ (hi+0.012)/only(w.tel) + reach atol=1e-10
+            # The solar grid adds the reach of the interpolation stencil, in
+            # node spacings of the fine grid at the solar Doppler factor.
+            padding = I.solar_padding_nodes(w.interpolant)*minimum(diff(w.λ))/only(w.sol)
+            @test first(w.solar_wl)+w.ref ≈ (lo-0.020)/only(w.sol) - padding atol=1e-10
+            @test last(w.solar_wl)+w.ref ≈ (hi+0.012)/only(w.sol) + padding atol=1e-10
         end
         h5open(run_retrieval(run)) do out
             @test read(attributes(out["soundings/1"])["quality_flag"]) == UInt64(1)<<34

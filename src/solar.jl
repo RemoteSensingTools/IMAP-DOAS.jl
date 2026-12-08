@@ -36,6 +36,23 @@ struct SolarBands <: SolarSource
     end
 end
 
+"""Spectral axis of an AtmosphericAbsorption solar spline file, parsed once when it is loaded."""
+abstract type SolarSplineAxis end
+struct WavelengthAxis <: SolarSplineAxis end
+struct WavenumberAxis <: SolarSplineAxis end
+const SOLAR_SPLINE_AXES = Dict(:wavelength_nm => WavelengthAxis(), :wavenumber_cm1 => WavenumberAxis())
+solar_spline_axis(coordinate::Symbol) =
+    get(() -> throw(ArgumentError("solar spline coordinate must be wavelength_nm or wavenumber_cm1")),SOLAR_SPLINE_AXES,coordinate)
+
+# Wavelength bounds in nm of a spline band spanning `lo`–`hi` on its axis.
+solar_bounds_nm(::WavelengthAxis,lo,hi) = (lo,hi)
+solar_bounds_nm(::WavenumberAxis,lo,hi) = (nm_to_cm1(hi),nm_to_cm1(lo))
+# Spline samples at wavelengths in nm. A reciprocal round trip at a closed
+# endpoint can differ by one ulp, so wavenumbers are clamped to the spline grid.
+solar_spline_samples(::WavelengthAxis,s,wavelength,::Type{T}) where T = T.(s.(wavelength))
+solar_spline_samples(::WavenumberAxis,s,wavelength,::Type{T}) where T =
+    T.(s.(clamp.(nm_to_cm1.(wavelength),first(s.grid),last(s.grid))))
+
 """Load one or more disjoint AtmosphericAbsorption solar spline files for reuse across soundings."""
 struct SolarSplineBands{B} <: SolarSource
     bands::Vector{B}
@@ -44,9 +61,8 @@ struct SolarSplineBands{B} <: SolarSource
         bands = map(paths) do path
             bytes = read(path)
             spectrum = AA.load_solar_transmission(IOBuffer(bytes))
-            lo, hi = extrema(spectrum.grid)
-            bounds_nm = spectrum.coordinate === :wavelength_nm ? (lo, hi) : (1e7/hi, 1e7/lo)
-            (; path=abspath(path), sha256=bytes2hex(sha256(bytes)), spectrum, bounds_nm)
+            axis = solar_spline_axis(spectrum.coordinate)
+            (; path=abspath(path), sha256=bytes2hex(sha256(bytes)), spectrum, axis, bounds_nm=solar_bounds_nm(axis,extrema(spectrum.grid)...))
         end
         sort!(bands; by=b -> first(b.bounds_nm))
         identity_fields = (:version, :source_sha256, :source_hash_kind, :disk_fraction, :line_margin, :interpolation)
@@ -127,7 +143,7 @@ end
 prepare_solar(source::Union{PreparedSolar,TabulatedSolar,SolarBands,SolarSplineBands}) = source
 prepare_solar(source::ToonSolar) = ToonSpectrum(AA.ToonLineList(source.path), source)
 
-function solar_table(::PreparedSolar, data, window, wavelength, states, priors, doppler, ::Type{T}) where T
+function solar_table(::PreparedSolar, data, window, wavelength, states, priors, doppler, ::Type{T}; interpolant=DEFAULT_SPECTRAL_INTERPOLANT) where T
     solar_wavelength = has_sample(data,:solar_wavelength_nm) ? grid(data,:solar_wavelength_nm) : wavelength
     solar = scene_vector(T,sample(data,:solar))
     length(solar) == length(solar_wavelength) && all(isfinite, solar) ||
@@ -141,6 +157,8 @@ function solar_table(::PreparedSolar, data, window, wavelength, states, priors, 
             lower, upper = solar_spectral_support(wavelength,window,states,priors,doppler,T)
             first(solar_wavelength) <= lower && upper <= last(solar_wavelength) ||
                 throw(ArgumentError("solar_wavelength_nm must cover the ILS grid over Doppler, wavelength calibration and solar stretch bounds"))
+            check_spectral_support(solar_wavelength,(lower,upper),"solar_wavelength_nm";
+                                   fixed=false,reach=stencil_reach(interpolant))
         end
     end
     return solar_wavelength, solar
@@ -238,26 +256,65 @@ function solar_spectral_support(wavelength, window, states, priors, doppler, ::T
     return lower, upper
 end
 
-function solar_table(source::Union{TabulatedSolar,SolarBands}, _data, window, wavelength, states, priors, doppler, ::Type{T}) where T
-    lower,upper = solar_spectral_support(wavelength,window,states,priors,doppler,T)
-    return read_solar_band(source,lower,upper,T)
+"""
+    solar_padding_nodes(interpolant)
+
+Solar nodes kept beyond the Float64 spectral support on each side: the reach
+of the interpolation stencil, so samples inside the support never read the
+clamped grid ends. A lower working precision widens the support only by
+rounding margins of a few units in the last place, far below one node
+spacing, so its support stays inside a solar grid that does not depend on the
+working precision.
+"""
+solar_padding_nodes(interpolant) = maximum(stencil_reach(interpolant))
+
+"""
+    solar_grid_support(wavelength, window, states, priors, doppler, T) -> (lower, upper, working)
+
+Float64 solar spectral support, independent of the working precision `T`,
+and the support `working` that the forward kernel needs in `T`, which also
+validates the state bounds in `T`. Solar grids are chosen from the first and
+checked to cover the second, so Float32 and Float64 scenes share their solar
+nodes.
+"""
+function solar_grid_support(wavelength, window, states, priors, doppler, ::Type{T}) where T
+    lower, upper = solar_spectral_support(wavelength,window,states,priors,doppler,Float64)
+    return lower, upper, solar_spectral_support(wavelength,window,states,priors,doppler,T)
 end
 
-function read_solar_band(source::SolarBands,lower,upper,T)
+function check_solar_grid_support(grid, working)
+    first(grid) <= first(working) && last(working) <= last(grid) ||
+        throw(ArgumentError("the solar grid does not cover the working-precision support $(working) nm"))
+    return grid
+end
+
+function solar_table(source::Union{TabulatedSolar,SolarBands}, _data, window, wavelength, states, priors, doppler, ::Type{T};
+                     interpolant=DEFAULT_SPECTRAL_INTERPOLANT) where T
+    lower, upper, working = solar_grid_support(wavelength,window,states,priors,doppler,T)
+    solar_wavelength, transmission = read_solar_band(source,lower,upper,T;padding=solar_padding_nodes(interpolant))
+    check_solar_grid_support(solar_wavelength,working)
+    return solar_wavelength, transmission
+end
+
+function read_solar_band(source::SolarBands,lower,upper,T;padding=solar_padding_nodes(DEFAULT_SPECTRAL_INTERPOLANT))
     for band in source.tables
         first(band.wavelength_nm) <= lower && upper <= last(band.wavelength_nm) &&
-            return read_solar_band(band,lower,upper,T)
+            return read_solar_band(band,lower,upper,T;padding)
     end
     throw(ArgumentError("no solar band covers the complete buffered interval $(lower)–$(upper) nm"))
 end
 
-function read_solar_band(source::TabulatedSolar,lower,upper,::Type{T}) where T
+function read_solar_band(source::TabulatedSolar,lower,upper,::Type{T};padding=solar_padding_nodes(DEFAULT_SPECTRAL_INTERPOLANT)) where T
     samples = source.wavelength_nm
     first(samples) <= lower && upper <= last(samples) ||
         throw(ArgumentError("tabulated solar spectrum $(source.path) must cover the ILS grid over Doppler, wavelength calibration and solar stretch bounds ($(lower)–$(upper) nm)"))
-    # Retain the nearest sample outside each bound when available.
-    left = max(1, searchsortedfirst(samples,lower)-1)
-    right = min(length(samples), searchsortedlast(samples,upper)+1)
+    # Keep `padding` samples beyond each bound: the interpolation scheme reads
+    # them near the support, and a held end value in their place would bias it.
+    left = searchsortedfirst(samples,lower)-padding
+    right = searchsortedlast(samples,upper)+padding
+    1 <= left && right <= length(samples) ||
+        throw(ArgumentError("tabulated solar spectrum $(source.path) needs $padding samples beyond the buffered interval " *
+                            "$(lower)–$(upper) nm for the spectral interpolation; extend the table"))
     transmission = T.(view(source.transmission,left:right))
     all(isfinite,transmission) ||
         throw(ArgumentError("tabulated solar transmission must be finite in $T precision"))
@@ -271,23 +328,29 @@ function check_centered_solar_grid(source::Union{TabulatedSolar,SolarBands}, wav
     return nothing
 end
 
-function solar_table(source::Union{ToonSpectrum,SolarSplineBands}, data, window, wavelength, states, priors, doppler, ::Type{T}) where T
-    lower,upper = solar_spectral_support(wavelength,window,states,priors,doppler,T)
+function solar_table(source::Union{ToonSpectrum,SolarSplineBands}, data, window, wavelength, states, priors, doppler, ::Type{T};
+                     interpolant=DEFAULT_SPECTRAL_INTERPOLANT) where T
+    lower, upper, working = solar_grid_support(wavelength,window,states,priors,doppler,T)
     solar_wavelength = if has_sample(data,:solar_wavelength_nm)
         wavelengths = grid(data,:solar_wavelength_nm)
-        0 < first(wavelengths) <= lower && last(wavelengths) >= upper ||
+        0 < first(wavelengths) <= first(working) && last(wavelengths) >= last(working) ||
             throw(ArgumentError("solar_wavelength_nm must cover the ILS grid over Doppler, wavelength calibration and solar stretch bounds"))
+        check_spectral_support(wavelengths,(first(working),last(working)),"solar_wavelength_nm";
+                               fixed=false,reach=stencil_reach(interpolant))
         wavelengths
     else
-        step = minimum(diff(wavelength)) / maximum(doppler)
+        # Host Float64 nodes from the precision-independent support.
+        step = Float64(minimum(diff(wavelength)) / maximum(doppler))
+        lower -= solar_padding_nodes(interpolant)*step
+        upper += solar_padding_nodes(interpolant)*step
         count = ceil(Int, (upper - lower) / step) + 1
-        collect(range(lower, upper; length=count))
+        check_solar_grid_support(collect(range(lower, upper; length=count)),working)
     end
     return solar_wavelength, solar_samples(source,solar_wavelength,T)
 end
 
 function solar_samples(source::ToonSpectrum, solar_wavelength, ::Type{T}) where T
-    wavenumber = reverse(1e7 ./ solar_wavelength)
+    wavenumber = reverse(nm_to_cm1.(solar_wavelength))
     transmission = AA.solar_transmittance(source.lines, wavenumber; disk_fraction=source.config.disk_fraction,
                                             line_margin=source.config.line_margin_cm1)
     return reverse(T.(transmission))
@@ -298,13 +361,7 @@ function solar_samples(source::SolarSplineBands, wavelength, ::Type{T}) where T
     for band in source.bands
         lo, hi = band.bounds_nm
         if lo <= lower && upper <= hi
-            s = band.spectrum
-            # A reciprocal round trip at a closed endpoint can differ by one ulp.
-            samples = if s.coordinate === :wavelength_nm
-                T.(s.(wavelength))
-            else
-                T.(s.(clamp.(1e7 ./ wavelength, first(s.grid), last(s.grid))))
-            end
+            samples = solar_spline_samples(band.axis,band.spectrum,wavelength,T)
             all(isfinite,samples) || throw(ArgumentError("solar spline transmission must be finite in $T precision"))
             return samples
         end

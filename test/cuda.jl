@@ -107,15 +107,23 @@ include("continuum_polynomial.jl")
 include("transport.jl")
 include("wavelength_calibration.jl")
 include("spectral_shapes.jl")
+include("prepared_retrieval.jl")
+include("test_groups.jl")
 include("profile_prior.jl")
 include("profile_modes_physics.jl")
+include("archived_oco_subcolumns.jl")
 include("truth_recovery.jl")
 include("direct_sun_recovery.jl")
+include("stacked_retrieval.jl")
+include("batched_layer_optics.jl")
+include("analytic_jacobian.jl")
 include("cuda_fp32.jl")
 @testset "Independent synthetic spectra and known states" begin
     check_truth_recovery(NVIDIA())
+    check_full_state(NVIDIA())
     check_continuum_polynomials(NVIDIA())
     check_spectral_shapes(NVIDIA())
+    check_prepared_retrieval(NVIDIA())
     check_profile_prior(NVIDIA())
     check_profile_modes_physics(NVIDIA())
     check_transport(NVIDIA())
@@ -123,6 +131,12 @@ include("cuda_fp32.jl")
     check_solar_stretch(NVIDIA())
     check_solar_stretch(NVIDIA();coordinate=ResidualSolarVelocity())
     check_direct_sun_recovery(NVIDIA())
+end
+
+@testset "Analytic nonlinear Jacobians on the device" begin
+    check_analytic_jacobians(NVIDIA())
+    check_analytic_fits(NVIDIA())
+    check_stacked_jacobian(NVIDIA())
 end
 
 @testset "End-to-end device retrievals" begin
@@ -173,9 +187,19 @@ end
         science["windows"]["w770"]["potassium"] = merge(settings["windows"]["w770"]["potassium"],Dict("fire_only"=>false))
         line_recipe = Recipe(science;directory=dirname(run.recipe_path))
         compare_backends("OCO-2 K I D1",Run(line_recipe,run.recipe_path,run.scene,run.output,NVIDIA(),Float64))
+        # The golden reference is the original solver: finite-difference Jacobians
+        # and linear spectral interpolation.
+        reference = parsefile(run.recipe_path)
+        reference["solver"]["jacobian"] = "finite_difference"
+        reference["spectral_interpolation"] = "linear"
+        golden = Recipe(reference;directory=dirname(run.recipe_path))
         mktempdir() do tmp
-            result = Run(run.recipe,run.recipe_path,run.scene,joinpath(tmp,"result.h5"),NVIDIA(),run.precision)
+            result = Run(golden,run.recipe_path,run.scene,joinpath(tmp,"result.h5"),NVIDIA(),run.precision)
             OCO2GoldenCheck.compare_golden(result.scene,run_retrieval(result))
+            # The default solver (analytic Jacobians, Catmull–Rom) against its
+            # recorded CPU Float64 fits.
+            default = Run(run.recipe,run.recipe_path,run.scene,joinpath(tmp,"default.h5"),NVIDIA(),run.precision)
+            @test isfinite(OCO2GoldenCheck.compare_reference(run_retrieval(default)))
         end
     end
 end

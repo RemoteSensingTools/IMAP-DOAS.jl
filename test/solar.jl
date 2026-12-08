@@ -55,8 +55,13 @@ using IMAPDOAS: SpectralScene, prepare, read_recipe, read_run, run_retrieval, si
         scene = prepare(recipe, Dict("red" => data))
         prepared = only(only(scene.groups))
         rest_grid = prepared.solar_wl .+ prepared.ref
-        @test first(rest_grid) ≈ (first(fine) - 0.024) / maximum(doppler)
-        @test last(rest_grid) ≈ (last(fine) + 0.030) / minimum(doppler)
+        # The support is padded by the reach of the interpolation stencil.
+        # The support is padded by the reach of the interpolation stencil; the
+        # last node lies less than one node spacing beyond the padded support.
+        spacing = minimum(diff(fine)) / maximum(doppler)
+        padding = IMAPDOAS.solar_padding_nodes(recipe.spectral_interpolant) * spacing
+        @test first(rest_grid) ≈ (first(fine) - 0.024) / maximum(doppler) - padding
+        @test 0 <= last(rest_grid) - ((last(fine) + 0.030) / minimum(doppler) + padding) < spacing
 
         lines = AA.ToonLineList(line_path)
         modeled = map(1:2, (30.0, -24.0)) do sounding, shift_pm
@@ -165,8 +170,8 @@ end
         doppler = telluric .* solar
         lo = (first(λ) - 0.100) / maximum(doppler)
         hi = (last(λ) + 0.150) / minimum(doppler)
-        grid = [lo-0.1, lo-0.01, lo, 756.6, 757.3, hi, hi+0.01, hi+0.1]
-        transmission = [0.9, 0.95, 0.8, 0.0, 0.65, 1.0, 0.99, 0.98]
+        grid = [lo-0.2, lo-0.1, lo-0.01, lo, 756.6, 757.3, hi, hi+0.01, hi+0.1, hi+0.2]
+        transmission = [0.97, 0.9, 0.95, 0.8, 0.0, 0.65, 1.0, 0.99, 0.98, 0.96]
         function write_table(wavelengths, samples)
             lines = join(("$x\t$y" for (x,y) in zip(wavelengths,samples)), '\n')
             write(table_path, "# Vacuum wavelength and transmission\n\n$lines # end\n")
@@ -181,8 +186,16 @@ end
         )
         scene = prepare(recipe, Dict("red" => data))
         window = only(only(scene.groups))
-        @test window.solar_wl .+ window.ref ≈ grid[2:end-1]
-        @test window.solar == transmission[2:end-1]
+        # Nodes `lo` to `hi` and the reach of the interpolation stencil beyond them.
+        padding = IMAPDOAS.solar_padding_nodes(recipe.spectral_interpolant)
+        kept = (findfirst(==(lo),grid)-padding):(findfirst(==(hi),grid)+padding)
+        @test 1 < first(kept) && last(kept) < length(grid)
+        @test window.solar_wl .+ window.ref ≈ grid[kept]
+        @test window.solar == transmission[kept]
+        # A table that covers the interval but not the stencil reach beyond it is rejected.
+        @test IMAPDOAS.read_solar_band(recipe.solar,grid[1+padding],grid[end-padding],Float64;padding) == (grid,transmission)
+        @test_throws "samples beyond the buffered interval" IMAPDOAS.read_solar_band(recipe.solar,grid[padding],grid[end-padding],Float64;padding)
+        @test_throws "samples beyond the buffered interval" IMAPDOAS.read_solar_band(recipe.solar,grid[1+padding],grid[end-padding+1],Float64;padding)
         blue = joinpath(directory,"blue.dat")
         write(blue,"500 0.98\n510 1.0\n")
         multi = replace(config, "file = \"solar.dat\"" => "files = [\"solar.dat\", \"blue.dat\"]")
@@ -227,14 +240,19 @@ end
             @test !haskey(attributes(result), "solar_disk_fraction")
         end
 
-        write_table(grid[3:end-2], transmission[3:end-2])
+        # The shortest accepted table: `lo` to `hi` and the stencil reach beyond them.
+        write_table(grid[kept], transmission[kept])
         @test prepare(read_recipe(recipe_path), Dict("red" => data)) isa SpectralScene
+        write_table(grid[4:end-3], transmission[4:end-3])
+        @test_throws "samples beyond the buffered interval" prepare(read_recipe(recipe_path), Dict("red" => data))
         for shortened in ([nextfloat(lo), 756.6, 757.3, hi],
                           [lo, 756.6, 757.3, prevfloat(hi)])
-            write_table(shortened, transmission[3:end-2])
+            write_table(shortened, transmission[4:end-3])
             @test_throws "must cover the ILS grid" prepare(read_recipe(recipe_path), Dict("red" => data))
         end
-        write_table([lo, nextfloat(lo), 756.6, 757.3, hi], [0.8, 0.8, 0.0, 0.65, 1.0])
+        below, above = grid[first(kept):3], grid[8:last(kept)]
+        write_table([below; lo; nextfloat(lo); 756.6; 757.3; hi; above],
+                    [transmission[first(kept):3]; 0.8; 0.8; 0.0; 0.65; 1.0; transmission[8:last(kept)]])
         @test_throws "strictly increasing in Float32 precision" prepare(read_recipe(recipe_path), Dict("red" => data); precision=Float32)
         write_table(grid, fill(floatmax(Float64),length(grid)))
         @test_throws "finite in Float32 precision" prepare(read_recipe(recipe_path), Dict("red" => data); precision=Float32)

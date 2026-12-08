@@ -4,6 +4,7 @@ module OCOReplayWater
 
 using HDF5: attributes, create_group, h5open
 using IMAPDOAS: Recipe, prepare, retrieve_batch, legendre
+import IMAPDOAS
 using LinearAlgebra: dot
 using SHA: sha256
 using TOML: parsefile
@@ -80,7 +81,8 @@ function fit_metrics(row)
     index = only(findall(==("shift758"),fit.names))
     prior_index = only(findall(s->s.id=="shift758",window.states))
     shift = window.states[prior_index]
-    accepted = fit.status == :converged && fit.chi2 <= shift.accept_chi2 &&
+    # The walking prior's rule: the recipe's fit acceptance, the χ² ceiling and the bound margin.
+    accepted = fit.accepted && fit.chi2 <= shift.accept_chi2 &&
                IMAPDOAS.inside_walk_bounds(fit.state[index],shift.lower,window.priors[shift.id].upper)
     use = fit.mask
     @assert fit.residual[use] ≈ (vec(window.y)[use] .- fit.modeled[use])

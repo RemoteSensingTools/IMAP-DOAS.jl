@@ -150,3 +150,27 @@ function check_screened_width(backend,T)
     @test product.width_measurement_response isa T
     return nothing
 end
+
+"""
+Linear-term order with a potassium line and a detector offset (P, potassium
+area, offset) and the joint covariance against the dense reference.
+"""
+function check_dense_covariance_potassium_offset()
+    table,data = width_observation()
+    w,obs = table["windows"]["red"],data["red"]
+    λ = obs["detector_nm"]
+    pattern = sin.(range(0,5π;length=length(λ)))
+    w["detector_offsets"] = [Dict("id"=>"instrument_pattern","shape"=>Dict("kind"=>"tabulated","wavelength_nm"=>λ,"values"=>pattern))]
+    obs["radiance"] = obs["radiance"] .+ POTASSIUM_OFFSET_AMPLITUDE .* pattern
+    recipe = Recipe(table)
+    scene = prepare(recipe,data)
+    fit = only(only(retrieve(recipe,scene)).fits)
+    @test fit.status === :converged
+    @test fit.names == ["red.P0","red.potassium_area","red.instrument_pattern","width"]
+    @test fit.state[3] ≈ POTASSIUM_OFFSET_AMPLITUDE rtol=POTASSIUM_OFFSET_RTOL
+    check_dense_covariance(scene,fit,1)
+    return nothing
+end
+const POTASSIUM_OFFSET_AMPLITUDE = 0.012
+# The noise-free fit recovers the injected offset to this relative accuracy.
+const POTASSIUM_OFFSET_RTOL = 1e-4

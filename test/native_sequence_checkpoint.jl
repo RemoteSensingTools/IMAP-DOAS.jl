@@ -69,6 +69,21 @@
         end
         segmented = merge(fits.((first_part,second_part,invalid_part,third_part,last_part))...)
         @test isequal(segmented,fits(continuous))
+
+        # In memory, a run continues its checkpoint as run_retrieval does (P2-a);
+        # the recipe-only batch starts every footprint from its recipe prior.
+        resumed = job("part2_memory",[2,3],[1];prior=first_part)
+        resumed_scenes = prepare(resumed)
+        stored = fits(second_part)
+        state_of(results) = only(only(results).fits).state
+        continued = I.retrieve_batch(resumed,resumed_scenes)
+        fresh = I.retrieve_batch(resumed.recipe,resumed_scenes)
+        ready = findall(s -> s.status == :ready,resumed_scenes)
+        @test !isempty(ready)
+        @test all(k -> state_of(continued[k]) == first(last(stored[resumed_scenes[k].sounding_id])),ready)
+        @test state_of(continued[first(ready)]) != state_of(fresh[first(ready)])
+        @test_throws "must start after processed frame" I.retrieve_batch(job("overlap_memory",[1,2],[1];prior=first_part))
+        @test_throws "acquisition order" I.retrieve_batch(resumed,reverse(resumed_scenes))
         h5open(last_part,"r") do h
             @test read(attributes(h)["sequence_continued_from"]) == third_part
             h5open(continuous,"r") do all

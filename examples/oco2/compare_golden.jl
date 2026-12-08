@@ -74,12 +74,31 @@ function relative_sif(state, window)
     return state[end-2] / dot(basis, state[1:end-3])
 end
 
-"""Verify the CPU or CUDA output from the golden OCO-2 scene and recipe."""
-function compare_golden(fixture_path, result_path)
+"""Tolerance keys accepted besides those of the manifest."""
+const OVERRIDE_TOLERANCES = ("state_posterior_sigma_by_state", "gas_initial_posterior_sigma")
+
+"""
+    compare_golden(fixture_path, result_path; tolerances=Dict(), metrics=nothing)
+
+Verify the CPU or CUDA output from the golden OCO-2 scene and recipe against the
+mechanistic reference.
+`tolerances` replaces entries of the manifest's tolerances, for a forward model
+or Jacobian that differs from the reference by design. Besides the manifest
+keys it accepts `state_posterior_sigma_by_state`, a dictionary of state names
+whose tolerance replaces `state_posterior_sigma`, and
+`gas_initial_posterior_sigma`, which replaces `prior_and_initial_posterior_sigma`
+for the gas initialization. With a vector `metrics`, one named tuple of
+measured differences per fit is appended.
+"""
+function compare_golden(fixture_path, result_path; tolerances=Dict{String,Any}(), metrics=nothing)
     failures = String[]
     bundled = isfile(BUNDLED_FIXTURE) && realpath(fixture_path) == realpath(BUNDLED_FIXTURE)
     manifest = bundled ? verify_bundled_fixture() : parsefile(REFERENCE_MANIFEST)
-    tolerance = manifest["tolerances"]
+    unknown = setdiff(keys(tolerances), union(keys(manifest["tolerances"]), OVERRIDE_TOLERANCES))
+    isempty(unknown) || throw(ArgumentError("unknown golden tolerances: " * join(sort(collect(unknown)), ", ")))
+    tolerance = merge(manifest["tolerances"], tolerances)
+    by_state = get(tolerance, "state_posterior_sigma_by_state", Dict{String,Float64}())
+    gas_initial_tolerance = get(tolerance, "gas_initial_posterior_sigma", tolerance["prior_and_initial_posterior_sigma"])
     windows = parsefile(joinpath(@__DIR__, "recipe.toml"))["windows"]
     h5open(fixture_path, "r") do fixture
         h5open(result_path, "r") do result
@@ -130,7 +149,7 @@ function compare_golden(fixture_path, result_path)
                     initial = read(fit["nonlinear_initial"])
                     ref_shift_sigma = 1000 * read(ref["shift_sigma_nm"])
                     shift_atol = tolerance["prior_and_initial_posterior_sigma"] * sigma[end-1]
-                    gas_atol = tolerance["prior_and_initial_posterior_sigma"] * sigma[end]
+                    gas_atol = gas_initial_tolerance * sigma[end]
                     check_match(isapprox(prior_mean[1], 1000 * read(ref["shift_prior_nm"]); atol=shift_atol),
                                 "$name shift prior mean", failures)
                     check_match(isapprox(prior_sigma[1], ref_shift_sigma; rtol=tolerance["shift_prior_sigma_relative"]),
@@ -144,7 +163,9 @@ function compare_golden(fixture_path, result_path)
                     gas_sigma = window == "w758" ? sqrt(log(2.0)) : 300.0
                     check_match(isapprox(prior_mean[2], gas_mean), "$name gas prior mean", failures)
                     check_match(isapprox(prior_sigma[2], gas_sigma), "$name gas prior sigma", failures)
-                    normalized_state = maximum(abs.((actual - expected) ./ sigma))
+                    state_errors = abs.((actual - expected) ./ sigma)
+                    normalized_state = maximum(state_errors)
+                    state_limits = [get(by_state, n, tolerance["state_posterior_sigma"]) for n in names]
                     scaled_cov = (read(fit["covariance"]) - expected_cov) ./ (sigma * sigma')
                     covariance_error = maximum(abs, scaled_cov)
                     averaging_kernel_error = maximum(abs, diag(read(fit["averaging_kernel"])) -
@@ -155,10 +176,18 @@ function compare_golden(fixture_path, result_path)
                     historical_modeled_error = sqrt(mean(abs2, (modeled - read(legacy["fitted_radiance"])) ./ noise))
                     historical_rel_sif_error = abs(relative_sif(actual, windows[window]) - read(legacy["relative_sif"]))
                     chi2_error = abs(read(fit["chi2"]) - read(ref["reduced_chi2"]))
+                    isnothing(metrics) || push!(metrics, (; name, state=normalized_state, state_by_name=Dict(zip(names, state_errors)), covariance=covariance_error,
+                        averaging_kernel=averaging_kernel_error, fitted_radiance=modeled_error,
+                        historical_fitted_radiance=historical_modeled_error, historical_relative_sif=historical_rel_sif_error,
+                        reduced_chi_squared=chi2_error,
+                        shift_prior=abs(prior_mean[1] - 1000 * read(ref["shift_prior_nm"])) / sigma[end-1],
+                        shift_initial=abs(initial[1] - 1000 * read(ref["shift_initial_nm"])) / sigma[end-1],
+                        shift_prior_sigma=prior_sigma[1] == ref_shift_sigma ? 0.0 : abs(prior_sigma[1] / ref_shift_sigma - 1),
+                        gas_initial=abs(initial[2] - gas_initial) / sigma[end]))
                     @printf("%-20s walk=%-5s state/σ=%.4g cov/(σᵢσⱼ)=%.4g model/noise RMS=%.4g legacy model/noise RMS=%.4g Δχ²=%.4g\n",
                             name, used_previous, normalized_state, covariance_error, modeled_error,
                             historical_modeled_error, chi2_error)
-                    check_match(normalized_state <= tolerance["state_posterior_sigma"], "$name state", failures)
+                    check_match(all(state_errors .<= state_limits), "$name state", failures)
                     check_match(covariance_error <= tolerance["covariance_posterior_sigma_product"],
                                 "$name posterior covariance", failures)
                     check_match(averaging_kernel_error <= tolerance["averaging_kernel_diagonal_absolute"],
@@ -175,6 +204,55 @@ function compare_golden(fixture_path, result_path)
     end
     isempty(failures) || error("Golden comparison failed for " * join(failures, ", "))
     println("OCO-2 golden comparison passed")
+end
+
+const ANALYTIC_REFERENCE = joinpath(@__DIR__, "analytic_reference.toml")
+
+"""
+    compare_reference(result_path, reference_path=ANALYTIC_REFERENCE)
+
+Verify a Float64 retrieval of the bundled golden scene with the default solver
+against the recorded CPU reference (`record_analytic_reference.jl`): the
+bundled inputs and the solver attributes must match it, every fit must have the
+reference status, state names and a state within the reference tolerances.
+Returns the largest state difference in posterior σ.
+"""
+function compare_reference(result_path, reference_path=ANALYTIC_REFERENCE)
+    reference = parsefile(reference_path)
+    reference["reference_version"] == 1 || error("Unsupported analytic reference version")
+    for (file, expected) in reference["bundled_files"]
+        bytes2hex(open(sha256, joinpath(dirname(reference_path), file))) == expected ||
+            error("Analytic reference SHA-256 mismatch for $file; rerun record_analytic_reference.jl")
+    end
+    tolerance = reference["tolerances"]
+    failures = String[]
+    largest = 0.0
+    h5open(result_path) do file
+        for (attr, expected) in reference["solver"]
+            check_match(get_attr(file, attr) == expected, "solver $attr", failures)
+        end
+        soundings = file["soundings"]
+        check_match(length(keys(soundings)) == length(unique(fit["sounding"] for fit in reference["fits"])),
+                    "sounding count", failures)
+        for fit in reference["fits"]
+            name = "$(fit["sounding"])/$(fit["window"])"
+            group = soundings["$name/1"]
+            check_match(get_attr(group, "sounding_id") == fit["sounding_id"], "$name sounding id", failures)
+            check_match(get_attr(group, "status") == fit["status"], "$name status", failures)
+            check_match(read(group["names"]) == fit["names"], "$name state names", failures)
+            σ = Float64.(fit["posterior_sigma"])
+            state_error = maximum(abs.(read(group["state"]) .- fit["state"]) ./ σ)
+            sigma_error = maximum(abs.(sqrt.(diag(read(group["covariance"]))) ./ σ .- 1))
+            chi2_error = abs(read(group["chi2"]) - fit["reduced_chi_squared"])
+            largest = max(largest, state_error)
+            check_match(state_error <= tolerance["state_posterior_sigma"], "$name state", failures)
+            check_match(sigma_error <= tolerance["posterior_sigma_relative"], "$name posterior sigma", failures)
+            check_match(chi2_error <= tolerance["reduced_chi_squared_absolute"], "$name reduced chi-square", failures)
+        end
+    end
+    isempty(failures) || error("Analytic reference comparison failed for " * join(failures, ", "))
+    @printf("OCO-2 analytic reference comparison passed (largest state difference %.2e σ)\n", largest)
+    return largest
 end
 
 end # module

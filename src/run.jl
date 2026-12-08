@@ -3,6 +3,13 @@ function inspect(io::IO,r::Recipe)
     println(io,"IMAP-DOAS    ",nameof(typeof(r.algorithm)),"    max_iter=",r.algorithm.max_iter,"    tolerance=",r.algorithm.tol)
     println(io, "Solar source: ", solar_source_name(r.solar))
     println(io, "Radiative transfer: ", transport_name(r.radiative_transfer))
+    method = nonlinear_jacobian(r)
+    reason = finite_difference_reason(r)
+    println(io, "Nonlinear Jacobian: ", jacobian_name(method),
+            method === r.nonlinear_jacobian ? "" : " (requested $(jacobian_name(r.nonlinear_jacobian)); $reason)")
+    println(io, "Spectral interpolation: ", interpolation_name(r.spectral_interpolant))
+    println(io, "ABSCO interpolation: ", absco_interpolation_name(r.absco_interpolation))
+    println(io, "Fit acceptance: ", acceptance_description(r.acceptance))
     for ids in connected_windows(r.windows)
         ws = Tuple(r.windows[k] for k in ids)
         println(io,"Fit ",join([w.id for w in ws]," + "))
@@ -43,7 +50,8 @@ function inspect(io::IO,r::Recipe)
         ordered = Tuple(unique(s->s.id,[s for w in ws for s in window_states(r,w)]))
         for s in ordered
             println(io,"  ",s.id,"  ",state_description(s),"  prior ",prior_description(s.prior)," ",s.unit,"  sequence ",sequence_description(s.sequence),
-                    "   bounds ",(s.lower,s.upper),"   windows ",join([w.id for w in ws if s.id in w.states],", "))
+                    "   bounds ",(s.lower,s.upper),first_guess_description(s.first_guess),
+                    "   windows ",join([w.id for w in ws if s.id in w.states],", "))
         end
         modes = filter(s->s.kind isa ProfileMode,ordered)
         for basis in unique(s.kind.basis for s in modes)
@@ -96,20 +104,22 @@ Base.show(io::IO,::MIME"text/plain",r::Recipe) = inspect(io,r)
 inspect(r::Recipe) = inspect(stdout,r)
 """Validate a run file, including its input spectral dimensions and model bindings."""
 function validate(r::Run)
-    check_selection = no_selection_check
-    if checkpoint_enabled(r) && !isnothing(r.scene.continue_from)
-        metadata = Dict{String,Any}()
-        record_run_metadata!(metadata,r)
-        checkpoint,_ = read_sequence_checkpoint(r,metadata)
-        check_selection = (ids,frames,footprints) -> check_sequence_selection!(checkpoint,r,ids,frames,footprints)
-    end
-    visit_scenes(identity,r,r.scene;check_selection)
+    visit_scenes(identity,r,r.scene;check_selection=sequence_selection_check(r))
     r
 end
 function write_result(g::Group,fit)
-    for key in (:state,:units,:names,:covariance,:averaging_kernel,:modeled,:residual,:chi2,:dof,:iterations,:detector_nm,:window_channel_count,:nonlinear_prior_mean,:nonlinear_prior_sigma,:nonlinear_initial)
+    g["state"] = fit.product_state
+    for key in (:units,:names,:covariance,:averaging_kernel,:modeled,:residual,:chi2,:dof,:newton_decrement,:iterations,:detector_nm,:window_channel_count,:nonlinear_prior_mean,:nonlinear_prior_sigma,:nonlinear_initial,
+                :kinds,:state_window,:prior_mean,:prior_sigma,:posterior_sigma)
         g[string(key)] = getproperty(fit,key)
     end
+    # The fitted continuum at each window's reference, without and with SIF, in
+    # window order; units and conventions are file attributes (PRODUCT_CONVENTIONS).
+    for (label,terms) in (("no_sif",:no_sif),("with_sif",:with_sif)),
+            key in (:radiance,:radiance_sigma,:normalized,:normalized_sigma)
+        g["continuum_$(label)_$(key)"] = [getproperty(getproperty(c,terms),key) for c in fit.continuum]
+    end
+    g["continuum_wavelength_nm"] = [c.no_sif.wavelength_nm for c in fit.continuum]
     for product in fit.sif_products
         path = "sif_products/" * product.window * "/"
         g[path * "requested"] = UInt8(product.requested)
@@ -129,7 +139,13 @@ function write_result(g::Group,fit)
         end
     end
     g["mask"] = UInt8.(fit.mask)
+    # Each nonlinear state's position in its interval (`StateBound`), in the
+    # order of the nonlinear states; meanings and margin are file attributes.
+    g["nonlinear_at_bound"] = fit.nonlinear_at_bound
+    # The recipe's fit-acceptance decision; downstream products use only accepted fits.
+    g["accepted"] = UInt8(fit.accepted)
     attributes(g)["status"] = String(fit.status)
+    attributes(g)["stop_criterion"] = String(fit.stop_criterion)
     attributes(g)["previous_frame_prior"] = Int(fit.used_previous)
     if hasproperty(fit,:potassium_screen)
         attributes(g)["potassium_candidate"] = UInt8(fit.potassium_candidate)
@@ -251,6 +267,7 @@ function write_sounding(parent::Group, scene::SpectralScene, results; prior_sour
             a["frame"],a["footprint"],a["sounding_id"] = scene.frame,scene.footprint,scene.sounding_id
             a["is_fire"] = UInt8(scene.is_fire)
             write_result(g,fit)
+            write_fit_continuum(g,windows)
             isnothing(prior_sources) || write_prior_trace(g,fit.prior_trace,prior_sources)
             g["polynomial_basis"] = [basis_name(w.w.polynomial.basis) for w in windows]
             g["polynomial_degree"] = [w.w.degree for w in windows]
@@ -363,12 +380,40 @@ function record_run_metadata!(a,r)
     a["backend"] = string(nameof(typeof(r.backend)))
     a["precision"] = string(r.precision)
     a["layer_optics_requested"] = layer_optics_name(r.layer_optics)
+    a["nonlinear_jacobian_requested"] = jacobian_name(r.recipe.nonlinear_jacobian)
+    a["nonlinear_jacobian"] = jacobian_name(nonlinear_jacobian(r.recipe))
+    reason = finite_difference_reason(r.recipe)
+    isnothing(reason) || (a["nonlinear_jacobian_finite_difference_reason"] = reason)
+    a["spectral_interpolation"] = interpolation_name(r.recipe.spectral_interpolant)
+    a["absco_interpolation"] = absco_interpolation_name(r.recipe.absco_interpolation)
+    for (key,value) in acceptance_attributes(r.recipe.acceptance)
+        a[key] = value
+    end
+    a["sounding_batch_size"] = effective_sounding_batch_size(r)
+    for (key,value) in PRODUCT_CONVENTIONS
+        a[key] = value
+    end
     a["atmospheric_absorption_version"] = string(pkgversion(AA))
     a["optimal_estimation_version"] = string(pkgversion(OE))
     return nothing
 end
 
-write_run_metadata(f,r) = record_run_metadata!(attributes(f),r)
+"""
+File attributes stating the conventions of per-fit datasets, written once per
+product rather than on every fit.
+"""
+const PRODUCT_CONVENTIONS = (
+    "prior_sigma_flat_prior" => "prior_sigma = Inf marks a flat (uninformative) prior",
+    "log_radiance_linear_regularization_sigma" => LOG_CONTINUUM_LINEAR_SIGMA,
+    "continuum_radiance_units" => "continuum_*_radiance: scene radiance units, continuum_*_normalized times continuum_radiance_scale (OCO L1B: photons s-1 m-2 sr-1 um-1)",
+    "continuum_normalized_units" => "continuum_*_normalized: fit radiance units per unit solar continuum (native OCO: fraction of the L1B band continuum)",
+    "nonlinear_at_bound_meanings" => "nonlinear_at_bound (UInt8, one per nonlinear state in names order after the linear terms): " * STATE_BOUND_MEANINGS,
+    "nonlinear_at_bound_margin_fraction" => WALK_BOUND_MARGIN_FRACTION,
+    "matrix_storage_order" => "2-D datasets are written from Julia column-major arrays: element [i,j] of covariance and averaging_kernel appears as [j,i] to row-major readers (h5py, numpy, C)")
+function write_run_metadata(f,r)
+    record_run_metadata!(attributes(f),r)
+    write_continuum_windows(f,r.recipe)
+end
 
 """
     run_retrieval(run; measure)
@@ -380,40 +425,126 @@ the same boundaries used by the streaming runner.
 """
 run_retrieval(r::Run; measure=unmeasured) = write_retrieval(r,true;measure)
 
+# The sequence state a run starts from, shared by `run_retrieval` and the
+# in-memory `retrieve_batch(run, scenes)`: with walking states, the
+# `oco.continue_from` checkpoint (or a fresh one) and its SHA-256; otherwise none.
+sequence_checkpoint(r::Run,metadata) = checkpoint_enabled(r) ? read_sequence_checkpoint(r,metadata) : (nothing,nothing)
+function sequence_checkpoint(r::Run)
+    checkpoint_enabled(r) || return nothing, nothing
+    # Run metadata hashes every input file; only a predecessor needs it.
+    isnothing(r.scene.continue_from) && return NativeSequenceCheckpoint(r.precision,r.fire_sounding_ids), nothing
+    metadata = Dict{String,Any}()
+    record_run_metadata!(metadata,r)
+    return read_sequence_checkpoint(r,metadata)
+end
+# One footprint's walking-prior history and carried first guesses.
+footprint_sequence(r::Run,checkpoint,fp) = footprint_history(r,checkpoint,fp), first_guess_memory(r.recipe)
+footprint_history(r::Run,::Nothing,fp) = walk_history(r.precision)
+footprint_history(r::Run,checkpoint::NativeSequenceCheckpoint,fp) = checkpoint_history!(checkpoint,fp)
+
+# The L1B selection check of a continued run: frames after the processed ones,
+# matching sounding IDs and unchanged fire flags (`check_sequence_selection!`).
+function sequence_selection_check(r::Run)
+    checkpoint_enabled(r) && !isnothing(r.scene.continue_from) || return no_selection_check
+    checkpoint, _ = sequence_checkpoint(r)
+    return (ids,frames,footprints) -> check_sequence_selection!(checkpoint,r,ids,frames,footprints)
+end
+
+check_continued_frame(::Nothing,scene,last_frame) = nothing
+function check_continued_frame(checkpoint::NativeSequenceCheckpoint,scene,last_frame)
+    intervals = get(checkpoint.coverage,scene.footprint,UnitRange{Int}[])
+    isempty(intervals) || scene.frame > last(last(intervals)) ||
+        throw(ArgumentError("oco.continue_from frames must start after processed frame $(last(last(intervals))) for footprint $(scene.footprint)"))
+    scene.frame > last_frame ||
+        throw(ArgumentError("walking priors need each footprint's scenes in acquisition order; frame $(scene.frame) " *
+                            "follows frame $last_frame on footprint $(scene.footprint)"))
+    return nothing
+end
+
+"""
+    retrieve_batch(run::Run, scenes=prepare(run); backend=run.backend)
+
+Fit scenes prepared from `run` in memory with the sequence state of
+[`run_retrieval`](@ref): each footprint's walking priors continue from the
+run's `oco.continue_from` checkpoint when it names one, and carried first
+guesses ([`PreviousFootprintMedian`](@ref)) accumulate per footprint in the
+order given. `prepare(run)` applies the run's L1B selection check against the
+checkpoint (later frames, matching sounding IDs, unchanged fire flags), and
+each footprint's scenes must follow its processed frames in acquisition
+order. Scenes are fitted one at a time, as `run_retrieval` does with
+`sounding_batch_size = 1`; a chunked run instead carries the first guess as a
+median per chunk. Nothing is written. `retrieve_batch(run.recipe, scenes)`
+instead starts every history empty.
+"""
+function retrieve_batch(r::Run,scenes=prepare(r);backend=r.backend)
+    check_prepared_with(r.recipe,scenes)
+    checkpoint, _ = sequence_checkpoint(r)
+    sequences = Dict{Int,typeof(footprint_sequence(r,nothing,0))}()
+    last_frames = Dict{Int,Int}()
+    return map_scene_results(scenes) do scene
+        check_continued_frame(checkpoint,scene,get(last_frames,scene.footprint,typemin(Int)))
+        last_frames[scene.footprint] = scene.frame
+        history, first_guess = get!(() -> footprint_sequence(r,checkpoint,scene.footprint),sequences,scene.footprint)
+        results = retrieve_scene(r.recipe,scene,backend,history;first_guess)
+        remember_first_guess!(first_guess,r.recipe,(results,))
+        return results
+    end
+end
+
 function write_retrieval(r::Run,cache_instrument_response::Bool; measure=unmeasured)
     r.output in (input_paths(r.scene)...,r.recipe_path) && throw(ArgumentError("output overlaps an input"))
     ispath(r.output) && throw(ArgumentError("output already exists: $(r.output)"))
-    walking_checkpoint = checkpoint_enabled(r)
+    checkpoint_enabled(r)  # rejects an unusable continue_from before any output exists
     mkpath(dirname(r.output))
     tmp,handle = mktemp(dirname(r.output))
     close(handle)
     try
         h5open(tmp,"w") do f
             measure(() -> write_run_metadata(f,r), :provenance)
-            checkpoint, predecessor = walking_checkpoint ? read_sequence_checkpoint(r,attributes(f)) : (nothing,nothing)
+            checkpoint, predecessor = sequence_checkpoint(r,attributes(f))
             if !isnothing(predecessor)
                 attributes(f)["sequence_continued_from"] = r.scene.continue_from
                 attributes(f)["sequence_predecessor_sha256"] = predecessor
             end
             check_selection = isnothing(checkpoint) ? no_selection_check :
                 (ids,frames,footprints) -> check_sequence_selection!(checkpoint,r,ids,frames,footprints)
+            # Carried first guesses live in this run only; each footprint's
+            # soundings are fitted in acquisition order by one task.
             function worker(fp)
-                history = isnothing(checkpoint) ? walk_history(r.precision) : checkpoint_history!(checkpoint,fp)
-                return scene -> (scene,measure(() -> retrieve_scene(r.recipe,scene,r.backend,history),:retrieval))
+                history, first_guess = footprint_sequence(r,checkpoint,fp)
+                return function (scene)
+                    results = measure(() -> retrieve_scene(r.recipe,scene,r.backend,history;first_guess),:retrieval)
+                    remember_first_guess!(first_guess,r.recipe,(results,))
+                    return (scene,results)
+                end
             end
             ids = Int64[]
             prior_sources = Dict{String,UInt32}()
             scene_options = r.scene isa OCOInput ? (;cache_instrument_response) : (;)
-            visit_scenes(r,r.scene;worker,measure,check_selection,scene_options...) do (scene,results)
-                push!(ids,scene.sounding_id)
-                i = length(ids)
-                parent = create_group(f,"soundings/$i")
-                try
-                    measure(() -> write_sounding(parent,scene,results;prior_sources,recipe=r.recipe),:write_sounding)
-                finally
-                    close(parent)
+            batch = effective_sounding_batch_size(r)
+            # Device copies of read-only footprint responses serve the chunks of
+            # this run only. One entry exists per cached footprint and window.
+            responses = IdDict{Any,Any}()
+            # Chunk fits report their own stages; an outer timer would count them twice.
+            # One fitting task fits the chunks in order, so it alone uses this memory.
+            chunk_first_guess = first_guess_memory(r.recipe)
+            chunk = batch == 1 ? nothing : (; size=batch,
+                fit=scenes -> retrieve_chunk(r.recipe,scenes,r.backend;responses,measure,batch_size=batch,precision=r.precision,
+                                             first_guess=chunk_first_guess))
+            try
+                visit_scenes(r,r.scene;worker,measure,check_selection,chunk,scene_options...) do (scene,results)
+                    push!(ids,scene.sounding_id)
+                    i = length(ids)
+                    parent = create_group(f,"soundings/$i")
+                    try
+                        measure(() -> write_sounding(parent,scene,results;prior_sources,recipe=r.recipe),:write_sounding)
+                    finally
+                        close(parent)
+                    end
+                    isnothing(checkpoint) || checkpoint_frame!(checkpoint,scene.frame,scene.footprint)
                 end
-                isnothing(checkpoint) || checkpoint_frame!(checkpoint,scene.frame,scene.footprint)
+            finally
+                empty!(responses)
             end
             write_prior_index(f,r.recipe,ids,prior_sources)
             isnothing(checkpoint) || write_sequence_checkpoint(f,checkpoint)

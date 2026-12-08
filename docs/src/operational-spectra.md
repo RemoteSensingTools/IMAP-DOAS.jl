@@ -90,3 +90,36 @@ optics. Runs with previous-accepted priors use full layer optics for the entire
 sequence. The HDF5 root attribute `layer_optics_requested` records the requested
 mode. The direct sum changes Float32 rounding, so fits near a convergence or
 science threshold can differ between modes.
+
+### Batched layer sums on CUDA
+
+```toml
+backend = "cuda"
+precision = "Float32"
+layer_optics = "batched_layer_sums"
+```
+
+For a composed recipe, pass `layer_optics=BatchedLayerOptics()` to `Run`. With
+`sounding_batch_size` above one, an eligible window skips the layer
+spectroscopy during preparation. Each sounding still reads and validates its
+own pressure, temperature, broadener and gas-column profiles, and its own
+Doppler-shifted absorption grid. Rejections raised on the host, such as an
+empty archived subcolumn, still reject only that sounding with the same status. For each gas, preparation keeps the
+per-layer columns weighted by each state's layers or mode, and the layers no
+state claims for the fixed depth. Each sounding's ABSCO interpolation weights
+are summed over its layers at the table's (p, T, broadener) nodes. Each
+absorption sample's spectral stencil (the recipe's `absco_interpolation`:
+two node weights for linear lookup, four for Catmull–Rom) is computed from
+Float64 wavenumbers on the host and stored in the table's value type. The
+stacked solve then evaluates every sounding in one kernel per
+gas, writes the fixed and per-state optical depths straight into the design,
+and fails like the host path if one is not finite.
+
+Eligible windows are non-scattering, fit one spectrum per sounding, have no
+fitted reflecting boundary, and take every gas from an ABSCO table
+(`batched_layer_provider`). Other windows, CPU runs and runs fitted one
+sounding at a time (batch size one or `previous_accepted` states) keep full
+host layers. A scene fitted outside a stacked solve
+evaluates its sums for that one sounding first. A new provider or layer
+optics joins by adding methods for `batched_layer_provider`, `layer_sum_gas`
+and `accumulate_layer_sums!`, or for `defers_layer_sums`.

@@ -41,7 +41,7 @@ import JET
         # weight; the screen always uses the ordinary inflated uncertainty.
         @test w.noise[center,4] ≈ obs["noise_sigma_nominal"][center,4]
         result = @inferred IMAPDOAS.potassium_screen(w,only(recipe.windows),recipe.detection["red"],
-                                           scene,recipe.algorithm,CPU())
+                                           scene,recipe.algorithm,CPU();jacobian=AnalyticJacobian(),recipe.acceptance)
         @test getproperty.(result,:status) == [:candidate,:not_detected,:not_detected,
                                                :spike_ambiguous,:insufficient_support]
         @test getproperty.(result,:detected) == [true,false,false,false,false]
@@ -86,7 +86,7 @@ end
         scene = prepare(recipe,data;precision=T)
         template = only(only(scene.groups)).potassium_template
         JET.@test_opt target_modules=(IMAPDOAS,) skip_noncompileable_calls=false IMAPDOAS.potassium_screen(
-            template,only(recipe.windows),recipe.detection["red"],scene,recipe.algorithm,CPU())
+            template,only(recipe.windows),recipe.detection["red"],scene,recipe.algorithm,CPU();jacobian=AnalyticJacobian(),recipe.acceptance)
         positive, null = only(retrieve(recipe,scene)).fits
         p, n = (fit.potassium_screen["red"] for fit in (positive,null))
         @test p.status === :candidate && n.status === :not_detected

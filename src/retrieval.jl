@@ -46,8 +46,9 @@ end
 valid_width(sigma) = sigma > 0 && (isinf(sigma) || (isfinite(sigma^2) && isfinite(inv(sigma^2))))
 
 # Preserve finite limits and positive widths when packing the solver arrays.
-function solver_inputs(::Type{T}, id, lower_bound, step_size, prior) where T
-    raw = (prior.mean, prior.sigma, lower_bound, prior.upper, step_size)
+# Prior, bounds and step in the fitted coordinate (see `fitted_origin`).
+function solver_inputs(::Type{T}, id, lower_bound, step_size, prior, origin=zero(Float64)) where T
+    raw = (prior.mean-origin, prior.sigma, lower_bound-origin, prior.upper-origin, step_size)
     values = T.(raw)
     center, sigma, lower, upper, step = values
     (all(isfinite.(raw) .== isfinite.(values)) && valid_width(sigma) && step > 0 &&
@@ -56,7 +57,20 @@ function solver_inputs(::Type{T}, id, lower_bound, step_size, prior) where T
     return values
 end
 
-solver_inputs(T,state,prior) = solver_inputs(T,state.id,state.lower,state.step,prior)
+solver_inputs(T,state,prior) = solver_inputs(T,state.id,state.lower,state.step,prior,fitted_origin(state.kind))
+
+"""
+    reported_state([R,] states, p, x) -> x
+
+Fitted values `x` (`p` linear coefficients, then `states`) in the reported
+coordinates of recipes and products, adding each state's `fitted_origin` in
+precision `R` (by default that of `x`).
+"""
+reported_state(states,p,x::AbstractVector{T}) where T = reported_state(T,states,p,x)
+reported_state(::Type{R},states,p,x) where R =
+    [i <= p ? R(x[i]) : R(x[i])+R(fitted_origin(states[i-p].kind)) for i in eachindex(x)]
+"""Nonlinear state values in the fitted coordinates; the inverse of `reported_state`."""
+fitted_state(states,x::AbstractVector{T}) where T = [x[j]-T(fitted_origin(s.kind)) for (j,s) in pairs(states)]
 
 # H₂O warm starts carry an absolute log column between reference profiles.
 whole_water_log_scale(state) = state.kind isa GasLogScale && state.species == "H2O" &&
@@ -76,24 +90,30 @@ end
 
 # The previous fit can have a different precision from the current scene.
 # Specialize the warm start on its stored posterior before using its values.
+# Warm starts are in the fitted coordinates (see `fitted_origin`), like `lo`,
+# `hi` and `initial`.
 function apply_walk_prior!(initial,lo,hi,prior_trace,states,group,shift,
                            posterior::WalkPosterior,process_sigma,previous_frame,previous_sounding_id)
+    T = eltype(initial)
     for (k, state) in pairs(states)
         haskey(posterior.warm, state.id) || continue
-        warm = posterior.warm[state.id]
+        warm = Float64(posterior.warm[state.id])
         if whole_water_log_scale(state)
             anchor = shared_water_anchor(group,state.id,shift.id)
             isnothing(anchor) && continue
             warm -= log(anchor)
         end
-        initial[k, 1] = clamp(warm, lo[k, 1], hi[k, 1])
+        initial[k, 1] = clamp(T(warm), lo[k, 1], hi[k, 1])
         provenance = state.sequence isa Independent ? (;previous_frame,previous_sounding_id) : (;)
         prior_trace[k] = merge(prior_trace[k],provenance,(;warm_started=true,initial_source="previous_posterior"))
     end
     return eltype(initial)(hypot(posterior.sigma,process_sigma))
 end
 
-function group_inputs(group,scene,history; use_walk=true)
+# `first_guess` carries initial values between batches (`FirstGuessMemory`);
+# without it every state starts at its recipe value.
+function group_inputs(group,scene,history; acceptance::FitAcceptance, use_walk=true,
+                      first_guess::Union{Nothing,FirstGuessMemory}=nothing)
     linear,states = layout(group)
     T = eltype(first(group).y)
     b = size(first(group).y,2)
@@ -118,19 +138,23 @@ function group_inputs(group,scene,history; use_walk=true)
             s.lower < prior.upper <= s.upper ||
                 throw(ArgumentError("scene upper bound for $(s.id) must be within its potassium-width bounds"))
         end
-        center, sigma, lower, upper, step = solver_inputs(T,s.id,s.lower,s.step,prior)
+        center, sigma, lower, upper, step = solver_inputs(T,s,prior)
+        origin = fitted_origin(s.kind)
         μ[k,:] .= center
         σ[k,:] .= sigma
         lo[k,:] .= lower
         hi[k,:] .= upper
-        initial[k,:] .= center
+        guess = first_guess_value(s.first_guess,first_guess,s,scene)
+        initial[k,:] .= isnothing(guess) ? center : clamp(T(guess),lower,upper)
         push!(steps,step)
         prior_trace[k] = (;id=s.id,base_mean=Float64(prior.mean),base_sigma=Float64(prior.sigma),
                            mean_source=shared_prior_source(p->p.mean_source,owners),
                            sigma_source=shared_prior_source(p->p.sigma_source,owners),
-                           lower=Float64(lower),upper=Float64(upper),
+                           # Working-precision bounds in the reported coordinate.
+                           lower=Float64(lower)+origin,upper=Float64(upper)+origin,
                            sequence_status=s.sequence isa Independent ? "independent" : use_walk ? "no_previous" : "disabled",
-                           previous_frame=0,previous_sounding_id=Int64(0),warm_started=false,initial_source="base")
+                           previous_frame=0,previous_sounding_id=Int64(0),warm_started=false,
+                           initial_source=isnothing(guess) ? "base" : first_guess_name(s.first_guess))
     end
     walks = Int[i for i in eachindex(states) if use_walk && states[i].sequence isa PreviousAccepted]
     for walk in walks
@@ -153,8 +177,8 @@ function group_inputs(group,scene,history; use_walk=true)
         σ[walk, 1] = width
     end
     measurements = map(w -> fit_measurements(w.w.fit_space,w.y,w.noise),group)
-    (;linear,states,μ,σ,lo,hi,initial,steps,walks,used_previous,prior_trace,
-      prior_root=any(w -> any(s -> s.prior isa ProfileMarginal,w.states),group) ? profile_prior_root(states,σ) : nothing,
+    (;linear,states,μ,σ,lo,hi,initial,steps,walks,used_previous,prior_trace,acceptance,
+      prior_root=couples_group_states(group) ? profile_prior_root(states,σ) : nothing,
       y=reduce(vcat,map(m->m.y,measurements)),noise=reduce(vcat,map(m->m.noise,measurements)))
 end
 
@@ -279,7 +303,7 @@ const PotassiumProduct{T} = @NamedTuple{
 
 # The state coefficient integrates the line in nm. OCO's radiance scale is photons
 # per µm; conversion to photons per nm cancels W → mW in the energy product.
-function potassium_product(w, i, names, state, covariance, averaging_kernel, status)
+function potassium_product(w, i, names, state, covariance, averaging_kernel, accepted)
     area = state[i]
     sigma = sqrt(max(zero(area),covariance[i,i]))
     line = w.w.potassium
@@ -311,7 +335,7 @@ function potassium_product(w, i, names, state, covariance, averaging_kernel, sta
             tol = max(s.step*1e-3,16eps(eltype(state))*max(abs(z),1))
             width_at_bound = z <= s.lower+tol || z >= w.priors[s.id].upper-tol
             width_interval_in_bounds = s.lower < z-lorentz_sigma_pm && z+lorentz_sigma_pm < w.priors[s.id].upper
-            width_usable = status === :converged && !width_at_bound && width_interval_in_bounds && isfinite(fwhm_sigma) &&
+            width_usable = accepted && !width_at_bound && width_interval_in_bounds && isfinite(fwhm_sigma) &&
                            fwhm_sigma > 0 && width_response > sqrt(eps(eltype(state)))
         end
     end
@@ -322,7 +346,28 @@ function potassium_product(w, i, names, state, covariance, averaging_kernel, sta
         width_measurement_response=width_response))
 end
 
-function result(group, args, k, x, covariance, A, modeled, status, iterations)
+"""
+    solver_outcome(status, iterations[, criterion, decrement])
+
+Outcome of one fit: its `OE.BatchFitStatus`, iteration count,
+`OE.BatchStopCriterion` and Newton decrement `d²` (NaN where the solver
+reports none). The dense solver converges on its step tolerance.
+"""
+solver_outcome(status::OE.BatchFitStatus, iterations, criterion::OE.BatchStopCriterion, decrement) =
+    (; status, iterations, criterion, decrement)
+solver_outcome(status::OE.BatchFitStatus, iterations) =
+    solver_outcome(status, iterations, dense_criterion(status), NaN)
+dense_criterion(status::OE.BatchFitStatus) = get(DENSE_CRITERIA,status,OE.StopNone)
+"""Criterion of each dense-solver status; other statuses carry `OE.StopNone`."""
+const DENSE_CRITERIA = Dict(OE.BatchConverged=>OE.StopStepTolerance)
+
+function result(group, args, k, x, covariance, A, modeled, outcome)
+    status, iterations = outcome.status, outcome.iterations
+    # Products report every state in its recipe coordinate. The written state
+    # adds the fitted origins in Float64 on the host: a solar stretch near one
+    # would otherwise be rounded to the working precision's spacing at one.
+    product_state = reported_state(Float64,args.states,length(args.linear),x)
+    x = reported_state(args.states,length(args.linear),x)
     y, noise = args.y[:, k], args.noise[:, k]
     mask = valid_channel.(y, noise)
     residual = ifelse.(mask, y .- modeled, eltype(y)(NaN))
@@ -334,6 +379,25 @@ function result(group, args, k, x, covariance, A, modeled, status, iterations)
     names = vcat(args.linear, [s.id for s in args.states])
     units = vcat([endswith(id,".potassium_area") ? "radiance_nm" : "radiance_coefficient" for id in args.linear],
                  [s.unit for s in args.states])
+    # The full state: the solver's linear block, then the nonlinear states, in
+    # reported coordinates with priors, kinds and owning windows.
+    terms = linear_terms(group)
+    nonlinear_prior_mean = reported_state(Float64,args.states,0,args.μ[:, k])
+    # Maps over the window tuple keep these homogeneous and inferable.
+    window_ids = map(w -> w.w.id,group)
+    window_linear_sigma = map(w -> reported_linear_prior_sigma(w.w.fit_space),group)
+    reported_linear_sigma = Float64[window_linear_sigma[findfirst(==(t.window),window_ids)] for t in terms]
+    owners(id) = join([w for (w,owns) in zip(window_ids,map(w -> any(t -> t.id == id,w.states),group)) if owns],",")
+    full_state = (;
+        kinds=vcat([t.kind for t in terms],[state_kind_label(s.kind) for s in args.states]),
+        state_window=vcat([t.window for t in terms],[owners(s.id) for s in args.states]),
+        prior_mean=vcat(zeros(p),nonlinear_prior_mean),
+        prior_sigma=vcat(reported_linear_sigma,Float64.(args.σ[:, k])),
+        posterior_sigma=sqrt.(max.(0.0,Float64.(diag(covariance)))),
+        continuum=map(group) do w
+            model = continuum_model((;names,product_state,covariance),w)
+            (; no_sif=reference_level(model,ContinuumOnly()), with_sif=reference_level(model,WithFluorescence()))
+        end)
     T = eltype(x)
     columns = Dict{String,GasColumnProduct{T,promote_type(T,Float64)}}()
     for w in group, (gas,profile) in w.vmr
@@ -342,17 +406,22 @@ function result(group, args, k, x, covariance, A, modeled, status, iterations)
         end
         columns[w.w.id * "." * gas] = gas_column_product(w,gas,profile,args.states,p,x,covariance,A)
     end
-    sif_products = map(w -> sif_product(w.w.fit_space,w,names,x,covariance,status),group)
+    # √d²: the remaining nonlinear Gauss–Newton step in posterior standard deviations.
+    newton_decrement = sqrt(T(outcome.decrement))
+    accepted = accepted_fit(args.acceptance,status,newton_decrement,chi2)
+    sif_products = map(w -> sif_product(w.w.fit_space,w,names,x,covariance,status,accepted),group)
     potassium_products = Dict{String,PotassiumProduct{T}}(
-        w.w.id => potassium_product(w,only(findall(==(w.w.id*".potassium_area"),names)),names,x,covariance,A,status)
+        w.w.id => potassium_product(w,only(findall(==(w.w.id*".potassium_area"),names)),names,x,covariance,A,accepted)
         for w in group if !isnothing(w.w.potassium))
     counter = @NamedTuple{iterations::Union{Int32,Int}}((iterations,))
-    fit = (; names, units, sif_products, potassium_products, state=x, covariance, averaging_kernel=A, modeled, residual, mask,
-              chi2, dof, status, counter..., columns, used_previous=args.used_previous,
+    fit = (; names, units, sif_products, potassium_products, state=x, product_state, covariance, averaging_kernel=A, modeled, residual, mask,
+              chi2, dof, status=batch_status(status), solver_status=status, accepted, stop_criterion=batch_criterion(outcome.criterion),
+              newton_decrement, counter..., columns, used_previous=args.used_previous,
               detector_nm=reduce(vcat,map(w -> w.ref .+ w.d,group)),
               window_channel_count=[length(w.d) for w in group],
-              nonlinear_prior_mean=args.μ[:, k], nonlinear_prior_sigma=args.σ[:, k],
-              nonlinear_initial=args.initial[:, k],prior_trace=args.prior_trace)
+              full_state..., nonlinear_prior_mean, nonlinear_prior_sigma=args.σ[:, k],
+              nonlinear_initial=reported_state(Float64,args.states,0,args.initial[:, k]),prior_trace=args.prior_trace,
+              nonlinear_at_bound=nonlinear_at_bound(args,k,product_state))
     any(w -> w.w.fit_space isa LogRadianceSpace,group) || return fit
     return physical_fit(fit,group,k,noise)
 end
@@ -362,12 +431,14 @@ struct LineScreenOutput
     area_index::Int
 end
 
-function cpu_fit(group,args,alg,k,output=nothing)
+function cpu_fit(group,args,alg,k,output=nothing;jacobian::NonlinearJacobian)
     T = eltype(args.y)
     p,q = length(args.linear),length(args.states)
     y,noise = args.y[:,k],args.noise[:,k]
     mask = valid_channel.(y, noise)
-    make_design! = group_design(group,args.states,CPU(),k:k)
+    ids = String[s.id for s in args.states]
+    designs = window_designs(group,ids,CPU(),k:k)
+    make_design! = group_design(designs,group,CPU())
     D = zeros(T,length(y),p,1)
     function design!(target,x)
         make_design!(D,reshape(x,:,1))
@@ -387,15 +458,17 @@ function cpu_fit(group,args,alg,k,output=nothing)
             target[:,i] .= (right.-left)./(plus[i]-minus[i])
         end
     end
+    nonlinear = dense_jacobian(group_nonlinear_jacobian(jacobian,designs,group,ids,CPU();affine_offset=false),
+                               jacobian!,D,zeros(T,length(y),q,1),mask)
     function failed(status)
         x = fill(T(NaN),p+q)
-        output isa LineScreenOutput && return (;state=x,area_variance=T(NaN),status)
-        result(group,args,k,x,fill(T(NaN),p+q,p+q),fill(T(NaN),p+q,p+q),fill(T(NaN),length(y)),status,0)
+        output isa LineScreenOutput && return line_screen_output(args,x,T(NaN),status,T(NaN))
+        result(group,args,k,x,fill(T(NaN),p+q,p+q),fill(T(NaN),p+q,p+q),fill(T(NaN),length(y)),solver_outcome(status,0))
     end
-    any(mask) || return failed(:no_measurements)
+    any(mask) || return failed(OE.BatchNoMeasurements)
     design = zeros(T,count(mask),p)
     design!(design,args.initial[:,k])
-    rank(design./noise[mask])==p || return failed(:rank_deficient)
+    rank(design./noise[mask])==p || return failed(OE.BatchRankDeficient)
     Sa = Diagonal(fill(T(Inf),p))
     Se = Diagonal(noise[mask].^2)
     try
@@ -403,72 +476,131 @@ function cpu_fit(group,args,alg,k,output=nothing)
             sol = OE.solve(OE.BayesianLinearProblem(design,y[mask],zeros(T,p),Sa,Se),OE.RodgersQR())
         else
             prob = OE.SeparableNonlinearProblem(design!,y[mask],zeros(T,p),Sa,μ,Diagonal(σ.^2),Se;
-                    nonlinear_jacobian=jacobian!,initial=args.initial[:,k],lower=lo,upper=hi)
+                    nonlinear_jacobian=nonlinear,initial=args.initial[:,k],lower=lo,upper=hi)
             sol = OE.solve(prob,alg)
         end
         x = sol.x̂
-        all(isfinite,x) && all(isfinite,sol.Ŝ) || return failed(:rank_deficient)
-        status = sol.converged ? :converged : :iteration_limit
+        all(isfinite,x) && all(isfinite,sol.Ŝ) || return failed(OE.BatchRankDeficient)
+        status = sol.converged ? OE.BatchConverged : OE.BatchIterationLimit
+        criterion = q == 0 ? OE.StopExactLinear : dense_criterion(status)
         if output isa LineScreenOutput
             area = output.area_index
-            return (;state=x,area_variance=sol.Ŝ[area,area],status)
+            return line_screen_output(args,x,sol.Ŝ[area,area],status,T(NaN))
         end
         make_design!(D,reshape(x[p+1:end],:,1))
         fit = D[:,:,1]*x[1:p]
-        result(group,args,k,x,Matrix(sol.Ŝ),sol.A,fit,status,sol.iterations)
+        result(group,args,k,x,Matrix(sol.Ŝ),sol.A,fit,solver_outcome(status,sol.iterations,criterion,NaN))
     catch err
         err isa Union{SingularException,PosDefException,LAPACKException} || rethrow()
-        failed(:rank_deficient)
+        failed(OE.BatchRankDeficient)
     end
 end
-function fit_group(group,args,alg,backend::CPU,output=nothing)
-    affine = any(requires_affine,group)
-    profile_prior = any(w -> any(s -> s.prior isa ProfileMarginal,w.states),group)
-    # An affine likelihood or a coupled profile is intrinsically batched.
-    (affine || profile_prior) && return batch_fit(group,args,alg,backend,affine,output)
-    safeguarded_bounds = alg isa OE.SafeguardedGaussNewton &&
-        (any(isfinite,args.lo) || any(isfinite,args.hi))
-    (!isnothing(args.prior_root) || safeguarded_bounds) && return batch_fit(group,args,alg,backend,affine,output)
-    return [cpu_fit(group,args,alg,k,output) for k in axes(args.y,2)]
+# The dense solver's `nonlinear_jacobian(target, x, c)`: the differenced
+# `jacobian!`, or the analytic group Jacobian on the measured channels.
+dense_jacobian(::DifferencedJacobian,jacobian!,D,G,mask) = jacobian!
+dense_jacobian(analytic!,jacobian!,D,G,mask) = masked_jacobian(analytic!,D,G,mask)
+function masked_jacobian(analytic!,D,G,mask)
+    θ, c = similar(G,size(G,2),1), similar(G,size(D,2),1)
+    rows = findall(mask)
+    function jacobian!(target,x,coefficients)
+        θ .= x
+        c .= coefficients
+        analytic!(D,G,θ,c)
+        target .= view(G,rows,:,1)
+    end
 end
 
-fit_group(group,args,alg,backend::NVIDIA,output=nothing) =
-    batch_fit(group,args,alg,backend,any(requires_affine,group),output)
+"""
+Whether `fit_group` uses the batched MAP solver for this group. CUDA always
+does. On CPU an affine likelihood, a coupled profile prior or safeguarded
+bounds need it; other CPU fits use the dense per-sounding solver.
+"""
+uses_batch_solver(group,args,alg,::NVIDIA) = true
+function uses_batch_solver(group,args,alg,::CPU)
+    any(requires_affine,group) && return true
+    couples_group_states(group) && return true
+    isnothing(args.prior_root) || return true
+    return safeguards_bounds(alg) && (any(isfinite,args.lo) || any(isfinite,args.hi))
+end
+"""Whether a solver keeps the safeguarded search at bounds, which only the batched solver implements."""
+safeguards_bounds(alg) = false
+safeguards_bounds(::OE.SafeguardedGaussNewton) = true
+"""Whether a state prior couples it to other states (a profile covariance)."""
+couples_states(prior) = false
+couples_states(::ProfileMarginal) = true
+couples_group_states(group) = any(w -> any(s -> couples_states(s.prior),w.states),group)
 
-function batch_fit(group,args,alg,backend,affine_offset,output=nothing)
+# `jacobian` is the recipe's resolved `nonlinear_jacobian`.
+function fit_group(group,args,alg,backend::CPU,output=nothing;jacobian::NonlinearJacobian)
+    affine = any(requires_affine,group)
+    uses_batch_solver(group,args,alg,backend) && return batch_fit(group,args,alg,backend,affine,output;jacobian)
+    return [cpu_fit(group,args,alg,k,output;jacobian) for k in axes(args.y,2)]
+end
+
+fit_group(group,args,alg,backend::NVIDIA,output=nothing;jacobian::NonlinearJacobian) =
+    batch_fit(group,args,alg,backend,any(requires_affine,group),output;jacobian)
+
+function batch_fit(group,args,alg,backend,affine_offset,output=nothing;jacobian::NonlinearJacobian)
+    ids = String[s.id for s in args.states]
+    designs = window_designs(group,ids,backend,1:size(args.y,2))
+    design! = group_design(designs,group,backend;affine_offset)
+    nonlinear = group_nonlinear_jacobian(jacobian,designs,group,ids,backend;affine_offset)
+    sol = batch_solve(design!,group,args,alg,backend,affine_offset;jacobian=nonlinear)
+    return batch_results(output,group,args,sol)
+end
+
+# `args` holds one column per sounding. `group` fixes the linear layout.
+# `jacobian` is a `group_jacobian`, or `DifferencedJacobian()` to difference
+# `design!` with the state steps.
+function batch_solve(design!,group,args,alg,backend,affine_offset;jacobian)
     put(a) = to_backend(backend,a)
     T = eltype(args.y)
     b = size(args.y,2)
     p = length(args.linear)
-    # The archive uses variance 10³⁰ on the log-continuum coefficients.
-    linear_sigma = reduce(vcat,(fill(w.w.fit_space isa LogRadianceSpace ? T(1e15) : T(Inf),nlinear(w.w)+length(w.w.detector_offsets),b) for w in group))
-    design! = group_design(group,args.states,backend,1:b;affine_offset)
+    linear_sigma = reduce(vcat,(fill(linear_prior_sigma(w.w.fit_space,T),nlinear(w.w)+length(w.w.detector_offsets),b) for w in group))
     # Older batched solvers accept neither optional keyword. Supply each
     # only when the retrieval uses the corresponding extension.
     offset_options = affine_offset ? (;affine_offset=true) : (;)
     prior_options = isnothing(args.prior_root) ? (;) : (;nonlinear_prior_root=put(args.prior_root))
-    search = alg isa OE.SafeguardedGaussNewton ?
-             (;strategy=:safeguarded,alg.step_reduction,alg.max_backtracks,alg.cost_tolerance) : (;strategy=:gauss_newton)
-    sol = OE.solve_batch(design!,put(args.y),put(args.noise),
-        put(zeros(T,p,b)),put(linear_sigma),put(args.μ),put(args.σ);offset_options...,prior_options...,search...,
-        initial=put(args.initial),lower=put(args.lo),upper=put(args.hi),steps=put(repeat(args.steps,1,b)),
-        max_iter=alg.max_iter,tol=alg.tol)
-    return batch_results(output,group,args,sol)
+    options = (;offset_options...,prior_options...,line_search=OE.batch_line_search(alg),stopping=BATCH_STOPPING,
+               initial=put(args.initial),lower=put(args.lo),upper=put(args.hi),max_iter=alg.max_iter,tol=alg.tol)
+    return OE.solve_batch(design!,put(args.y),put(args.noise),put(zeros(T,p,b)),put(linear_sigma),put(args.μ),put(args.σ);
+                          options...,jacobian_options(jacobian,args,b,put)...)
 end
+"""Prior standard deviation of the log-continuum coefficients: the archive uses variance 10³⁰."""
+const LOG_CONTINUUM_LINEAR_SIGMA = 1e15
+# Linear coefficients are free in radiance space and weakly constrained in log space.
+linear_prior_sigma(::LogRadianceSpace,::Type{T}) where T = T(LOG_CONTINUUM_LINEAR_SIGMA)
+linear_prior_sigma(space,::Type{T}) where T = T(Inf)
+# The nonlinear Jacobian of `solve_batch`: state steps to difference, or the analytic callback.
+jacobian_options(::DifferencedJacobian,args,b,put) = (;steps=put(repeat(args.steps,1,b)))
+jacobian_options(analytic!,args,b,put) = (;nonlinear_jacobian=analytic!)
+
+"""
+Acceptance and convergence rule of every batched solve. Trials within the
+cost's floating-point resolution are accepted also at active bounds, so
+Float32 device fits converge where the cost cannot fall further. When no trial
+lowers the cost beyond its evaluation noise, a stationary state whose full
+Gauss–Newton proposal is below the tolerance converges unchanged. Products
+record the criterion that ended each fit (`stop_criterion`).
+"""
+const BATCH_STOPPING = OE.ResolutionStopping()
 
 # Return only the arrays used in scientific products to host memory.
 host_array(x::Array) = x
 host_array(x) = Array(x)
-const batch_status_names = Dict(:BatchActive=>:active, :BatchConverged=>:converged,
-    :BatchIterationLimit=>:iteration_limit, :BatchRankDeficient=>:rank_deficient,
-    :BatchNoMeasurements=>:no_measurements, :BatchInvalidModel=>:invalid_model,
-    :BatchNoDescent=>:no_descent)
+# Product labels of the solver's typed statuses and criteria.
+const batch_status_names = Dict(OE.BatchActive=>:active, OE.BatchConverged=>:converged,
+    OE.BatchIterationLimit=>:iteration_limit, OE.BatchRankDeficient=>:rank_deficient,
+    OE.BatchNoMeasurements=>:no_measurements, OE.BatchInvalidModel=>:invalid_model,
+    OE.BatchNoDescent=>:no_descent)
 
-function batch_status(status)
-    get(batch_status_names,Symbol(status)) do
-        Symbol(replace(lowercase(string(status)),"batch"=>""))
-    end
-end
+const batch_criterion_names = Dict(OE.StopNone=>:none, OE.StopStepTolerance=>:step_tolerance,
+    OE.StopCostResolution=>:cost_resolution, OE.StopShortenedTrial=>:shortened_trial, OE.StopExactLinear=>:exact_linear,
+    OE.StopStationaryWithoutDescent=>:stationary_without_descent)
+batch_criterion(criterion) = batch_criterion_names[criterion]
+
+batch_status(status::OE.BatchFitStatus) = batch_status_names[status]
 
 function batch_results(::Nothing,group,args,sol)
     T = eltype(args.y)
@@ -476,10 +608,12 @@ function batch_results(::Nothing,group,args,sol)
     covariance = host_array(sol.covariance)::Array{T,3}
     kernel = host_array(sol.averaging_kernel)::Array{T,3}
     fitted = host_array(sol.fitted)::Matrix{T}
-    outcomes = map(batch_status,host_array(sol.status))::Vector{Symbol}
+    outcomes = host_array(sol.status)::Vector{OE.BatchFitStatus}
     iterations = host_array(sol.iterations)::Vector{Int32}
+    criteria = host_array(sol.criterion)::Vector{OE.BatchStopCriterion}
+    decrements = host_array(sol.decrement)::Vector{T}
     pack(k) = result(group,args,k,state[:,k],covariance[:,:,k],kernel[:,:,k],fitted[:,k],
-                     outcomes[k],iterations[k])
+                     solver_outcome(outcomes[k],iterations[k],criteria[k],decrements[k]))
     first_fit = pack(1)
     fits = Vector{typeof(first_fit)}(undef,length(outcomes))
     fits[1] = first_fit
@@ -494,17 +628,50 @@ function batch_results(output::LineScreenOutput,group,args,sol)
     area = output.area_index
     state = host_array(sol.state)::Matrix{T}
     variance = host_array(sol.covariance[area,area,:])::Vector{T}
-    outcomes = map(batch_status,host_array(sol.status))::Vector{Symbol}
-    return [(;state=state[:,k],area_variance=variance[k],status=outcomes[k]) for k in eachindex(outcomes)]
+    outcomes = host_array(sol.status)::Vector{OE.BatchFitStatus}
+    decrements = host_array(sol.decrement)::Vector{T}
+    return [line_screen_output(args,state[:,k],variance[k],outcomes[k],sqrt(decrements[k])) for k in eachindex(outcomes)]
 end
 
-function inside_walk_bounds(shift, lower, upper)
-    if isfinite(lower) && isfinite(upper)
-        margin = 0.025 * upper - 0.025 * lower
-        return lower + margin < shift < upper - margin
-    end
-    return lower < shift < upper
+# A line-screen fit's state, area variance, status and acceptance; `newton_decrement` is √d².
+# Screen trials compute no residual, so no reduced χ² enters their acceptance.
+line_screen_output(args,state,area_variance,status::OE.BatchFitStatus,newton_decrement) =
+    (;state,area_variance,status=batch_status(status),accepted=accepted_fit(args.acceptance,status,newton_decrement,nothing))
+
+"""
+Fraction of a finite state interval at each end that counts as at the bound:
+a fit there seeds neither a walking prior nor a carried first guess, and its
+product flags the state in `nonlinear_at_bound`.
+"""
+const WALK_BOUND_MARGIN_FRACTION = 0.025
+
+"""
+Where a fitted nonlinear state ends relative to its interval, as written in a
+product's `nonlinear_at_bound` (UInt8): `BoundInterior` (0), `BoundLower` (1),
+`BoundUpper` (2), or `BoundUndefined` (3) for a non-finite state (failed fit).
+Within `WALK_BOUND_MARGIN_FRACTION` of a finite interval's end a state is at
+that bound; on a half-infinite interval only the finite end itself counts.
+"""
+@enum StateBound::UInt8 BoundInterior=0 BoundLower=1 BoundUpper=2 BoundUndefined=3
+
+"""Meaning of each `nonlinear_at_bound` value, as recorded in the product."""
+const STATE_BOUND_MEANINGS = "0 interior, 1 lower bound, 2 upper bound, 3 undefined (non-finite state)"
+
+function state_bound(x, lower, upper)
+    isfinite(x) || return BoundUndefined
+    margin = isfinite(lower) && isfinite(upper) ?
+        WALK_BOUND_MARGIN_FRACTION * upper - WALK_BOUND_MARGIN_FRACTION * lower : zero(x)
+    x <= lower + margin && return BoundLower
+    x >= upper - margin && return BoundUpper
+    return BoundInterior
 end
+inside_walk_bounds(shift, lower, upper) = state_bound(shift, lower, upper) == BoundInterior
+# Each nonlinear state's `StateBound` against the solver's interval of sounding
+# `k`, in the fitted coordinate as for the walking prior.
+# Typed, so a group without nonlinear states still writes an empty UInt8 vector.
+nonlinear_at_bound(args,k,product_state) =
+    UInt8[UInt8(state_bound(product_state[length(args.linear)+i] - fitted_origin(s.kind),args.lo[i,k],args.hi[i,k]))
+     for (i,s) in pairs(args.states)]
 
 function save_walk!(history,scene,group,args,fit)
     for i in args.walks
@@ -513,8 +680,12 @@ function save_walk!(history,scene,group,args,fit)
         shift_id = shift.id::String
         key = (shift_id, scene.footprint)
         k = length(args.linear) + i
-        accepted = fit.status == :converged && fit.chi2 <= sequence.accept_chi2 &&
-                   inside_walk_bounds(fit.state[k], args.lo[i,1], args.hi[i,1])
+        # Warm starts and bounds are in the fitted coordinates. They are taken
+        # from the Float64 product state, so a stretch near one keeps the
+        # precision of its fitted offset.
+        fitted(j) = fit.product_state[length(args.linear)+j] - fitted_origin(args.states[j].kind)
+        accepted = fit.accepted && fit.chi2 <= sequence.accept_chi2 &&
+                   inside_walk_bounds(fitted(i), args.lo[i,1], args.hi[i,1])
         T = eltype(fit.state)
         if !accepted
             history[key] = WalkRecord{T}(scene.frame,scene.sounding_id,scene.is_fire,nothing)
@@ -524,7 +695,7 @@ function save_walk!(history,scene,group,args,fit)
         sigma = sqrt(max(0,fit.covariance[k,k]))
         for (j,state) in pairs(args.states)
             id = state.id::String
-            x = fit.state[length(args.linear)+j]
+            x = fitted(j)
             if whole_water_log_scale(state)
                 anchor = shared_water_anchor(group,id,shift_id)
                 isnothing(anchor) && continue
@@ -532,7 +703,7 @@ function save_walk!(history,scene,group,args,fit)
             else
                 any(w -> owns_states(w,id,shift_id),group) || continue
             end
-            warm[id] = x
+            warm[id] = T(x)
         end
         history[key] = WalkRecord(scene.frame,scene.sounding_id,scene.is_fire,WalkPosterior(warm,sigma))
     end
@@ -555,13 +726,22 @@ function screened_groups(recipe,groups::PreparedWindowGroups{E,G,Screened}) wher
     return Screened
 end
 
-function retrieve_scene(recipe,scene,backend,history)
+# Deferred device layer sums of a scene fitted on its own are evaluated first.
+retrieve_scene(recipe,scene,backend,history;first_guess=nothing) =
+    retrieve_resolved_scene(recipe,resolve_layer_sums(scene,backend),backend,history;first_guess)
+function retrieve_resolved_scene(recipe,scene,backend,history;first_guess=nothing)
     if screened_groups(recipe,scene.groups)
-        return retrieve_screened_scene(recipe,scene,backend,history)
+        return retrieve_screened_scene(recipe,scene,backend,history;first_guess)
     end
+    return retrieve_groups(recipe,scene,backend,history,nonlinear_jacobian(recipe);first_guess)
+end
+# Function barrier: the recipe resolves its Jacobian method at run time (an
+# analytic request falls back to finite differences for components without a
+# derivative), so the group fits specialize on the resolved type here.
+function retrieve_groups(recipe,scene,backend,history,jacobian::NonlinearJacobian;first_guess=nothing)
     map_groups(scene.groups) do group
-        args = group_inputs(group,scene,history)
-        fits = fit_group(group,args,recipe.algorithm,backend)
+        args = group_inputs(group,scene,history;recipe.acceptance,first_guess)
+        fits = fit_group(group,args,recipe.algorithm,backend;jacobian)
         save_walk!(history,scene,group,args,first(fits))
         (;windows=[w.w.id for w in group], frame=scene.frame,footprint=scene.footprint,
           sounding_id=scene.sounding_id,fits)
@@ -600,14 +780,114 @@ function map_scene_results(f::F,scenes::Vector{S}) where
     return results
 end
 
-"""Fit independent window groups. Shared state IDs form a joint MAP problem."""
+"""
+    check_prepared_with(recipe, scenes)
+
+Throw unless every prepared window of `scenes` (one scene or a collection)
+records the [`prepared_fingerprint`](@ref IMAPDOAS.prepared_fingerprint) of
+`recipe`. The scene owns its windows, priors and bounds; the recipe supplies
+the solver, acceptance, Jacobian method and potassium screen, so both must
+describe the same model.
+"""
+check_prepared_with(recipe::Recipe,scenes) = check_prepared_with(prepared_fingerprint(recipe),recipe,scenes)
+check_prepared_with(fingerprint::UInt,recipe,scenes::AbstractVector) =
+    foreach(scene -> check_prepared_with(fingerprint,recipe,scene),scenes)
+prepared_window_groups(groups) = groups
+prepared_window_groups(groups::PreparedWindowGroups) = groups.windows
+function check_prepared_with(fingerprint::UInt,recipe,scene::SpectralScene)
+    matches(group) = all(w -> w.recipe_fingerprint == fingerprint,group)
+    all(matches,prepared_window_groups(scene.groups)) || prepared_mismatch(recipe,scene)
+    return nothing
+end
+@noinline function prepared_mismatch(recipe,scene)
+    layout(ws) = join(("$(w.id)[$(join(w.states,","))]" for w in ws),", ")
+    prepared, current = layout(w.w for group in scene.groups for w in group), layout(recipe.windows)
+    detail = prepared == current ? "the window layouts agree, so window settings, priors, bounds, detection, transport, " *
+                                   "interpolation or source bindings differ" :
+                                   "prepared windows $prepared; this recipe has $current"
+    throw(ArgumentError("sounding $(scene.sounding_id) was prepared with a different model ($detail). " *
+                        "Prepare the scene with this recipe, or use `retrieve(prepare_retrieval(recipe, input))`"))
+end
+
+"""
+    PreparedRetrieval(recipe, scenes, backend=CPU())
+
+Prepared scenes bound to the recipe that prepared them and the backend they
+were prepared for, the primary input of [`retrieve`](@ref). `scenes` is one
+[`SpectralScene`](@ref) or a collection in acquisition order; the constructor
+checks that they were prepared with `recipe`.
+"""
+struct PreparedRetrieval{R<:Recipe,S<:Union{SpectralScene,AbstractVector{<:SpectralScene}},B<:Union{CPU,NVIDIA}}
+    recipe::R
+    scenes::S
+    backend::B
+    function PreparedRetrieval(recipe::R,scenes::S,backend::B=CPU()) where
+            {R<:Recipe,S<:Union{SpectralScene,AbstractVector{<:SpectralScene}},B<:Union{CPU,NVIDIA}}
+        check_prepared_with(recipe,scenes)
+        return new{R,S,B}(recipe,scenes,backend)
+    end
+end
+"""
+    prepare_retrieval(recipe, input; kwargs...)
+
+[`prepare`](@ref) `input` (an in-memory window dictionary, a scene file or a
+native OCO input) with `recipe` and bind the scenes to it in a
+[`PreparedRetrieval`](@ref), which keeps `backend` for `retrieve`. Other
+`kwargs` go to `prepare`.
+"""
+prepare_retrieval(recipe::Recipe,input;backend=CPU(),kwargs...) =
+    PreparedRetrieval(recipe,prepare(recipe,input;backend,kwargs...),backend)
+
+"""
+    retrieve(prepared::PreparedRetrieval; algorithm, acceptance, backend)
+
+Fit prepared scenes with the recipe that prepared them, on the backend they
+were prepared for unless `backend` is given. `algorithm` and `acceptance`
+default to the recipe's and may be replaced at retrieval; the windows, states
+and priors stay those of the prepared scenes. A replacement `acceptance` is
+used as given: `ConvergedOnly()` has no reduced-χ² ceiling, so wrap it in
+[`ReducedChi2Ceiling`](@ref) to keep one. With walking priors the acceptance
+policy also decides which fits seed the next prior. One scene
+returns its window-group results as `retrieve(recipe, scene)` does; a
+collection returns one entry per scene as `retrieve_batch` does.
+"""
+function retrieve(prepared::PreparedRetrieval;algorithm=prepared.recipe.algorithm,acceptance::FitAcceptance=prepared.recipe.acceptance,
+                  backend=prepared.backend)
+    recipe = with_fields(prepared.recipe;algorithm=check_algorithm(algorithm),acceptance)
+    return retrieve_prepared(recipe,prepared.scenes,backend)
+end
+
+"""
+Fit independent window groups. Shared state IDs form a joint MAP problem.
+The scenes must have been prepared with `recipe` (see
+[`check_prepared_with`](@ref IMAPDOAS.check_prepared_with)).
+Walking priors carry from scene to scene in the order given, starting from an
+empty history: every footprint's first walking fit uses its recipe prior. Use
+`retrieve_batch(run, scenes)` to continue a run's `continue_from` checkpoint.
+First guesses are not carried ([`PreviousFootprintMedian`](@ref) states start
+at their recipe value; `retrieve_batch(run, scenes)` and `run_retrieval`
+carry them).
+"""
 function retrieve_batch(recipe::Recipe,scenes;backend=CPU())
+    check_prepared_with(recipe,scenes)
+    return retrieve_prepared(recipe,scenes,backend)
+end
+function retrieve_prepared(recipe,scenes::AbstractVector,backend)
     history = batch_walk_history(scenes,backend)
     map_scene_results(scene -> retrieve_scene(recipe,scene,backend,history),scenes)
 end
 
-"""Retrieve all window groups of one prepared scene."""
+"""
+Retrieve all window groups of one prepared scene. Every state starts at its
+recipe value: a [`PreviousFootprintMedian`](@ref) first guess needs the
+footprint's earlier batches and is carried only by `run`. The scene must have
+been prepared with `recipe`; [`prepare_retrieval`](@ref) binds the two.
+"""
 function retrieve(recipe::Recipe,scene::SpectralScene;backend=CPU())
+    check_prepared_with(recipe,scene)
+    return retrieve_prepared(recipe,scene,backend)
+end
+function retrieve_prepared(recipe,scene::SpectralScene,backend)
     isempty(scene.groups) && return retrieve_scene(recipe,scene,backend,walk_history(Float64))
     T = eltype(first(first(scene.groups)).y)
     # Public scenes can combine independently prepared groups of different precisions.

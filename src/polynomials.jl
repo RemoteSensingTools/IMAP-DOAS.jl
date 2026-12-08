@@ -32,6 +32,11 @@ end
 @inline next_term(::Chebyshev,n,x,a,b) = 2x*b-a
 @inline next_term(::Monomial,n,x,a,b) = x*b
 @inline next_term(::DetectorPolynomial,n,x,a,b) = (x/oftype(x,1000))*b
+# Each recurrence is linear in the two previous terms and enters x only as x·b,
+# so its derivative recurs with the term derivatives da, db plus ∂/∂x at fixed a, b.
+# A family with another recurrence defines its own method.
+@inline next_term_derivative(family::PolynomialBasis,n,x,a,b,da,db) =
+    next_term(family,n,x,da,db) + next_term(family,n,one(x),zero(x),b)
 
 function basis_value(basis::PolynomialBasis,n,x)
     n == 0 && return one(x)

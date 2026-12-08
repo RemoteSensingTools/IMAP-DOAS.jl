@@ -40,9 +40,9 @@ function with_screened_group(f,group,active,j,screen,candidate,is_fire)
     return f(windows)
 end
 
-function retrieve_screened_scene(recipe,scene,backend,history)
+function retrieve_screened_scene(recipe,scene,backend,history;first_guess=nothing)
     screen = Dict{String,Vector{PotassiumScreenResult}}(w.w.id => potassium_screen(w.potassium_template,w.potassium_template.w,
-                  recipe.detection[w.w.id],scene,recipe.algorithm,backend)
+                  recipe.detection[w.w.id],scene,recipe.algorithm,backend;jacobian=nonlinear_jacobian(recipe),recipe.acceptance)
                   for group in scene.groups for w in group if hasproperty(w,:potassium_template))
     b = size(first(first(scene.groups)).y,2)
     all(size(w.y,2)==b for group in scene.groups for w in group) ||
@@ -56,7 +56,7 @@ function retrieve_screened_scene(recipe,scene,backend,history)
         fits = map(1:b) do j
             detected = candidate[j]
             with_screened_group(group,(),j,screen,detected,scene.is_fire) do active
-                screened_fit(recipe,scene,active,screen,j,detected,ambiguous[j],backend,history)
+                screened_fit(recipe,scene,active,screen,j,detected,ambiguous[j],backend,history;first_guess)
             end
         end
         (;windows=[w.w.id for w in group],frame=scene.frame,footprint=scene.footprint,
@@ -64,10 +64,10 @@ function retrieve_screened_scene(recipe,scene,backend,history)
     end
 end
 
-function screened_fit(recipe,scene,active,screen,j,detected,ambiguous,backend,history)
+function screened_fit(recipe,scene,active,screen,j,detected,ambiguous,backend,history;first_guess=nothing)
     # Reset the shift walk when transitioning between ordinary and emission models.
     context = (;scene.frame,scene.footprint,scene.sounding_id,is_fire=scene.is_fire || detected)
-    args = group_inputs(active,context,history)
+    args = group_inputs(active,context,history;recipe.acceptance,first_guess)
     diagnostics = Dict{String,PotassiumScreenResult}(w.w.id=>screen[w.w.id][j] for w in active if haskey(screen,w.w.id))
     for w in active
         haskey(diagnostics,w.w.id) || continue
@@ -81,7 +81,7 @@ function screened_fit(recipe,scene,active,screen,j,detected,ambiguous,backend,hi
             end
         end
     end
-    fit = only(fit_group(active,args,recipe.algorithm,backend))
+    fit = only(fit_group(active,args,recipe.algorithm,backend;jacobian=nonlinear_jacobian(recipe)))
     save_walk!(history,context,active,args,fit)
     products = map(fit.sif_products) do product
         if !scene.is_fire && product.requested
@@ -95,7 +95,7 @@ function screened_fit(recipe,scene,active,screen,j,detected,ambiguous,backend,hi
     end
     for (id,line) in fit.potassium_products
         haskey(recipe.detection,id) || continue
-        significant = fit.status === :converged && isfinite(line.area) &&
+        significant = fit.accepted && isfinite(line.area) &&
             isfinite(line.sigma) && line.sigma > 0 && line.area/line.sigma >= recipe.detection[id].min_snr
         fit.potassium_products[id] = (;line...,width_usable=line.width_usable && significant)
     end

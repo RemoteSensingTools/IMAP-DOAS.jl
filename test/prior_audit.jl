@@ -31,7 +31,7 @@
 end
 
 @testset "A finite prior survives conversion to solver precision" begin
-    state = (;id="shift",lower=-5.,step=0.05)
+    state = (;id="shift",kind=Shift(),lower=-5.,step=0.05)
     inputs(sigma; upper=5., state=state) = IMAPDOAS.solver_inputs(Float32,state,
         ResolvedPrior(0.,sigma,upper,"specified","specified"))
     @test inputs(0.2)[2] == 0.2f0
@@ -40,6 +40,12 @@ end
         @test_throws "cannot be represented" inputs(sigma)
     end
     @test_throws "cannot be represented" inputs(1.; upper=1e-49, state=(;state...,lower=-1e-49))
+    # The solar stretch is fitted as s - 1, which Float32 resolves near zero.
+    stretch = (;id="stretch",kind=SolarStretch(),lower=0.99995,step=1e-6)
+    center, sigma, lower, upper, step = IMAPDOAS.solver_inputs(Float32,stretch,
+        ResolvedPrior(1.00001,1e-3,1.00005,"specified","specified"))
+    @test (center, sigma, lower, upper, step) == Float32.((1.00001-1, 1e-3, 0.99995-1, 1.00005-1, 1e-6))
+    @test center != 0 && Float32(1.00001) - 1 != center
 end
 
 include("recipe_snapshot.jl")

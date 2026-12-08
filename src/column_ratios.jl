@@ -77,12 +77,14 @@ function ratio_operand(groups,window,species,k)
     isnothing(i) && return nothing
     fit = groups[i].fits[k]
     product = get(fit.columns,window*"."*species,nothing)
-    status = isnothing(product) && fit.status===:converged ? :missing_column : fit.status
-    return (;group=i,fit,product,status)
+    status = isnothing(product) && fit.accepted ? :missing_column : fit.status
+    return (;group=i,fit,product,status,accepted=fit.accepted)
 end
 
+# Operand acceptance is stored as UInt8, like the other product flags.
 const ColumnRatioResult = @NamedTuple{value::Float64,sigma::Float64,status::Symbol,
-    numerator_column::Float64,denominator_column::Float64,numerator_status::Symbol,denominator_status::Symbol}
+    numerator_column::Float64,denominator_column::Float64,numerator_status::Symbol,denominator_status::Symbol,
+    numerator_accepted::UInt8,denominator_accepted::UInt8}
 
 """
     column_ratio(component, groups; column=1)
@@ -101,10 +103,12 @@ function column_ratio(c::ColumnRatio, groups; column=1)
     bp = isnothing(b) ? nothing : b.product
     a_status = isnothing(a) ? :skipped : a.status
     b_status = isnothing(b) ? :skipped : b.status
+    a_accepted = !isnothing(a) && a.accepted
+    b_accepted = !isnothing(b) && b.accepted
     numerator = isnothing(ap) ? NaN : ap.vertical_column
     denominator = isnothing(bp) ? NaN :
         (reference ? bp.reference_vertical_column : bp.vertical_column)
-    value,sigma,status = if isnothing(a) || isnothing(b) || isnothing(ap) || isnothing(bp) || a_status !== :converged || b_status !== :converged
+    value,sigma,status = if isnothing(a) || isnothing(b) || isnothing(ap) || isnothing(bp) || !a_accepted || !b_accepted
         (NaN,NaN,:fit_unavailable)
     elseif !(isfinite(numerator) && numerator >= 0 && isfinite(denominator) && denominator > 0)
         (NaN,NaN,:invalid_column)
@@ -112,7 +116,8 @@ function column_ratio(c::ColumnRatio, groups; column=1)
         r,σ = ratio_estimate(ap,bp,a.fit,reference,a.group == b.group)
         (r,σ,:ok)
     end
-    return ColumnRatioResult((Float64(value),Float64(sigma),status,Float64(numerator),Float64(denominator),a_status,b_status))
+    return ColumnRatioResult((Float64(value),Float64(sigma),status,Float64(numerator),Float64(denominator),a_status,b_status,
+                              UInt8(a_accepted),UInt8(b_accepted)))
 end
 
 # Propagate the fitted columns in their working precision before packing the host diagnostic.
@@ -130,11 +135,14 @@ function ratio_estimate(a,b,fit,reference,joint)
     return value,sigma
 end
 
+# An operand fit failed when it ran and the recipe's acceptance policy rejected it.
+operand_failed(status,accepted) = status !== :skipped && iszero(accepted)
+
 # v42_4 postProcessing_OCO2.py. The strict inner thresholds leave the exact
 # boundaries unclassified. Missing Julia columns have an explicit fill category.
 function idp_cloud(o,c,h; scene_status=:ready)
     ratios = (o,c,h)
-    if any(r -> any(s -> !(s in (:skipped,:converged,:missing_column)), (r.numerator_status,r.denominator_status)),ratios)
+    if any(r -> operand_failed(r.numerator_status,r.numerator_accepted) || operand_failed(r.denominator_status,r.denominator_accepted),ratios)
         return (;category=Int8(-1),status=:fit_failed)
     elseif o.numerator_status===:skipped && scene_status===:solar_zenith_limit
         return (;category=Int8(-2),status=:solar_zenith_limit)

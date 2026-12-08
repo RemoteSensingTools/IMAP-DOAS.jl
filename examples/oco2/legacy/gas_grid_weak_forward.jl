@@ -40,7 +40,7 @@ function forward(scene, fit)
     @assert fit.names == vcat(linear, [s.id for s in states])
     @assert linear == ["$BAND.P$i" for i in 0:3]
     @assert window.w.continuum isa I.AfterILS
-    args = I.group_inputs(group, scene, Dict())
+    args = I.group_inputs(group, scene, Dict();acceptance=I.DEFAULT_FIT_ACCEPTANCE)
     @assert vec(args.y) == fit.radiance
     @assert vec(args.noise) == fit.noise_sigma
     @assert vec(I.valid_channel.(args.y,args.noise)) == Bool.(fit.mask)

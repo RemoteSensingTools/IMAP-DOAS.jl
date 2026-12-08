@@ -132,6 +132,11 @@ function check_transport(backend)
                 run = Run(model;scene=input,output=joinpath(dir,"fit.h5"))
                 h5open(run_retrieval(run)) do file
                     @test read(attributes(file)["radiative_transfer"]) == "analytic_slab"
+                    # Prepared transport has no analytic window Jacobian.
+                    @test read(attributes(file)["nonlinear_jacobian_requested"]) == "analytic"
+                    @test read(attributes(file)["nonlinear_jacobian"]) == "finite_difference"
+                    @test read(attributes(file)["nonlinear_jacobian_finite_difference_reason"]) ==
+                          "no analytic derivative for radiative_transfer analytic_slab"
                 end
             end
         end

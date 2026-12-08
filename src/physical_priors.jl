@@ -18,6 +18,10 @@ struct OCOMeteorology end
 struct DefaultDryOxygen end
 const NATIVE_O2_DRY_VMR = 0.2095
 const SPEED_OF_LIGHT_M_S = 299792458.0
+"""Largest accepted magnitude of an OCO sounding's spacecraft line-of-sight velocity in m/s."""
+const MAX_SPACECRAFT_LOS_VELOCITY_M_S = 1e4
+"""Largest accepted magnitude of an OCO sounding's solar relative velocity in m/s."""
+const MAX_SOLAR_RELATIVE_VELOCITY_M_S = 3.5e4
 const OCO_MET_HUMIDITY_FIELD = "Meteorology/specific_humidity_profile_met"
 
 """Native OCO velocity context, with both velocities in m/s."""

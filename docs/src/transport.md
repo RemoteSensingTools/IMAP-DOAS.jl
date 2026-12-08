@@ -54,9 +54,15 @@ contribution is converted to nm before adding it. The telluric and solar rest-fr
 then `(shifted + offset_nm) / factor` with the respective
 `telluric_offset_nm`, `telluric_factor`, `solar_offset_nm` and `solar_factor`
 for each sounding. Apply any fitted solar stretch to the absolute solar
-wavelength. The context also supplies `solar` on the solar grid, `sif_shape`
+wavelength. The state matrix holds the solver's fitted coordinates, which
+differ from the reported ones by the state kind's `fitted_origin`: a solar
+stretch `s` arrives as `δ = s − 1`, which Float32 resolves near zero, so the
+stretched wavelength is `(1 + δ) λ`. Every other state kind has origin zero. The context also supplies `solar` on the solar grid, `sif_shape`
 on its own centered grid (`sif_wavelength_offset_nm`), and geometry through `incident_airmass` and
-`viewing_airmass`.
+`viewing_airmass`. `spectral_interpolant` is the recipe's interpolation scheme; an
+adapter that interpolates the tabulated inputs to shifted or stretched
+wavelengths can use it, with `bracket` and `interpolant_value`, to match the
+non-scattering model.
 
 ### Evaluator contract
 

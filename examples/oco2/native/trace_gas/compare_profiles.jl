@@ -24,7 +24,8 @@ function profile_models(recipe; shape_sensitivity=false)
                       fixed_gases=window.fixed_gases,instrument=window.instrument,states=(gas,others...))
         return RetrievalModel((band,gas,others...);spectroscopy=recipe.spectroscopy,
                               solar=recipe.solar,algorithm=recipe.algorithm,
-                              radiative_transfer=recipe.radiative_transfer)
+                              radiative_transfer=recipe.radiative_transfer,
+                              nonlinear_jacobian=recipe.nonlinear_jacobian)
     end
     baseline = (;column=model(column), layers=model(layers), eof=model(eof))
     shape_sensitivity || return baseline

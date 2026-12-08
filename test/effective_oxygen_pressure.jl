@@ -28,9 +28,11 @@ import OptimalEstimation as OE
     temperatures = repeat([230., 310.],1,length(pressures))
     absorption(λ,p,t) = 2e-25 * ((0.3+p/1400)*exp(-((λ-769.79)/0.030)^2) +
                                   (0.4+t/450)*exp(-((λ-770.13)/0.047)^2))
-    cross_sections = [absorption(λ[k],p,t) for k in reverse(eachindex(λ)), _ in (0.0,),
+    # One table node beyond each end of the window, read by the default Catmull–Rom lookup.
+    λtable = [2λ[1]-λ[2]; λ; 2λ[end]-λ[end-1]]
+    cross_sections = [absorption(λtable[k],p,t) for k in reverse(eachindex(λtable)), _ in (0.0,),
                       t in temperatures[:,1], p in pressures]
-    atlas = AA.AbscoLUT(AA.resolve_molecule("O2"),-1,reverse(1e7 ./ λ),pressures,temperatures,[0.0],
+    atlas = AA.AbscoLUT(AA.resolve_molecule("O2"),-1,reverse(1e7 ./ λtable),pressures,temperatures,[0.0],
                        cross_sections;architecture=AA.CPU())
     surface, upper = 1000., 1300.
     layer_p, layer_t, humidity = [450.,800.], [255.,280.], [0.001,0.012]
@@ -91,6 +93,17 @@ import OptimalEstimation as OE
     fitted = only(only(retrieve(recipe,prepare(recipe,Dict("test"=>input)))).fits)
     @test fitted.status === :converged
     @test fitted.state ≈ [c,sif,truth] atol=1e-4
-    @test_throws IMAPDOAS.InvalidSounding IMAPDOAS.effective_oxygen_slab(atlas,λ,1250.,1450.,280.,0.01,oxygen_vmr)
-    @test_throws IMAPDOAS.InvalidSounding IMAPDOAS.effective_oxygen_slab(atlas,λ,surface,upper,315.,0.01,oxygen_vmr)
+    scheme = recipe.absco_interpolation
+    @test_throws IMAPDOAS.InvalidSounding IMAPDOAS.effective_oxygen_slab(atlas,λ,1250.,1450.,280.,0.01,oxygen_vmr;absco_interpolation=scheme)
+    @test_throws IMAPDOAS.InvalidSounding IMAPDOAS.effective_oxygen_slab(atlas,λ,surface,upper,315.,0.01,oxygen_vmr;absco_interpolation=scheme)
+    # A slab that a higher-order lookup drives below zero rejects the sounding;
+    # a nonfinite slab is a model error.
+    @test IMAPDOAS.checked_oxygen_slab([0.0,0.2]) == [0.0,0.2]
+    rejected = try
+        IMAPDOAS.checked_oxygen_slab([0.1,-1e-6])
+    catch err
+        err
+    end
+    @test rejected == IMAPDOAS.InvalidSounding(:negative_effective_oxygen_optical_depth)
+    @test_throws ArgumentError IMAPDOAS.checked_oxygen_slab([0.1,NaN])
 end

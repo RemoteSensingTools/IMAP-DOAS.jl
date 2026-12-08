@@ -1,3 +1,35 @@
+"""
+A product written by `run_retrieval` is self-contained for the continuum: the
+file conventions, `continuum_windows/<window>` per window, and every fit's
+stored SIF-inclusive level reproduced from the file alone.
+"""
+function check_run_continuum(h)
+    for (key,value) in IMAPDOAS.PRODUCT_CONVENTIONS
+        @test read(HDF5.attributes(h)[key]) == value
+    end
+    @test read(HDF5.attributes(h)["fit_acceptance_reduced_chi2_ceiling"]) == IMAPDOAS.DEFAULT_REDUCED_CHI2_CEILING
+    sounding = h["soundings/1"]
+    fitted = [k for k in keys(sounding) if all(w -> haskey(h,"continuum_windows/$w"),split(k,"+"))]
+    @test !isempty(fitted)
+    for k in fitted, slot in keys(sounding[k])
+        g = sounding[k][slot]
+        # One bound flag per nonlinear state, as recomputed from the stored state and prior trace.
+        flags = read(g["nonlinear_at_bound"])
+        trace = read(g["prior_trace"])
+        @test eltype(flags) == UInt8 && length(flags) == length(trace)
+        nonlinear = read(g["state"])[end-length(trace)+1:end]
+        @test flags == [UInt8(IMAPDOAS.state_bound(x,t.lower,t.upper)) for (x,t) in zip(nonlinear,trace)]
+        @test read(g["accepted"]) == 0 || read(g["chi2"]) <= IMAPDOAS.DEFAULT_REDUCED_CHI2_CEILING
+        for (i,w) in enumerate(split(k,"+"))
+            model = continuum_model(g,w)
+            λ = read(g["continuum_wavelength_nm"])[i]
+            @test isequal(fitted_continuum(model,λ,WithFluorescence()),read(g["continuum_with_sif_radiance"])[i])
+            @test isequal(fitted_continuum(model,λ),read(g["continuum_no_sif_radiance"])[i])
+        end
+    end
+    return nothing
+end
+
 import JET
 using Test, LinearAlgebra, IMAPDOAS, HDF5
 
@@ -8,7 +40,7 @@ using Test, LinearAlgebra, IMAPDOAS, HDF5
           vertical_column_gradient=gradient,vertical_column_sigma=sqrt(dot(gradient,C,gradient)))
     end
     a,b = product(6.,5.,[1.,0.]),product(3.,3.,[0.,1.])
-    fit(columns;status=:converged) = (;columns,covariance=C,status)
+    fit(columns;status=:converged,accepted=true) = (;columns,covariance=C,status,accepted)
     group(w,f) = (;windows=w,fits=[f])
     joint = (group(["w","s"],fit(Dict("w.CO2"=>a,"s.CO2"=>b))),)
     independent = (group(["w"],fit(Dict("w.CO2"=>a))),group(["s"],fit(Dict("s.CO2"=>b))))
@@ -41,6 +73,13 @@ using Test, LinearAlgebra, IMAPDOAS, HDF5
     @test IMAPDOAS.idp_cloud(missing,missing,missing; scene_status=:invalid_meteorology).category == -127
     @test IMAPDOAS.idp_cloud(ratio,merge(missing,(;denominator_status=:max_iterations)),missing).category == -1
     @test IMAPDOAS.idp_cloud(ratio,column_ratio(r,zero),ratio).category == -127
+    # Acceptance, not the solver status label, gates the ratio and the cloud screen.
+    near = (group(["w","s"],fit(Dict("w.CO2"=>a,"s.CO2"=>b);status=:no_descent)),)
+    @test column_ratio(r,near).status === :ok && column_ratio(r,near).numerator_accepted == 1
+    @test IMAPDOAS.idp_cloud(column_ratio(r,near),ratio,ratio).category == IMAPDOAS.idp_cloud(ratio,ratio,ratio).category >= 0
+    rejected = (group(["w","s"],fit(Dict("w.CO2"=>a,"s.CO2"=>b);status=:no_descent,accepted=false)),)
+    @test column_ratio(r,rejected).status === :fit_unavailable
+    @test IMAPDOAS.idp_cloud(column_ratio(r,rejected),ratio,ratio).category == -1
 
     run = read_run(joinpath(@__DIR__,"..","examples","spectroscopy","run.toml"))
     model = run.recipe
@@ -57,6 +96,7 @@ using Test, LinearAlgebra, IMAPDOAS, HDF5
             @test only(read(h[r*"value"])) ≈ 1.04 atol=0.01
             @test only(read(h[r*"status"])) == "ok"
             @test only(read(h[r*"sigma"])) > 0
+            check_run_continuum(h)
         end
     end
     config["column_ratios"]["reference"]["species"] = "H2O"
@@ -69,7 +109,7 @@ end
     for T in (Float32,Float64)
         p = (;vertical_column=T(1.1),reference_vertical_column=one(T),vertical_column_sigma=T(0.03),
              vertical_column_gradient=T[1])
-        fit = (;columns=Dict("a.O2"=>p),covariance=ones(T,1,1),status=:converged)
+        fit = (;columns=Dict("a.O2"=>p),covariance=ones(T,1,1),status=:converged,accepted=true)
         groups = ((;windows=["a"],fits=[fit]),)
         JET.@test_opt target_modules=(IMAPDOAS,) skip_noncompileable_calls=false column_ratio(ratio,groups)
         result = @inferred column_ratio(ratio,groups)
@@ -78,3 +118,4 @@ end
         @test typeof(result) === typeof(column_ratio(ratio,()))
     end
 end
+

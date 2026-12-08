@@ -89,15 +89,36 @@ struct ResidualSolarVelocity <: StateKind end
 
 const SolarWavelengthState = Union{SolarStretch,ResidualSolarVelocity}
 
-solar_wavelength_delta(::SolarStretch, value) = value-one(value)
+"""Solar stretch of the fixed Doppler mapping: the origin of its fitted coordinate."""
+const SOLAR_STRETCH_ORIGIN = 1.0
+
+"""
+    fitted_origin(kind) -> Float64
+
+Origin of the coordinate in which a state of `kind` is fitted: the solver,
+forward model and Jacobian see `value - fitted_origin(kind)`, while recipes,
+priors, bounds and products use `value`. The solar stretch `s` is fitted as
+`δ = s - 1`, because Float32 spaces `s` by 1.2 × 10⁻⁷ just above one
+(36 m/s of Doppler velocity; 6 × 10⁻⁸, 18 m/s, just below one), while it
+resolves `δ` to its own relative precision.
+"""
+fitted_origin(::StateKind) = zero(Float64)
+fitted_origin(::SolarStretch) = SOLAR_STRETCH_ORIGIN
+
+# Relative change of the solar wavelength for the fitted coordinate of the state.
+solar_wavelength_delta(::SolarStretch, δ) = δ
 function solar_wavelength_delta(::ResidualSolarVelocity, value)
     return -value/(oftype(value,SPEED_OF_LIGHT_M_S)+value)
 end
 
-function solar_scale_limits(::SolarStretch,lower,upper,::Type{T}) where T
-    0 < T(lower) < T(upper) < Inf ||
+function solar_scale_limits(kind::SolarStretch,lower,upper,::Type{T}) where T
+    origin = fitted_origin(kind)
+    δlo, δhi = T(lower-origin), T(upper-origin)
+    -one(T) < δlo < δhi < Inf ||
         throw(ArgumentError("solar stretch requires distinct finite positive bounds in $T precision"))
-    return min(lower,T(lower)), max(upper,T(upper))
+    # Enclose the configured and the working-precision fitted bounds.
+    working_scale(δ) = origin+Float64(solar_wavelength_delta(kind,δ))
+    return min(lower,working_scale(δlo)), max(upper,working_scale(δhi))
 end
 
 function solar_scale_limits(::ResidualSolarVelocity,lower,upper,::Type{T}) where T
@@ -169,7 +190,7 @@ end
 PotassiumLine(center,g,l,plane) = PotassiumLine(center,g,l,plane,false)
 
 """A named physical state. Gas groups use (lower, upper] pressure bounds in hPa."""
-struct State{K<:StateKind,P<:AbstractStatePrior,S<:AbstractSequencePolicy}
+struct State{K<:StateKind,P<:AbstractStatePrior,S<:AbstractSequencePolicy,G<:AbstractFirstGuess}
     id::String
     kind::K
     species::String
@@ -181,13 +202,17 @@ struct State{K<:StateKind,P<:AbstractStatePrior,S<:AbstractSequencePolicy}
     lower::Float64
     upper::Float64
     step::Float64
+    # Initial solver value; never the prior or bounds (see `AbstractFirstGuess`).
+    first_guess::G
 end
 
 function State(id, kind::StateKind, species, unit, pressure, mean::Real, sigma::Real,
                lower, upper, step, walk_sigma, accept_chi2)
     prior = legacy_state_prior(Float64(mean),Float64(sigma))
     sequence = isinf(walk_sigma) ? Independent(Float64(accept_chi2),nothing) : PreviousAccepted(walk_sigma,accept_chi2)
-    return State{typeof(kind),typeof(prior),typeof(sequence)}(id,kind,species,unit,pressure,prior,sequence,true,lower,upper,step)
+    first_guess = RecipeFirstGuess()
+    return State{typeof(kind),typeof(prior),typeof(sequence),typeof(first_guess)}(id,kind,species,unit,pressure,prior,sequence,
+                                                                                  true,lower,upper,step,first_guess)
 end
 
 legacy_state_prior(mean,sigma) = sigma == Inf ? Uninformative(mean) : GaussianPrior(mean,sigma)
@@ -196,8 +221,8 @@ State{K}(id, kind::K, species, unit, pressure, mean, sigma, lower, upper, step, 
     State(id,kind,species,unit,pressure,mean,sigma,lower,upper,step,walk_sigma,accept_chi2)
 
 function State(id, kind::StateKind, species, unit, pressure, prior::AbstractStatePrior,
-               sequence::AbstractSequencePolicy, lower, upper, step)
-    return checked_state(id,kind,species,unit,pressure,prior,sequence,false,lower,upper,step)
+               sequence::AbstractSequencePolicy, lower, upper, step, first_guess::AbstractFirstGuess=RecipeFirstGuess())
+    return checked_state(id,kind,species,unit,pressure,prior,sequence,false,lower,upper,step,first_guess)
 end
 
 nominal_prior_initial(::StateKind) = 0.0
@@ -305,6 +330,37 @@ function validate_detection(d::PotassiumDetection)
     return d
 end
 
+"""
+    NonlinearJacobian
+
+How the solver linearizes the model in the nonlinear states, selected by
+`solver.jacobian` or the `nonlinear_jacobian` keyword of `RetrievalModel`.
+"""
+abstract type NonlinearJacobian end
+
+"""
+    AnalyticJacobian()
+
+Differentiate the forward model analytically when every state kind and the
+radiative transfer model have an analytic derivative; otherwise the whole
+recipe uses finite differences (see `nonlinear_jacobian`). The default.
+"""
+struct AnalyticJacobian <: NonlinearJacobian end
+
+"""
+    FiniteDifferenceJacobian()
+
+Difference the design with the states' `step` values.
+"""
+struct FiniteDifferenceJacobian <: NonlinearJacobian end
+
+"""Name of a Jacobian method in recipes and products."""
+jacobian_name(::AnalyticJacobian) = "analytic"
+jacobian_name(::FiniteDifferenceJacobian) = "finite_difference"
+
+"""Nonlinear Jacobian methods accepted by `solver.jacobian`; `"analytic"` is the default."""
+const NONLINEAR_JACOBIANS = Dict(jacobian_name(m) => m for m in (AnalyticJacobian(),FiniteDifferenceJacobian()))
+
 struct RecipeSnapshot
     text::String
     directory::String
@@ -317,7 +373,8 @@ end
 Construct a version-1 scientific recipe from a dictionary with TOML keys.
 Resolve relative spectroscopy and solar line-list files from `directory`.
 """
-struct Recipe{W,S,A,L<:SolarSource,R<:AbstractRadiativeTransfer}
+struct Recipe{W,S,A,L<:SolarSource,R<:AbstractRadiativeTransfer,J<:NonlinearJacobian,I<:SpectralInterpolant,
+              K<:AA.AbstractSpectralInterpolation,F<:FitAcceptance}
     windows::W
     states::S
     algorithm::A
@@ -328,8 +385,29 @@ struct Recipe{W,S,A,L<:SolarSource,R<:AbstractRadiativeTransfer}
     radiative_transfer::R
     column_ratios::Vector{ColumnRatio}
     cloud_screen::Union{Nothing,IDPCloudScreen}
+    # Requested nonlinear Jacobian; see `nonlinear_jacobian` for the one used.
+    nonlinear_jacobian::J
+    # Interpolation of spectra evaluated at shifted or stretched wavelengths.
+    spectral_interpolant::I
+    # Interpolation of ABSCO tables in wavenumber onto the absorption grid.
+    absco_interpolation::K
+    # Which finished fits downstream products accept; see `accepted_fit`.
+    acceptance::F
+    function Recipe{W,S,A,L,R}(w,s,a,p,l,d,snap,rt,ratios,cloud,jacobian::J=AnalyticJacobian(),
+                               interpolant::I=DEFAULT_SPECTRAL_INTERPOLANT,
+                               absco::K=DEFAULT_ABSCO_INTERPOLATION,
+                               acceptance::F=DEFAULT_FIT_ACCEPTANCE) where {W,S,A,L<:SolarSource,R<:AbstractRadiativeTransfer,
+                                                                            J<:NonlinearJacobian,I<:SpectralInterpolant,
+                                                                            K<:AA.AbstractSpectralInterpolation,F<:FitAcceptance}
+        return new{W,S,A,L,R,J,I,K,F}(w,s,a,p,l,d,snap,rt,ratios,cloud,jacobian,interpolant,absco,acceptance)
+    end
 end
 
+Recipe(w::W,s::S,a::A,p,l::L,d,snap,rt::R,ratios,cloud,jacobian::NonlinearJacobian=AnalyticJacobian(),
+       interpolant::SpectralInterpolant=DEFAULT_SPECTRAL_INTERPOLANT,
+       absco::AA.AbstractSpectralInterpolation=DEFAULT_ABSCO_INTERPOLATION,
+       acceptance::FitAcceptance=DEFAULT_FIT_ACCEPTANCE) where {W,S,A,L<:SolarSource,R<:AbstractRadiativeTransfer} =
+    Recipe{W,S,A,L,R}(w,s,a,p,l,d,snap,rt,ratios,cloud,jacobian,interpolant,absco,acceptance)
 Recipe(w,s,a,p,l,d,snap,rt) = Recipe(w,s,a,p,l,d,snap,rt,ColumnRatio[],nothing)
 Recipe{W,S,A,L,R}(w,s,a,p,l,d,snap,rt) where {W,S,A,L<:SolarSource,R<:AbstractRadiativeTransfer} =
     Recipe{W,S,A,L,R}(w,s,a,p,l,d,snap,rt,ColumnRatio[],nothing)
@@ -345,6 +423,20 @@ Recipe{W,S,A,L}(windows,states,algorithm,spectroscopy,solar,detection,snapshot=n
 
 Recipe{W,S,A,L,NonScattering}(windows,states,algorithm,spectroscopy,solar,detection,snapshot=nothing) where {W,S,A,L<:SolarSource} =
     Recipe{W,S,A,L,NonScattering}(windows,states,algorithm,spectroscopy,solar,detection,snapshot,NonScattering())
+# A complete recipe type rebuilds a recipe with every policy it names: the
+# Jacobian, the spectral and ABSCO interpolation (singletons, taken from the
+# type) and the fit-acceptance policy, whose parameters are not part of the type
+# and are passed with the snapshot. First-guess sources are carried by `states`.
+# Column ratios and the cloud screen are not part of the type and start empty.
+Recipe{W,S,A,L,NonScattering,J,I,K,F}(windows,states,algorithm,spectroscopy,solar,detection,snapshot,acceptance::F) where
+        {W,S,A,L<:SolarSource,J<:NonlinearJacobian,I<:SpectralInterpolant,K<:AA.AbstractSpectralInterpolation,F<:FitAcceptance} =
+    Recipe{W,S,A,L,NonScattering}(windows,states,algorithm,spectroscopy,solar,detection,snapshot,NonScattering(),
+                                  ColumnRatio[],nothing,J.instance,I.instance,K.instance,acceptance)
+# Shorter rebuilds of a complete type would have to invent the acceptance policy.
+Recipe{W,S,A,L,NonScattering,J,I,K,F}(windows,states,algorithm,spectroscopy,solar,detection,snapshot=nothing) where
+        {W,S,A,L<:SolarSource,J<:NonlinearJacobian,I<:SpectralInterpolant,K<:AA.AbstractSpectralInterpolation,F<:FitAcceptance} =
+    throw(ArgumentError("rebuilding a recipe from its type needs the snapshot and the fit-acceptance policy: " *
+                        "typeof(recipe)(windows, states, algorithm, spectroscopy, solar, detection, snapshot, recipe.acceptance)"))
 
 Recipe(windows,states,algorithm,spectroscopy,solar) =
     Recipe(windows,states,algorithm,spectroscopy,solar,Dict{String,PotassiumDetection}())
@@ -360,14 +452,75 @@ struct FullLayerOptics <: AbstractLayerOptics end
 """Accumulate eligible archived OCO linear ABSCO subcolumns on CUDA."""
 struct ArchivedAbscoSubcolumnOptics <: AbstractLayerOptics end
 
+"""
+Sum eligible layer optical depths per fitted state on the device, batched over
+the soundings of one stacked solve. Windows or providers without a batched
+evaluation, and runs fitted one sounding at a time, keep full host layers.
+"""
+struct BatchedLayerOptics <: AbstractLayerOptics end
+
 layer_optics_name(::FullLayerOptics) = "full_layers"
 layer_optics_name(::ArchivedAbscoSubcolumnOptics) = "archived_absco_subcolumns"
+layer_optics_name(::BatchedLayerOptics) = "batched_layer_sums"
+
+"""
+What a run does when a Float64 run, or batched device layer sums, would read
+ABSCO tables with Float32 node wavenumbers (see `check_table_nodes`). Rounding
+the nodes shifts every spectral line of the table, so such tables bias exact
+lookups. The run key `float32_table_nodes` selects one: `"warn"` (default),
+`"error"` or `"allow"`.
+"""
+abstract type TableNodePolicy end
+"""Warn about Float32 table nodes and continue (the default)."""
+struct WarnTableNodes <: TableNodePolicy end
+"""Refuse Float32 table nodes."""
+struct ErrorTableNodes <: TableNodePolicy end
+"""Accept Float32 table nodes without a message."""
+struct AllowTableNodes <: TableNodePolicy end
+
+const FLOAT32_TABLE_NODE_POLICIES = Dict("warn" => WarnTableNodes(), "error" => ErrorTableNodes(), "allow" => AllowTableNodes())
 
 const LAYER_OPTICS = Dict("full_layers" => FullLayerOptics(),
-                          "archived_absco_subcolumns" => ArchivedAbscoSubcolumnOptics())
+                          "archived_absco_subcolumns" => ArchivedAbscoSubcolumnOptics(),
+                          "batched_layer_sums" => BatchedLayerOptics())
 
-"""Resolved recipe, scene, destination, precision, backend and optical-depth method for one calculation."""
-struct Run{R,B,T,S,O<:AbstractLayerOptics}
+"""
+Default number of independently prepared soundings fitted by one batched MAP
+solve on CUDA (run key `sounding_batch_size`). Each solve then evaluates all
+soundings' forward models and normal equations in parallel instead of one
+sounding per launch. Larger values amortize kernel launches further but hold
+more prepared soundings in host memory before their products are written.
+"""
+const NVIDIA_SOUNDING_BATCH_SIZE = 256
+"""
+Default batch size on CPU. One keeps the per-sounding dense solver, which
+threads across soundings instead.
+"""
+const CPU_SOUNDING_BATCH_SIZE = 1
+
+"""
+Default number of native OCO preparation workers on CUDA when soundings are
+fitted in batches (overridden by `oco.workers`, capped by the thread count).
+Preparation can allocate device buffers, for example device subcolumn sums, so
+this default does not grow with the host's thread count.
+"""
+const NVIDIA_PREPARATION_WORKERS = 8
+
+default_sounding_batch_size(::CPU) = CPU_SOUNDING_BATCH_SIZE
+default_sounding_batch_size(::NVIDIA) = NVIDIA_SOUNDING_BATCH_SIZE
+
+function checked_sounding_batch_size(n)
+    n isa Integer && !(n isa Bool) && n > 0 || throw(ArgumentError("sounding_batch_size must be a positive integer"))
+    return Int(n)
+end
+
+"""
+Resolved recipe, scene, destination, precision, backend and optical-depth method
+for one calculation. `sounding_batch_size` is the largest number of independent
+soundings fitted by one batched solve. Recipes with walking priors always fit
+one sounding at a time in acquisition order.
+"""
+struct Run{R,B,T,S,O<:AbstractLayerOptics,N<:TableNodePolicy}
     recipe::R
     recipe_path::Union{Nothing,String}
     scene::S
@@ -376,12 +529,24 @@ struct Run{R,B,T,S,O<:AbstractLayerOptics}
     precision::Type{T}
     fire_sounding_ids::Set{Int64}
     layer_optics::O
+    sounding_batch_size::Int
+    float32_table_nodes::N
+    function Run(recipe::R, recipe_path, scene::S, output, backend::B, precision::Type{T}, ids, layer_optics::O,
+                 sounding_batch_size, float32_table_nodes::N=WarnTableNodes()) where {R,B,T,S,O<:AbstractLayerOptics,N<:TableNodePolicy}
+        return new{R,B,T,S,O,N}(recipe,recipe_path,scene,output,backend,precision,ids,layer_optics,
+                              checked_sounding_batch_size(sounding_batch_size),float32_table_nodes)
+    end
 end
 
 Run(recipe, recipe_path, input, output, backend, precision) =
     Run(recipe, recipe_path, input, output, backend, precision, Set{Int64}())
 Run(recipe, recipe_path, input, output, backend, precision, ids) =
     Run(recipe, recipe_path, input, output, backend, precision, ids, FullLayerOptics())
+Run(recipe, recipe_path, input, output, backend, precision, ids, layer_optics) =
+    Run(recipe, recipe_path, input, output, backend, precision, ids, layer_optics, default_sounding_batch_size(backend))
+
+"""Largest number of soundings fitted by one solve. Walking priors fit one sounding at a time."""
+effective_sounding_batch_size(r) = has_walking_states(r.recipe) ? 1 : r.sounding_batch_size
 
 function fire_ids(table)
     fields(table, ("sounding_ids",), "fire")
@@ -444,6 +609,28 @@ const STATE_KINDS = Dict(
     "reflector_pressure" => ReflectorPressure(),
     "effective_oxygen_path_pressure" => EffectiveOxygenPath,
 )
+"""
+    state_kind_label(kind)
+
+Product label of a nonlinear state kind (the `kinds` dataset), in snake case:
+the recipe `kind` name, or for kinds built from other recipe keys, the name of
+that construction. Labels are defined per kind type by `kind_label`, so a new
+state kind (including one defined outside the package) adds a
+`kind_label(::Type{NewKind})` method; a kind without one is a `MethodError`.
+"""
+state_kind_label(kind::StateKind) = kind_label(typeof(kind))
+kind_label(::Type{GasScale}) = "scale"
+kind_label(::Type{GasLogScale}) = "log_scale"
+kind_label(::Type{RelativeSIF}) = "relative_sif"
+kind_label(::Type{Shift}) = "shift"
+kind_label(::Type{WavelengthCalibration}) = "wavelength_calibration"
+kind_label(::Type{SolarStretch}) = "solar_stretch"
+kind_label(::Type{ResidualSolarVelocity}) = "residual_solar_velocity"
+kind_label(::Type{PotassiumWidth}) = "potassium_width"
+kind_label(::Type{ReflectorPressure{PhysicalReflectorPressure}}) = "reflector_pressure"
+kind_label(::Type{ReflectorPressure{EffectiveOxygenPath}}) = "effective_oxygen_path_pressure"
+kind_label(::Type{ProfileMode}) = "profile_mode"
+kind_label(::Type{ArchivedOCOSubcolumn}) = "archived_oco_subcolumn"
 const CONTINUUM_PLACEMENTS = Dict("pre_ils" => BeforeILS(), "post_ils" => AfterILS())
 const FIT_SPACES = Dict("radiance" => RadianceSpace(), "log_radiance" => LogRadianceSpace())
 const EMISSION_PLANES = Dict("none" => NoEmission(), "apparent" => ApparentSIF(), "surface" => SurfaceSIF())
@@ -486,9 +673,10 @@ nominal_prior_initial(::SolarStretch) = 1.0
 
 """
     State(id, kind; species=nothing, pressure_hpa=nothing, prior, sequence=Independent(),
-          unit, lower, upper=Inf, step)
+          unit, lower, upper=Inf, step, first_guess=RecipeFirstGuess())
 
-Define one fitted state with a typed prior and sequence policy. Gas states require
+Define one fitted state with a typed prior, sequence policy and first-guess
+source (see [`AbstractFirstGuess`](@ref)). Gas states require
 a species and default to the whole pressure column. Units, lower bound and
 finite-difference step default to those of `kind`. The prior defaults to
 `Uninformative()`, to `GaussianPrior(0.0, 1.0)` for `RelativeSIF`, and to
@@ -497,17 +685,30 @@ finite-difference step default to those of `kind`. The prior defaults to
 function State(id::Union{Symbol,AbstractString}, kind::StateKind; species=nothing,
                pressure_hpa=nothing, prior::AbstractStatePrior=default_state_prior(kind),
                sequence::AbstractSequencePolicy=Independent(), unit=state_defaults(kind).unit,
-               lower=state_defaults(kind).lower, upper=Inf, step=state_defaults(kind).step)
+               lower=state_defaults(kind).lower, upper=Inf, step=state_defaults(kind).step,
+               first_guess::AbstractFirstGuess=RecipeFirstGuess())
     name, pressure = state_profile(kind,species,pressure_hpa,"states.$id")
-    return checked_state(String(id),kind,name,unit,pressure,prior,sequence,false,lower,upper,step)
+    return checked_state(String(id),kind,name,unit,pressure,prior,sequence,false,lower,upper,step,first_guess)
 end
 
-function checked_state(id, kind, species, unit, pressure, prior, sequence, legacy, lower, upper, step)
-    state = State{typeof(kind),typeof(prior),typeof(sequence)}(id,kind,species,unit,pressure,prior,sequence,
-                                                              legacy,lower,upper,step)
+function checked_state(id, kind, species, unit, pressure, prior, sequence, legacy, lower, upper, step,
+                       first_guess=RecipeFirstGuess())
+    state = State{typeof(kind),typeof(prior),typeof(sequence),typeof(first_guess)}(id,kind,species,unit,pressure,prior,
+                                                                                   sequence,legacy,lower,upper,step,first_guess)
     validate_state_options(state)
     return state
 end
+
+"""
+Whether a state kind may carry its first guess between batches: offsets that
+drift slowly along a footprint. A new kind opts in with a method (see [`PreviousFootprintMedian`](@ref)).
+"""
+carries_first_guess(::StateKind) = false
+carries_first_guess(::Union{Shift,WavelengthCalibration,SolarStretch}) = true
+
+validate_first_guess(::RecipeFirstGuess,kind,path) = nothing
+validate_first_guess(::PreviousFootprintMedian,kind,path) = carries_first_guess(kind) ? nothing :
+    throw(ArgumentError("$path.first_guess previous_footprint_median takes shift, wavelength_calibration or solar_stretch states, not $(state_kind_label(kind))"))
 
 function validate_state_options(state::State)
     path = "states.$(state.id)"
@@ -542,6 +743,10 @@ function validate_state_options(state::State)
     isfinite(state.step) && state.step > 0 || throw(ArgumentError("invalid $path.step"))
     state.sequence isa PreviousAccepted && !(kind isa Shift) &&
         throw(ArgumentError("$path previous_accepted requires a shift state"))
+    validate_first_guess(state.first_guess,kind,path)
+    # A walking prior already starts at the previous sounding's posterior.
+    remembers_first_guess(state.first_guess) && state.sequence isa PreviousAccepted &&
+        throw(ArgumentError("$path cannot combine a carried first_guess with a previous_accepted sequence"))
     if state.legacy_prior
         isfinite(state.mean) && state.sigma > 0 && state.lower <= state.mean <= state.upper ||
             throw(ArgumentError("invalid $path prior or bounds"))
@@ -554,7 +759,7 @@ end
 function parse_state(id, table, directory=pwd())
     path = "states.$id"
     fields(table, ("kind", "order", "unit", "mean", "sigma", "lower", "upper", "species", "prior", "sequence",
-                   "pressure_hpa", "walk_sigma", "accept_chi2", "step", "maximum_pressure_factor"), path)
+                   "pressure_hpa", "walk_sigma", "accept_chi2", "step", "maximum_pressure_factor", "first_guess"), path)
     kind = choice(STATE_KINDS, required(table, "kind", path), "$path.kind")
     if kind === EffectiveOxygenPath
         kind = ReflectorPressure(EffectiveOxygenPath(get(table,"maximum_pressure_factor",1.3)))
@@ -594,7 +799,7 @@ function parse_state(id, table, directory=pwd())
         walk_sigma > 0 && accept_chi2 > 0 || throw(ArgumentError("invalid $path.walk_sigma or accept_chi2"))
         isinf(walk_sigma) ? Independent(accept_chi2,nothing) : PreviousAccepted(walk_sigma,accept_chi2)
     end
-    return checked_state(id,kind,species,unit,pressure,prior,sequence,legacy,lower,upper,step)
+    return checked_state(id,kind,species,unit,pressure,prior,sequence,legacy,lower,upper,step,parse_first_guess(table,path))
 end
 
 function parse_potassium(table, path)
@@ -694,8 +899,9 @@ function validate_window_options(window::Window)
     !isnothing(window.sif_shape) && window.emission isa NoEmission &&
         throw(ArgumentError("$path sif_shape requires fluorescence emission"))
     if window.sif_shape isa TabulatedShape
-        isapprox(shape_at(window.sif_shape,window.reference_nm),1.;rtol=1e-8) ||
-            throw(ArgumentError("$path SIF shape must be normalized to one at reference_nm"))
+        # Its normalization depends on the interpolation scheme and is checked with the scene.
+        first(window.sif_shape.wavelength_nm) <= window.reference_nm <= last(window.sif_shape.wavelength_nm) ||
+            throw(ArgumentError("$path SIF shape does not cover reference_nm"))
         window.fit_space isa LogRadianceSpace && !all(isone,window.sif_shape.values) &&
             throw(ArgumentError("$path log_radiance needs a flat unit SIF shape"))
     end
@@ -733,7 +939,7 @@ function parse_window(id, table)
         throw(ArgumentError("$path must specify a single spectral interval"))
     key = haskey(table, "range_cm1") ? "range_cm1" : "range_nm"
     limits = required(table,key,path)
-    bounds = key == "range_cm1" ? reverse(1e7 ./ spectral_interval(limits,"$path.$key")) : limits
+    bounds = key == "range_cm1" ? reverse(nm_to_cm1.(spectral_interval(limits,"$path.$key"))) : limits
 
     fit_space = choice(FIT_SPACES, get(table, "fit_space", "radiance"), "$path.fit_space")
     continuum = haskey(table,"continuum") ?
@@ -839,8 +1045,14 @@ function validate_window_states(window, states)
     return nothing
 end
 
+parse_jacobian(table) = choice(NONLINEAR_JACOBIANS, get(table, "jacobian", "analytic"), "solver.jacobian")
+parse_interpolation(table) = haskey(table,"spectral_interpolation") ?
+    choice(SPECTRAL_INTERPOLANTS, table["spectral_interpolation"], "spectral_interpolation") : DEFAULT_SPECTRAL_INTERPOLANT
+parse_absco_interpolation(table) = haskey(table,"absco_interpolation") ?
+    choice(ABSCO_INTERPOLATIONS, table["absco_interpolation"], "absco_interpolation") : DEFAULT_ABSCO_INTERPOLATION
+
 function parse_solver(table)
-    fields(table, ("algorithm", "max_iter", "tolerance"), "solver")
+    fields(table, ("algorithm", "max_iter", "tolerance", "jacobian", "acceptance", "acceptance_decrement_bound", REDUCED_CHI2_CEILING_KEY), "solver")
     algorithm = choice(SOLVERS, get(table, "algorithm", "safeguarded_gauss_newton"), "solver.algorithm")
     iterations = get(table, "max_iter", 20)
     tolerance = Float64(get(table, "tolerance", 1e-4))
@@ -863,7 +1075,8 @@ function dictionary_recipe_snapshot(table,directory)
 end
 
 function build_recipe(table,directory,snapshot)
-    fields(table, ("recipe_version", "windows", "states", "profiles", "solver", "spectroscopy", "solar", "radiative_transfer", "column_ratios", "cloud_screen"), "recipe")
+    fields(table, ("recipe_version", "windows", "states", "profiles", "solver", "spectroscopy", "solar", "radiative_transfer", "column_ratios", "cloud_screen",
+                   "spectral_interpolation", "absco_interpolation"), "recipe")
     get(table, "recipe_version", nothing) === 1 || throw(ArgumentError("expected recipe_version = 1"))
     window_tables = required(table, "windows", "recipe")
     isempty(window_tables) && throw(ArgumentError("recipe.windows is empty"))
@@ -891,7 +1104,10 @@ function build_recipe(table,directory,snapshot)
     end
     ratios = ColumnRatio[parse_column_ratio(id,t) for (id,t) in sort!(collect(get(table,"column_ratios",Dict()));by=first)]
     cloud = haskey(table,"cloud_screen") ? parse_cloud_screen(table["cloud_screen"]) : nothing
-    return assemble_model(windows,states,algorithm,providers,solar,detection,source,radiative_transfer,ratios,cloud)
+    return assemble_model(windows,states,algorithm,providers,solar,detection,source,radiative_transfer,ratios,cloud;
+                          nonlinear_jacobian=parse_jacobian(get(table, "solver", Dict())), spectral_interpolant=parse_interpolation(table),
+                          absco_interpolation=parse_absco_interpolation(table),
+                          acceptance=parse_acceptance(get(table, "solver", Dict())))
 end
 
 """Read a version-1 recipe, resolving input paths relative to its TOML file."""
@@ -1055,10 +1271,11 @@ function oco_input(table, directory, recipe)
     fields(table, ("l1b","met","frames","footprints","grid_step_nm","pixel_ranges","detector_pixel_map","gas_vmr","detector_quality","geometry","atmosphere","workers","window_grid_step_nm","continue_from"), "oco")
     path(key) = normpath(joinpath(directory,required(table,key,"oco")))
     step = checked_grid_spacing(get(table,"grid_step_nm",0.002),"oco.grid_step_nm")
-    steps = fields(get(table,"window_grid_step_nm",Dict()), [w.id for w in recipe.windows], "oco.window_grid_step_nm")
+    # Window names are checked against the recipe by `check_input_windows`.
+    steps = window_table(table,"window_grid_step_nm")
     window_steps = Dict{String,Float64}(k => checked_grid_spacing(v,"oco.window_grid_step_nm.$k") for (k,v) in steps)
     ranges = Dict{String,UnitRange{Int}}()
-    for (win, bounds) in fields(get(table,"pixel_ranges",Dict()), [w.id for w in recipe.windows], "oco.pixel_ranges")
+    for (win, bounds) in window_table(table,"pixel_ranges")
         ranges[win] = detector_range(bounds,"oco.pixel_ranges.$win")
     end
     vmr = Dict{String,NativeGasInput}("O2"=>NATIVE_OXYGEN_INPUT)
@@ -1081,14 +1298,40 @@ function oco_input(table, directory, recipe)
                         get(table,"atmosphere","hydrostatic"),"oco.atmosphere")
     predecessor = prior_string(table,"continue_from","oco")
     continue_from = isnothing(predecessor) ? nothing : normpath(joinpath(directory,predecessor))
-    return OCOInput(path("l1b"),path("met"),native_indices(table,"frames"),footprints,
-                    step,ranges,vmr,pixels,map_path,map_hash,Symbol(quality),geometry,atmosphere,get(table,"workers",nothing),window_steps,continue_from)
+    input = OCOInput(path("l1b"),path("met"),native_indices(table,"frames"),footprints,
+                     step,ranges,vmr,pixels,map_path,map_hash,Symbol(quality),geometry,atmosphere,get(table,"workers",nothing),window_steps,continue_from)
+    return check_input_windows(recipe,input)
+end
+
+function window_table(table,key)
+    entries = get(table,key,Dict())
+    entries isa AbstractDict || throw(ArgumentError("oco.$key must be a table"))
+    return entries
+end
+
+"""
+    check_input_windows(model, input)
+
+The one model-dependent check of an input's window names, called by run files
+and by `Run(model; scene)`: every window named by a native OCO input's
+`pixel_ranges`, detector pixel map and `window_grid_step_nm` belongs to
+`model`. Scene files carry their own windows. Returns `input`.
+"""
+check_input_windows(model,input) = input
+function check_input_windows(model,input::OCOInput)
+    windows = [w.id for w in model.windows]
+    for (key,named) in (("pixel_ranges",keys(input.pixel_ranges)),("detector_pixel_map",keys(input.detector_pixels)),
+                        ("window_grid_step_nm",keys(input.window_grid_step_nm)))
+        unknown = sort!(collect(setdiff(named,windows)))
+        isempty(unknown) || throw(ArgumentError("oco.$key names a window outside this model: $(join(unknown,", "))"))
+    end
+    return input
 end
 
 """Read a run file. Paths are relative to the TOML containing the path."""
 function read_run(path)
     table = fields(parsefile(path), ("run_version", "recipe", "scene", "oco", "output", "backend", "precision", "fire",
-        "layer_optics"), "run")
+        "layer_optics", "sounding_batch_size", "float32_table_nodes"), "run")
     get(table, "run_version", nothing) === 1 || throw(ArgumentError("expected run_version = 1"))
     directory = dirname(abspath(path))
     resolve(key) = normpath(joinpath(directory, required(table, key, "run")))
@@ -1100,5 +1343,7 @@ function read_run(path)
     recipe = read_recipe(recipe_path)
     input = haskey(table,"oco") ? oco_input(table["oco"],directory,recipe) : resolve("scene")
     ids = haskey(table,"fire") ? fire_ids(table["fire"]) : Set{Int64}()
-    return Run(recipe, recipe_path, input, resolve("output"), backend, precision, ids, layer_optics)
+    batch = checked_sounding_batch_size(get(table,"sounding_batch_size",default_sounding_batch_size(backend)))
+    nodes = choice(FLOAT32_TABLE_NODE_POLICIES, get(table,"float32_table_nodes","warn"),"run.float32_table_nodes")
+    return Run(recipe, recipe_path, input, resolve("output"), backend, precision, ids, layer_optics, batch, nodes)
 end

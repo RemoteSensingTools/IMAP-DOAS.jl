@@ -120,7 +120,9 @@ function gas_depth(line_list, wavelength, profile, gas, abundance)
     isempty(lines.ν0) && error("No $gas lines found in the fitting interval")
     model = AA.LineByLineModel(lines; wing_cutoff=cutoff)
     slant_column = 1e5 .* profile.slant_km .* profile.density .* abundance
-    return I.optical_depth(model, wavelength, profile.pressure, profile.temperature, slant_column)
+    # Line-by-line spectroscopy is evaluated at each wavelength: no ABSCO lookup applies.
+    return I.optical_depth(model, wavelength, profile.pressure, profile.temperature, slant_column;
+                           absco_interpolation=nothing)
 end
 
 function reference_co2(path)

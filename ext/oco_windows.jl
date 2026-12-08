@@ -76,7 +76,7 @@ function native_geometry(obs,model)
     earth, solar = I.SpacecraftLOSVelocity(), I.SolarRelativeVelocity()
     spacecraft_m_s = I.estimate(I.NATIVE_GEOMETRY_INPUT,earth,context).value
     solar_m_s = I.estimate(I.NATIVE_GEOMETRY_INPUT,solar,context).value
-    abs(spacecraft_m_s) <= 1e4 && abs(solar_m_s) <= 3.5e4 ||
+    abs(spacecraft_m_s) <= I.MAX_SPACECRAFT_LOS_VELOCITY_M_S && abs(solar_m_s) <= I.MAX_SOLAR_RELATIVE_VELOCITY_M_S ||
         throw(I.InvalidSounding(:invalid_velocity))
     return (; incident=I.slant_air_mass(model,s), viewing=I.slant_air_mass(model,v), telluric=I.doppler_factor(earth,spacecraft_m_s),
               solar=I.doppler_factor(solar,solar_m_s))
@@ -94,7 +94,7 @@ function native_band_number(window, read_band, bands)
 end
 
 function native_detector(window, input, read_band, bands, footprint,precision;
-                         cache_instrument_response=false,measure=I.unmeasured)
+                         cache_instrument_response=false,measure=I.unmeasured,cpu_operator=true)
     lo,hi = window.range_nm
     number = native_band_number(window,read_band,bands)
     b = read_band(number)
@@ -125,7 +125,10 @@ function native_detector(window, input, read_band, bands, footprint,precision;
     wavelength = collect(first_bin:last_bin) .* step
     op = IO.prepare_compact_ils(wavelength, detector_nm, ils, delta)
     normalized = I.NormalizedILS(precision.(I.response_matrix(op)))
-    response = if cache_instrument_response && window.instrument isa Union{I.PreparedResponse,I.MeasuredResponse}
+    response = if cache_instrument_response && window.instrument isa Union{I.PreparedResponse,I.MeasuredResponse} && !cpu_operator
+        # A device backend convolves with its own copy of the matrix.
+        I.CachedNativeResponse(normalized.matrix,normalized.matrix)
+    elseif cache_instrument_response && window.instrument isa Union{I.PreparedResponse,I.MeasuredResponse}
         measure(:prepare_instrument_operator) do
             ref = sum(window.range_nm)/2
             λ, d = precision.(wavelength .- ref), precision.(detector_nm .- ref)
@@ -266,6 +269,53 @@ const NativeOptionalWindowFields = @NamedTuple{
 native_optional_fields(::Val{true},fields) = NativeOptionalWindowFields(fields)
 native_optional_fields(::Val{false},fields) = NamedTuple{fieldnames(NativeOptionalWindowFields)}(fields)
 
+# Wavelength bounds (nm) of the telluric absorption grid of `native_window_input`
+# for the detector wavelengths `λ` over the Doppler factors `doppler`, padded by
+# the interpolation stencil's nodes at the largest grid spacing.
+function native_gas_bounds(recipe,input,window,states,λ,doppler,precision)
+    lower,upper = I.spectral_support(λ,window,states,s->s.upper,doppler,precision)
+    padding = I.solar_padding_nodes(recipe.spectral_interpolant) * I.grid_spacing(input,window)
+    return lower-padding, upper+padding
+end
+
+# Extreme telluric Doppler factors of a footprint's selected soundings with an
+# accepted spacecraft velocity, or `nothing` when there are none.
+function native_doppler_bounds(velocity,footprint,frames)
+    row = velocity[footprint,:]
+    earth = I.SpacecraftLOSVelocity()
+    factors = Float64[]
+    for frame in frames
+        v = Float64(coalesce(row[frame],NaN))
+        isfinite(v) && abs(v) <= I.MAX_SPACECRAFT_LOS_VELOCITY_M_S && push!(factors,I.doppler_factor(earth,v))
+    end
+    return isempty(factors) ? nothing : extrema(factors)
+end
+
+"""
+Check once per footprint and window, before any sounding is read, that every
+spectroscopy table covers the widest telluric absorption grid of the selected
+soundings: all permitted detector calibrations, the extreme accepted Doppler
+factors and the interpolation padding, with the recipe's ABSCO lookup. A table
+that is too narrow is then a configuration error at the start of the run,
+not a failure part way through an orbit.
+"""
+function check_native_coverage(recipe,input,orbit,frames,footprints,cache,sources,metadata,precision;
+                               cache_instrument_response,measure,cpu_operator)
+    for fp in footprints
+        doppler = native_doppler_bounds(orbit.variables.geometry.spacecraft_velocity,fp,frames)
+        isnothing(doppler) && continue
+        for (window,window_metadata) in zip(recipe.windows,metadata)
+            detector = get!(cache,(fp,window.id)) do
+                native_detector(window,input,b->native_calibration(orbit,b,fp),native_bands(orbit),fp,precision;
+                                cache_instrument_response,measure,cpu_operator)
+            end
+            bounds = native_gas_bounds(recipe,input,window,window_metadata.states,detector.wavelength,doppler,precision)
+            I.check_window_coverage(sources,window,window_metadata.states,collect(bounds))
+        end
+    end
+    return nothing
+end
+
 function native_window_input(recipe,input,window,detector,band,atm,geometry;precision=Float64)
     return native_window_input(recipe,input,window,detector,band,atm,geometry,
                                native_window_metadata(recipe,input,window);precision)
@@ -292,7 +342,11 @@ function native_window_input(recipe,input,window,detector,band,atm,geometry,meta
     λ = detector.wavelength
     first_gas,last_gas = I.spectral_support(λ,window,states,s->s.upper,(geometry.telluric,),precision)
     count = ceil(Int, (last_gas-first_gas) / I.grid_spacing(input,window)) + 1
-    gas_grid = collect(range(first_gas,last_gas; length=count))
+    # Keep the nodes the interpolation stencil reads beyond the support, at
+    # the spacing of the unpadded grid, so samples at the ends never read held values.
+    padding = I.solar_padding_nodes(recipe.spectral_interpolant)
+    spacing = (last_gas-first_gas)/(count-1)
+    gas_grid = collect(range(first_gas-padding*spacing,last_gas+padding*spacing; length=count+2padding))
     gas_storage isa Val{true} && (gas_grid = gas_grid::Vector{Float64})
     vmr, broadeners, origins = native_gas_maps(gas_storage)
     priors = Dict{String,Float64}()
@@ -374,7 +428,7 @@ function normalize_native_atmosphere(a)
 end
 
 function native_windows(recipe,input,orbit::NativeOCOOrbit,obs,cache,metadata;
-                        precision=Float64,cache_instrument_response=false,measure=I.unmeasured)
+                        precision=Float64,cache_instrument_response=false,measure=I.unmeasured,cpu_operator=true)
     fp,frame = obs.footprint,obs.frame
     F = eltype(orbit.variables.ils.flags)
     sound_bands = Dict{Int,NativeBand{F}}()
@@ -383,13 +437,13 @@ function native_windows(recipe,input,orbit::NativeOCOOrbit,obs,cache,metadata;
         bands=native_bands(orbit),calibration_reader=b->native_calibration(orbit,b,fp),
         observation_reader=b->native_profile(orbit,fp,frame;band=b,atmosphere=input.atmosphere),
         precision,cache_instrument_response,measure,sound_bands,atmospheres,
-        build_atmosphere=normalize_native_atmosphere,metadata)
+        build_atmosphere=normalize_native_atmosphere,metadata,cpu_operator)
 end
 
 """Build per-window inputs for one OCO sounding. The cache is local to this orbit/recipe."""
 function native_windows(recipe, input, obs, band_reader, cache; bands=1:3,
                         calibration_reader=band_reader, observation_reader=(_ -> obs),precision=Float64,
-                        cache_instrument_response=false,measure=I.unmeasured,
+                        cache_instrument_response=false,measure=I.unmeasured,cpu_operator=true,
                         sound_bands=Dict{Int,Any}(),atmospheres=Dict{Int,NamedTuple}(),
                         build_atmosphere=identity,
                         metadata=map(w -> native_window_metadata(recipe,input,w),recipe.windows))
@@ -399,7 +453,7 @@ function native_windows(recipe, input, obs, band_reader, cache; bands=1:3,
     return map(recipe.windows,metadata) do window,window_metadata
         detector = get!(cache, (obs.footprint, window.id)) do
             native_detector(window,input,calibration_reader,bands,obs.footprint,precision;
-                            cache_instrument_response,measure)
+                            cache_instrument_response,measure,cpu_operator)
         end
         # The archive integrates one atmosphere using the Met band-mean surface pressure.
         atmosphere_key = input.atmosphere isa I.ArchivedOCOAtmosphere ? 0 : detector.number

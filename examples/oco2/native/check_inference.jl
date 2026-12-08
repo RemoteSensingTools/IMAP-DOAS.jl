@@ -58,8 +58,9 @@ function check_inference(path)
             end
         end
         for group in scene.groups
-            args = IMAPDOAS.group_inputs(group,scene,history)
-            check("Fit inputs",IMAPDOAS.group_inputs,group,scene,history)
+            fit_inputs(group,scene,history) = IMAPDOAS.group_inputs(group,scene,history;run.recipe.acceptance)
+            args = fit_inputs(group,scene,history)
+            check("Fit inputs",fit_inputs,group,scene,history)
             for window in group
                 ids = [state.id for state in args.states]
                 cols = axes(args.y,2)
@@ -67,6 +68,18 @@ function check_inference(path)
                 design = IMAPDOAS.window_design(window,ids,CPU(),cols)
                 check("$(window.w.id) forward model",design,args.initial)
             end
+        end
+    end
+    # Frames of one footprint share detector sampling and are fitted by one batched solve.
+    ready = filter(s -> s.status === :ready,scenes)
+    for fp in unique(s.footprint for s in ready)
+        same = filter(s -> s.footprint == fp && typeof(s) == typeof(first(ready)),ready)
+        isempty(same) && continue
+        for g in eachindex(first(same).groups)
+            groups = [s.groups[g] for s in same]
+            inputs = [IMAPDOAS.group_inputs(x,s,history;run.recipe.acceptance) for (x,s) in zip(groups,same)]
+            stacked_fit(args...) = IMAPDOAS.stacked_fit(args...;jacobian=IMAPDOAS.nonlinear_jacobian(run.recipe))
+            check("Stacked fit",stacked_fit,groups,inputs,run.recipe.algorithm,CPU(),IdDict{Any,Any}())
         end
     end
     return nothing

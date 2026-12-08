@@ -113,7 +113,7 @@ function deliver_in_order(deliver, start_job, slots, workers)
 end
 
 function I.visit_native_scenes(f, run, input::I.OCOInput; worker=_ -> identity,measure=I.unmeasured,
-        check_selection=I.no_selection_check, cache_instrument_response=false)
+        check_selection=I.no_selection_check, cache_instrument_response=false, chunk=nothing)
     recipe = run.recipe
     recipe.solar isa Union{I.ToonSolar,I.TabulatedSolar,I.SolarBands,I.SolarSplineBands} ||
         throw(ArgumentError("native OCO requires a Toon or tabulated solar source, or a saved solar spline"))
@@ -142,11 +142,15 @@ function I.visit_native_scenes(f, run, input::I.OCOInput; worker=_ -> identity,m
         check_selection(orbit.ids,frames,footprints)
         native = recipe.radiative_transfer isa I.NonScattering
         layer_optics = I.native_layer_optics(run)
-        sources = measure(() -> I.prepare_sources(recipe,recipe.spectroscopy,run.backend;measure,native,layer_optics),
+        sources = measure(() -> I.prepare_sources(recipe,recipe.spectroscopy,run.backend;measure,native,layer_optics,
+                                                  run.precision,run.float32_table_nodes),
             :load_sources)
-        reuse_response = cache_instrument_response && run.backend isa I.CPU && native
+        # Chunked fits share one device copy of each footprint response.
+        reuse_response = cache_instrument_response && native && (run.backend isa I.CPU || !isnothing(chunk))
         cache = native_detector_cache(run.precision,Val(reuse_response))
         metadata = map(w -> native_window_metadata(recipe,input,w;typed_gas_maps=true),recipe.windows)
+        check_native_coverage(recipe,input,orbit,frames,footprints,cache,sources,metadata,run.precision;
+                              cache_instrument_response=reuse_response,measure,cpu_operator=run.backend isa I.CPU)
         selected_bands = Dict{Int,Vector{Int}}()
         function read_inputs(fp,frame)
             id, flag = orbit.ids[fp,frame], native_quality(orbit,fp,frame)
@@ -163,7 +167,8 @@ function I.visit_native_scenes(f, run, input::I.OCOInput; worker=_ -> identity,m
                 end
                 obs = native_coordinates(orbit,fp,frame)
                 windows = native_windows(recipe,input,orbit,obs,cache,metadata;
-                    precision=run.precision,cache_instrument_response=reuse_response,measure)
+                    precision=run.precision,cache_instrument_response=reuse_response,measure,
+                    cpu_operator=run.backend isa I.CPU)
                 (;windows,frame,fp,id,flag,is_fire)
             catch err
                 err isa I.InvalidSounding || rethrow()
@@ -180,18 +185,38 @@ function I.visit_native_scenes(f, run, input::I.OCOInput; worker=_ -> identity,m
                 return I.SpectralScene((),r.frame,r.fp,r.id,r.flag,err.reason,r.is_fire)
             end
         end
-        # Each footprint owns its shift history. With a walking prior, keep
-        # at most one outstanding job per footprint.
+        # Without chunks, each footprint's worker owns its shift history and
+        # carried first guess. With either, keep at most one outstanding job
+        # per footprint. Chunks are fitted, and remembered, by one task.
         process = Dict(fp => worker(fp) for fp in footprints)
         threads = Threads.nthreads(:default)
-        workers = min(threads, something(input.workers, run.backend isa I.CPU ? threads : 1))
-        if any(s -> s.sequence isa I.PreviousAccepted,recipe.states)
+        # Without chunks, each CUDA worker also fits its own scene. With chunks,
+        # CUDA workers only prepare scenes, within a bounded default.
+        default_workers = run.backend isa I.CPU ? threads : isnothing(chunk) ? 1 : I.NVIDIA_PREPARATION_WORKERS
+        workers = min(threads, something(input.workers, default_workers))
+        if isnothing(chunk) && I.sequential_footprints(recipe)
             allunique(footprints) || throw(ArgumentError("footprints must be distinct"))
             workers = min(workers,length(footprints))
         end
         read_record(fp,frame) = measure(() -> read_inputs(fp,frame),:native_input)
         prepare_timed(raw) = measure(() -> prepare_record(raw),:prepare_scene)
-        if workers == 1
+        if !isnothing(chunk)
+            # Workers only prepare scenes. Frames of one footprint are fitted
+            # together; this task writes every result in acquisition order.
+            I.stream_chunks(f,chunk) do push
+                if workers == 1
+                    for frame in frames, fp in footprints
+                        push(prepare_timed(read_record(fp,frame)))
+                    end
+                else
+                    function start_prepare((fp,frame))
+                        raw = read_record(fp,frame)
+                        return Threads.@spawn prepare_timed($raw)
+                    end
+                    deliver_in_order(push,start_prepare,Iterators.product(footprints,frames),workers)
+                end
+            end
+        elseif workers == 1
             for frame in frames, fp in footprints
                 f(process[fp](prepare_timed(read_record(fp,frame))))
             end

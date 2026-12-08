@@ -4,7 +4,7 @@ IMAP-DOAS fits gas absorption and solar-induced fluorescence to measured spectra
 
 Build a model in Julia by composing typed windows, states and spectroscopy, or load the same model from TOML. The [executable quickstart](docs/src/index.md) fits a CO₂ column both ways.
 
-**[Get started](AGENTS.md)** with a bundled two-layer CO₂ retrieval. The same guide shows scientists and contributors where to change the model and how to verify a result.
+**[Get started](docs/src/index.md)** with a bundled two-layer CO₂ retrieval. Contributors should then read the [contributor guide](AGENTS.md), which shows where to change the model and how to verify a result.
 
 | I want to… | Start here |
 |---|---|
@@ -18,4 +18,4 @@ Build a model in Julia by composing typed windows, states and spectroscopy, or l
 | Define a new window or use an in-memory observation | [TOML recipes](docs/src/recipes.md) · [Spectral data interface](docs/scene.md) |
 | Interpret the model, residuals and uncertainties | [Retrieval guide](docs/src/retrieval.md) · [Red-window validation](docs/red-window-study.md) |
 
-The [manual](docs/src/index.md) includes an executable quickstart and the Julia API. The [implementation plan](docs/implementation-plan.md) tracks historical preprocessor and mission-product parity.
+The [manual](docs/src/index.md) includes an executable quickstart and the Julia API. The [implementation plan](docs/implementation-plan.md) tracks historical preprocessor and mission-product parity. Before changing code, read [how to check a change](AGENTS.md#how-to-check-a-change): `Pkg.test()` runs the default suite and `Pkg.test(test_args=["extended"])` adds the Float32 repeats of the large retrieval families.

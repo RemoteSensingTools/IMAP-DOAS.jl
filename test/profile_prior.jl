@@ -69,7 +69,7 @@ function check_profile_prior(backend)
     explicit = Recipe(spec)
     @test getproperty.(explicit.states,:step) == (explicit_step,explicit_step)
     explicit_scene = prepare(explicit,Dict("fts"=>g);precision=Float32,backend)
-    explicit_args = IMAPDOAS.group_inputs(only(explicit_scene.groups),explicit_scene,nothing;use_walk=false)
+    explicit_args = IMAPDOAS.group_inputs(only(explicit_scene.groups),explicit_scene,nothing;use_walk=false,acceptance=IMAPDOAS.DEFAULT_FIT_ACCEPTANCE)
     @test explicit_args.steps == fill(Float32(explicit_step),2)
     explicit_fit = only(only(retrieve(explicit,explicit_scene;backend)).fits)
     @test explicit_fit.status === :converged
@@ -103,7 +103,8 @@ end
     eof = eigenprofile(:eof,:CO2,PressureLayers(p),S;nmodes=1)
     models = (column=one,layers=full,eof=RetrievalModel((band(eof),eof)))
     observations = Dict("fts"=>g)
-    for T in (Float32,Float64)
+    # Float32 runs in the extended group; the failed comparison below keeps one Float32 case.
+    for T in comparison_precisions()
         scenes = map(model->prepare(model,observations;precision=T),models)
         fits = map((model,scene)->retrieve(model,scene),models,scenes)
         comparison = @inferred IMAPDOAS.comparison_rows(scenes,fits)
