@@ -12,6 +12,10 @@ import TOML
 using TOML: parsefile
 import OptimalEstimation as OE
 import AtmosphericAbsorption as AA
+import RetrievalIO
+import Dates
+# Loaded for its RetrievalIO extension: Blosc codecs for Zarr products.
+import Blosc
 
 export RetrievalModel, Recipe, Window, State, Run, CPU, NVIDIA, read_recipe, read_run, inspect,
     AnalyticJacobian, FiniteDifferenceJacobian, FitAcceptance, ConvergedOnly, DecrementBounded, ReducedChi2Ceiling, AbstractFirstGuess, RecipeFirstGuess, PreviousFootprintMedian, SpectralInterpolant, LinearInterpolant, CatmullRomInterpolant,
@@ -32,7 +36,10 @@ export RetrievalModel, Recipe, Window, State, Run, CPU, NVIDIA, read_recipe, rea
     AbstractValueSource, Specified, SceneField, PhysicalEstimate, FixedInput, AbstractStatePrior, Uninformative, GaussianPrior,
     AbstractSequencePolicy, Independent, PreviousAccepted, ResolvedPrior, PreparedPriorContext, estimate, parse_provider, provider_provenance,
     GasReference, GasVMR, PressureTableVMR, SolarRelativeVelocity, SpacecraftLOSVelocity, OCOGeometry, OCOMeteorology,
-    OCOGeometryContext, GasProfileContext, PreparedPhysicalContext, explain_prior
+    OCOGeometryContext, GasProfileContext, PreparedPhysicalContext, explain_prior,
+    ProductOutput, SoundingGroupsHDF5, ColumnarOutput, SpectraPolicy, NoSpectra, SampledSpectra, AllSpectra,
+    PackedCovariance, FullCovariance, ProductSchemaViolation, read_averaging_kernel, read_covariance,
+    catalog_entry, write_catalog
 
 include("constants.jl")
 include("providers.jl")
@@ -45,8 +52,11 @@ include("interpolation.jl")
 include("spectral_shapes.jl")
 include("transport.jl")
 include("column_ratios.jl")
+include("sounding_products.jl")
 include("acceptance.jl")
 include("first_guess.jl")
+include("writers/constants.jl")
+include("writers/product_types.jl")
 include("recipe.jl")
 include("profiles.jl")
 include("model.jl")
@@ -65,6 +75,14 @@ include("stacked_retrieval.jl")
 include("prior_audit.jl")
 include("sequence_checkpoint.jl")
 include("run.jl")
+include("writers/description.jl")
+include("writers/columns.jl")
+include("writers/extraction.jl")
+include("writers/l1b.jl")
+include("writers/assembly.jl")
+include("writers/products.jl")
+include("writers/readers.jl")
+include("writers/catalog.jl")
 include("comparison.jl")
 
 # Evaluate during precompilation or an uncached module load. A run then records

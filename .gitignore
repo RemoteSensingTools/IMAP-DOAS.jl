@@ -3,6 +3,8 @@
 /test/Manifest.toml
 /examples/cuda/Manifest.toml
 /examples/oco2/native/Manifest.toml
+/benchmarks/writer/Manifest.toml
+/lib/RetrievalIO/test/Manifest.toml
 
 /docs/Manifest.toml
 /docs/build/

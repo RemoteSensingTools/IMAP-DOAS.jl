@@ -1,0 +1,15 @@
+[deps]
+AtmosphericAbsorption = "e0e35e18-ffce-4906-90bd-929a5e163038"
+OptimalEstimation = "8b9d75e2-f43c-48c3-b960-67e08bc0a1b3"
+Blosc = "a74b3585-a348-5f62-a45c-50e91977d574"
+HDF5 = "f67ccb44-e63f-5c2f-98bd-6dc0ccc4ba2f"
+IMAPDOAS = "a88d4489-87aa-4a26-933b-8d6408b74e03"
+NCDatasets = "85f8d34a-cbdd-5861-8df4-14fed0d494ab"
+RetrievalIO = "5d0e2b4a-6c1f-4f7e-9a3b-2f8e1c7d9b40"
+Serialization = "9e88b42a-f829-5b0c-bbe9-9e923198166b"
+
+[sources]
+AtmosphericAbsorption = {path = "../../../AtmosphericAbsorption.jl"}
+IMAPDOAS = {path = "../.."}
+OptimalEstimation = {path = "../../../OptimalEstimation"}
+RetrievalIO = {path = "../../lib/RetrievalIO"}

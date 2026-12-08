@@ -74,7 +74,7 @@ mktempdir() do staging
             "Model" => ["retrieval.md", "recipes.md", "profiles.md", "transport.md", "absorbers.md", "operational-spectra.md", "priors.md"],
             "Measured spectra" => ["native-oco.md", "historical-oco.md", "oco-preprocessor.md", "trace-gas.md", "gosat.md", "tccon.md"],
             "Validation" => ["performance.md", "oco-screen-validation.md", "oco-sif-validation.md", "seasonal-sif.md", "reflecting-pressure.md", "oxygen-grid.md", "gas-grid.md", "fine-absco.md", "sif-grid.md", "oco3-grid.md", "barren-support.md", "red-windows.md"],
-            "Reference" => ["scene.md", "api.md"],
+            "Reference" => ["scene.md", "products.md", "api.md"],
             "Repository guide" => "repository.md",
         ],
     )

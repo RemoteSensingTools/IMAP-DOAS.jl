@@ -1,0 +1,201 @@
+# Julia readers for per-row matrices of columnar products, returning
+# Julia-indexed arrays `M[i, j, row]` whatever the on-disk orientation.
+
+"""
+    read_averaging_kernel(format, path, group) -> Array{Float32,3}
+
+The averaging kernels of fit group `group` as `A[i, j, row] = ∂x̂ᵢ/∂xⱼ`
+over the group's declared states (coordinate `<group>__states`). On disk the
+variable has Julia dimensions `(<group>__states_true, <group>__states, sounding)`,
+so that C/NumPy order reads `[sounding, i, j]`; this reader undoes that transpose.
+"""
+function read_averaging_kernel(format::RetrievalIO.ProductFormat, path::AbstractString, group::AbstractString)
+    stored = RetrievalIO.read_variable(format, path, string(group, COLUMNAR_NAME_SEPARATOR, "averaging_kernel"))
+    return permutedims(stored, (2, 1, 3))
+end
+
+"""
+    read_covariance(format, path, group) -> Array{Float32,3}
+
+The posterior covariances of fit group `group` as full symmetric matrices
+`S[i, j, row]`, from either storage (packed lower triangle or full).
+"""
+function read_covariance(format::RetrievalIO.ProductFormat, path::AbstractString, group::AbstractString)
+    stored = RetrievalIO.read_variable(format, path, string(group, COLUMNAR_NAME_SEPARATOR, "covariance"))
+    return covariance_matrices(stored, Val(ndims(stored)))
+end
+covariance_matrices(stored, ::Val{3}) = permutedims(stored, (2, 1, 3))
+function covariance_matrices(stored, ::Val{2})
+    rows = size(stored, 2)
+    n = round(Int, (sqrt(8 * size(stored, 1) + 1) - 1) / 2)
+    rows == 0 && return similar(stored, n, n, 0)
+    first_matrix = RetrievalIO.unpack_lower(stored[:, 1])
+    out = similar(first_matrix, size(first_matrix)..., rows)
+    for r in 1:rows
+        out[:, :, r] = RetrievalIO.unpack_lower(view(stored, :, r))
+    end
+    return out
+end
+
+#### The continuum of a row
+
+"""
+A columnar product on disk: its global attributes, its variable names and the
+variables read so far (each read whole, once); `spectra` is its spectra
+table, opened when first needed.
+"""
+mutable struct ColumnarProduct{F<:RetrievalIO.ProductFormat}
+    const format::F
+    const path::String
+    const attributes::Dict{String,Any}
+    const names::Set{String}
+    const variables::Dict{String,Any}
+    spectra::Union{Nothing,ColumnarProduct{F}}
+end
+ColumnarProduct(format::RetrievalIO.ProductFormat, path::AbstractString) =
+    ColumnarProduct(format, String(path), RetrievalIO.read_attributes(format, path),
+                    Set{String}(RetrievalIO.variable_names(format, path)), Dict{String,Any}(), nothing)
+stored(p::ColumnarProduct, name) = get!(() -> RetrievalIO.read_variable(p.format, p.path, name), p.variables, name)
+function stored(p::ColumnarProduct, name, missing_reason)
+    name in p.names || throw(ArgumentError("$(basename(p.path)) has no variable $name: $missing_reason"))
+    return stored(p, name)
+end
+function product_attribute(p::ColumnarProduct, key)
+    haskey(p.attributes, key) || throw(ArgumentError("$(basename(p.path)) has no global attribute $key; is it an IMAP-DOAS columnar product?"))
+    return p.attributes[key]
+end
+# A list attribute as read back: a list (Zarr, netCDF-4), one text (a one-element list) or, in CDF-5,
+# one newline-separated text.
+text_list(x::AbstractString) = isempty(x) ? String[] : split(x, '\n')
+text_list(x::AbstractVector) = x
+
+"""
+    continuum_model(format, path, row, window; spectral_interpolant=nothing)
+    continuum_model(format, path, rows::AbstractVector, window; spectral_interpolant=nothing)
+
+The [`ContinuumModel`](@ref) of `window` in row `row` (1-based along
+`$COLUMNAR_ROW_DIMENSION`) of a columnar product: the same model that
+`continuum_model(fit_group, window)` reads from the HDF5 product of the run.
+The fit is the one of the fit group that fitted `window` in that row
+(`<group>__fit_present`). The polynomial family, fit space, coordinate and
+recipe SIF shape come from the product's `$CONTINUUM_WINDOWS_ATTRIBUTE`
+attribute, the coefficients from `<group>__state` and their covariance from
+`<group>__covariance`. Columnar products store the covariance in Float32, so
+uncertainties agree with those from the HDF5 product of a Float64 run to Float32
+precision.
+
+A tabulated SIF shape is interpolated with the product's recorded
+`spectral_interpolation`, with the same rules as the HDF5 reader. A built-in
+scheme is found by name. For a scheme defined outside IMAPDOAS, pass it as
+`spectral_interpolant`; its name must match the recorded one.
+
+Some models cannot be rebuilt from a columnar product, and the reader throws an
+`ArgumentError` for them:
+
+- A detector-polynomial coordinate is stored with the spectra: in the main
+  table when it holds all spectra, or in the spectra table (`spectra_file`)
+  when it holds this row. Without stored spectra for the row, the reader
+  throws.
+- A tabulated SIF shape that came from the scene input is not stored
+  (`<group>__continuum_scene_sif_shape`). For such a window, read the HDF5
+  product instead.
+
+Every call reads the variables it needs whole, so pass all the rows you need
+in one call.
+"""
+continuum_model(format::RetrievalIO.ProductFormat, path::AbstractString, row::Integer, window::AbstractString;
+                spectral_interpolant::Union{Nothing,SpectralInterpolant}=nothing) =
+    only(continuum_model(format, path, [row], window; spectral_interpolant))
+function continuum_model(format::RetrievalIO.ProductFormat, path::AbstractString, rows::AbstractVector{<:Integer},
+                         window::AbstractString; spectral_interpolant::Union{Nothing,SpectralInterpolant}=nothing)
+    p = ColumnarProduct(format, path)
+    windows = TOML.parse(product_attribute(p, CONTINUUM_WINDOWS_ATTRIBUTE))
+    haskey(windows, window) || throw(ArgumentError("$(basename(path)) has no continuum window $window"))
+    return [row_continuum_model(p, windows[window], Int(row), String(window), spectral_interpolant) for row in rows]
+end
+
+"""The fit group that fitted `window` in `row`."""
+function fitted_group(p::ColumnarProduct, row, window)
+    groups = [String(g) for g in text_list(product_attribute(p, FIT_GROUPS_ATTRIBUTE)) if window in split(g, FIT_GROUP_SEPARATOR)]
+    present = filter(g -> stored(p, group_column(g, "fit_present"))[row] == 1, groups)
+    isempty(present) && throw(ArgumentError("row $row of $(basename(p.path)) has no fit of window $window"))
+    length(present) == 1 || throw(ArgumentError("row $row of $(basename(p.path)) has fits of window $window in several groups: $present"))
+    return only(present)
+end
+
+function row_continuum_model(p::ColumnarProduct, meta, row, window, scheme)
+    g = fitted_group(p, row, window)
+    n(x) = group_column(g, x)
+    basis = choice(POLYNOMIAL_BASES, meta["basis"], "$CONTINUUM_WINDOWS_ATTRIBUTE $window basis")
+    space = choice(FIT_SPACES, meta["fit_space"], "$CONTINUUM_WINDOWS_ATTRIBUTE $window fit_space")
+    names, kinds, owners = stored(p, n(STATE_SUFFIX)), stored(p, n("state_kind")), stored(p, n("state_window"))
+    fitted = view(stored(p, n("state_fitted")), :, row) .== 1
+    polynomial = [fitted_state(names, fitted, "$window.P$k", row) for k in 0:meta["degree"]]
+    position = only(findall(==(window), stored(p, n(WINDOW_SUFFIX))))
+    fluorescence, extra = columnar_fluorescence(space, p, g, meta, window, position, row, names, kinds, owners, fitted, scheme)
+    indices = [polynomial; extra]
+    scale = stored(p, n("continuum_radiance_scale"), "the product leaves out the continuum content")[position, row]
+    covariance = Float64.(row_covariance(stored(p, n("covariance")), row))[indices, indices]
+    range_nm = meta["range_nm"]
+    return ContinuumModel(basis, space, columnar_coordinate(basis, p, g, meta, position, row), fluorescence,
+                          stored(p, n("state"))[indices, row], covariance, scale, (range_nm[1], range_nm[2]))
+end
+function fitted_state(names, fitted, name, row)
+    i = findfirst(==(name), names)
+    (isnothing(i) || !fitted[i]) && throw(ArgumentError("row $row did not fit state $name"))
+    return i
+end
+# One row's covariance as a full matrix, from either storage.
+row_covariance(stored::AbstractMatrix, row) = RetrievalIO.unpack_lower(view(stored, :, row))
+row_covariance(stored::AbstractArray{<:Any,3}, row) = permutedims(stored[:, :, row])
+
+function columnar_fluorescence(::RadianceSpace, p, g, meta, window, position, row, names, kinds, owners, fitted, scheme)
+    i = findfirst(==("$window.sif"), names)
+    (isnothing(i) || !fitted[i]) && return NoFluorescence(), Int[]
+    return AdditiveFluorescence(columnar_sif_shape(p, g, meta, window, position, row, scheme)), [i]
+end
+function columnar_fluorescence(::LogRadianceSpace, p, g, meta, window, position, row, names, kinds, owners, fitted, scheme)
+    i = findall(k -> fitted[k] && kinds[k] == kind_label(RelativeSIF) && window in split(owners[k], ","), eachindex(kinds))
+    isempty(i) && return NoFluorescence(), Int[]
+    return RelativeFluorescence(), [only(i)]
+end
+
+columnar_sif_shape(p, g, meta, window, position, row, scheme) =
+    columnar_sif_shape(choice(RECORDED_SIF_SHAPES, meta["sif_shape"], "$CONTINUUM_WINDOWS_ATTRIBUTE $window sif_shape"),
+                       p, g, meta, window, position, row, scheme)
+columnar_sif_shape(::RecordedFlatShape, p, g, meta, window, position, row, scheme) = FlatFluorescenceShape()
+columnar_sif_shape(::RecordedTableShape, p, g, meta, window, position, row, scheme) =
+    TabulatedFluorescenceShape(meta["sif_shape_offset_nm"], meta["sif_shape_values"],
+                               product_interpolant(product_attribute(p, "spectral_interpolation"), scheme), meta["center_nm"])
+function columnar_sif_shape(::RecordedSceneShape, p, g, meta, window, position, row, scheme)
+    code = stored(p, group_column(g, "continuum_scene_sif_shape"), "the product leaves out the continuum content")[position, row]
+    code == SCENE_SIF_SHAPE_NONE && return FlatFluorescenceShape()
+    throw(ArgumentError("row $row: window $window was fitted with the scene's tabulated SIF shape, which columnar products " *
+                        "do not store; read the HDF5 product or the scene input"))
+end
+
+columnar_coordinate(::PolynomialBasis, p, g, meta, position, row) = WavelengthCoordinate(meta["center_nm"], meta["half_width_nm"])
+function columnar_coordinate(::DetectorPolynomial, p, g, meta, position, row)
+    reference = stored(p, group_column(g, "continuum_detector_reference_id"), "the product leaves out the continuum content")[position, row]
+    table, r = spectra_row(p, g, row)
+    return DetectorCoordinate(window_pixels(table, g, "continuum_detector_nm", position, r),
+                              window_pixels(table, g, "continuum_detector_id", position, r), reference)
+end
+
+"""The table holding the spectra of main-product row `row`, and the row there."""
+function spectra_row(p::ColumnarProduct, g, row)
+    group_column(g, "continuum_detector_nm") in p.names && return p, row
+    haskey(p.attributes, "spectra_file") || throw(ArgumentError("$(basename(p.path)) stores no spectra; " *
+        "a detector-polynomial continuum needs the detector samples stored with them"))
+    isnothing(p.spectra) && (p.spectra = ColumnarProduct(p.format, joinpath(dirname(p.path), p.attributes["spectra_file"])))
+    s = p.spectra
+    r = findfirst(==(row - 1), stored(s, SPECTRA_ROW_INDEX_VARIABLE))
+    isnothing(r) && throw(ArgumentError("row $row has no stored spectra; a detector-polynomial continuum needs the detector " *
+                                        "samples stored with them"))
+    return s, r
+end
+function window_pixels(table::ColumnarProduct, g, name, position, row)
+    start = stored(table, group_column(g, "window_pixel_start"))[position]
+    count = stored(table, group_column(g, "window_channel_count"))[position, row]
+    return stored(table, group_column(g, name))[start+1:start+count, row]
+end

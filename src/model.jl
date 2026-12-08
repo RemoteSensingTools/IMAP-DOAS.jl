@@ -230,11 +230,11 @@ function Run(model::Recipe; scene::Union{AbstractString,OCOInput}, output::Abstr
              backend::Union{CPU,NVIDIA}=CPU(), precision=Float64, fire_sounding_ids=(),
              layer_optics::AbstractLayerOptics=FullLayerOptics(),
              sounding_batch_size::Integer=default_sounding_batch_size(backend),
-             float32_table_nodes::TableNodePolicy=WarnTableNodes())
+             float32_table_nodes::TableNodePolicy=WarnTableNodes(), product::ProductOutput=SoundingGroupsHDF5())
     precision in (Float32,Float64) || throw(ArgumentError("precision must be Float32 or Float64"))
     ids = checked_fire_ids(collect(fire_sounding_ids))
     input = check_input_windows(model,run_input(scene))
     path = isnothing(model.snapshot) ? nothing : model.snapshot.path
     return Run(model,path,input,abspath(output),backend,precision,ids,layer_optics,sounding_batch_size,
-               float32_table_nodes)
+               float32_table_nodes,product)
 end

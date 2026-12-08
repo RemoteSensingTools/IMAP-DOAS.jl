@@ -5,10 +5,13 @@ version = "0.1.0"
 [deps]
 Adapt = "79e6a3ab-5dfb-504d-930d-738a2a938a0e"
 AtmosphericAbsorption = "e0e35e18-ffce-4906-90bd-929a5e163038"
+Blosc = "a74b3585-a348-5f62-a45c-50e91977d574"
+Dates = "ade2ca70-3891-5945-98fb-dc099432e06a"
 HDF5 = "f67ccb44-e63f-5c2f-98bd-6dc0ccc4ba2f"
 KernelAbstractions = "63c18a36-062a-441e-b654-da1e3ab1ce7c"
 LinearAlgebra = "37e2e46d-f89d-539d-b4ee-838fcccc9c8e"
 OptimalEstimation = "8b9d75e2-f43c-48c3-b960-67e08bc0a1b3"
+RetrievalIO = "5d0e2b4a-6c1f-4f7e-9a3b-2f8e1c7d9b40"
 SHA = "ea8e919c-243c-51af-8825-aaa63cd721ce"
 SparseArrays = "2f01184e-e22b-5df5-ae63-d93ebab69eaf"
 TOML = "fa267f1f-6049-4f14-aa54-33bafae1ed76"
@@ -20,6 +23,7 @@ InstrumentOperator = "9e589c1b-9e01-4e00-831a-aa39ce86e3ef"
 [sources]
 AtmosphericAbsorption = {path = "../AtmosphericAbsorption.jl"}
 OptimalEstimation = {path = "../OptimalEstimation"}
+RetrievalIO = {path = "lib/RetrievalIO"}
 
 [extensions]
 IMAPDOASCUDAExt = "CUDA"
@@ -28,12 +32,15 @@ IMAPDOASInstrumentOperatorExt = "InstrumentOperator"
 [compat]
 Adapt = "4"
 AtmosphericAbsorption = "0.1"
+Blosc = "0.7"
+Dates = "1"
 CUDA = "5"
 HDF5 = "0.17"
 InstrumentOperator = "0.1.4"
 KernelAbstractions = "0.9"
 LinearAlgebra = "1"
 OptimalEstimation = "0.2"
+RetrievalIO = "0.1"
 SHA = "0.7"
 SparseArrays = "1"
 TOML = "1"

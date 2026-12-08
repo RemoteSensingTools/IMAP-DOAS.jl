@@ -245,7 +245,8 @@ function recipe_provenance!(a, snapshot::RecipeSnapshot)
     a["recipe_sha256"] = bytes2hex(sha256(snapshot.text))
 end
 
-function write_sounding(parent::Group, scene::SpectralScene, results; prior_sources=nothing, recipe=nothing)
+function write_sounding(parent::Group, scene::SpectralScene, results; prior_sources=nothing, recipe=nothing,
+                        products=isnothing(recipe) ? nothing : sounding_products(recipe,scene,results))
     meta = attributes(parent)
     meta["frame"],meta["footprint"] = scene.frame,scene.footprint
     meta["sounding_id"],meta["quality_flag"] = scene.sounding_id,scene.quality_flag
@@ -259,7 +260,7 @@ function write_sounding(parent::Group, scene::SpectralScene, results; prior_sour
     if length(results) > 1 && any(g -> any(id -> occursin('+',id),g.windows),results)
         allunique(g -> join(g.windows,"+"),results) || throw(ArgumentError("joint window names collide in the output"))
     end
-    isnothing(recipe) || write_column_products(parent,recipe,results;scene_status=scene.status)
+    isnothing(recipe) || write_column_products(parent,recipe,products)
     for (windows,group) in zip(scene.groups,results), (j,fit) in pairs(group.fits)
         g = create_group(parent,string(join(group.windows::Vector{String},"+"),"/",j))
         try
@@ -495,16 +496,12 @@ function write_retrieval(r::Run,cache_instrument_response::Bool; measure=unmeasu
     r.output in (input_paths(r.scene)...,r.recipe_path) && throw(ArgumentError("output overlaps an input"))
     ispath(r.output) && throw(ArgumentError("output already exists: $(r.output)"))
     checkpoint_enabled(r)  # rejects an unusable continue_from before any output exists
-    mkpath(dirname(r.output))
-    tmp,handle = mktemp(dirname(r.output))
-    close(handle)
-    try
-        h5open(tmp,"w") do f
-            measure(() -> write_run_metadata(f,r), :provenance)
-            checkpoint, predecessor = sequence_checkpoint(r,attributes(f))
+    with_product(r.product,r) do f
+            measure(() -> record_product_metadata!(f,r), :provenance)
+            checkpoint, predecessor = sequence_checkpoint(r,product_attributes(f))
             if !isnothing(predecessor)
-                attributes(f)["sequence_continued_from"] = r.scene.continue_from
-                attributes(f)["sequence_predecessor_sha256"] = predecessor
+                product_attributes(f)["sequence_continued_from"] = r.scene.continue_from
+                product_attributes(f)["sequence_predecessor_sha256"] = predecessor
             end
             check_selection = isnothing(checkpoint) ? no_selection_check :
                 (ids,frames,footprints) -> check_sequence_selection!(checkpoint,r,ids,frames,footprints)
@@ -535,23 +532,15 @@ function write_retrieval(r::Run,cache_instrument_response::Bool; measure=unmeasu
                 visit_scenes(r,r.scene;worker,measure,check_selection,chunk,scene_options...) do (scene,results)
                     push!(ids,scene.sounding_id)
                     i = length(ids)
-                    parent = create_group(f,"soundings/$i")
-                    try
-                        measure(() -> write_sounding(parent,scene,results;prior_sources,recipe=r.recipe),:write_sounding)
-                    finally
-                        close(parent)
-                    end
+                    # Derived products are evaluated once here and read by every product writer.
+                    measure(() -> write_sounding!(f,i,scene,results;prior_sources,recipe=r.recipe,
+                                                  products=sounding_products(r.recipe,scene,results)),:write_sounding)
                     isnothing(checkpoint) || checkpoint_frame!(checkpoint,scene.frame,scene.footprint)
                 end
             finally
                 empty!(responses)
             end
-            write_prior_index(f,r.recipe,ids,prior_sources)
-            isnothing(checkpoint) || write_sequence_checkpoint(f,checkpoint)
-        end
-        mv(tmp,r.output)
-    finally
-        isfile(tmp) && rm(tmp)
+            finish_product!(f,r.recipe,ids,prior_sources,checkpoint)
     end
     r.output
 end
@@ -577,29 +566,17 @@ function main(args=ARGS)
     nothing
 end
 
-function write_column_products(parent,recipe,groups;scene_status=:ready)
+function write_column_products(parent,recipe,products::SoundingProducts)
     isempty(recipe.column_ratios) && return
-    function evaluate(r)
-        counts = [length(g.fits) for g in groups if r.numerator in g.windows || r.denominator in g.windows]
-        allequal(counts) || throw(DimensionMismatch("ratio $(r.id) requires equal measurement counts in both windows"))
-        n = isempty(counts) ? 1 : first(counts)
-        return [column_ratio(r,groups;column=i) for i in 1:n]
-    end
-    products = Dict(r.id=>evaluate(r) for r in recipe.column_ratios)
     function store_product(path,values)
+        isempty(values) && return
         for key in propertynames(first(values))
             data = getproperty.(values,key)
             parent["$path/$key"] = eltype(data) <: Symbol ? String.(data) : data
         end
     end
-    for (id,values) in products
-        store_product("column_ratios/$id",values)
+    for (r,values) in zip(recipe.column_ratios,products.ratios)
+        store_product("column_ratios/$(r.id)",values)
     end
-    c = recipe.cloud_screen
-    if !isnothing(c)
-        ratios = (products[c.oxygen_ratio],products[c.co2_ratio],products[c.water_ratio])
-        allequal(length,ratios) || throw(DimensionMismatch("cloud screen requires paired measurement columns"))
-        flags = idp_cloud.(ratios...;scene_status)
-        store_product("cloud_screen",flags)
-    end
+    isnothing(products.cloud) || store_product("cloud_screen",products.cloud)
 end

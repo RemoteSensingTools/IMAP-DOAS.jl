@@ -148,6 +148,28 @@ WavelengthCoordinate
 DetectorCoordinate
 ```
 
+## Columnar products
+
+How a run writes its product (see the [products guide](products.md)), the
+readers of columnar products and their catalog.
+
+```@docs
+ProductOutput
+SoundingGroupsHDF5
+ColumnarOutput
+SpectraPolicy
+NoSpectra
+SampledSpectra
+AllSpectra
+PackedCovariance
+FullCovariance
+ProductSchemaViolation
+read_averaging_kernel
+read_covariance
+catalog_entry
+write_catalog
+```
+
 ## Nonlinear Jacobian and spectral interpolation
 
 The solver linearizes the model in the nonlinear states with an analytic

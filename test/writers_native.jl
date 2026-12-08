@@ -1,0 +1,176 @@
+# A native walking-prior OCO run writes a
+# columnar product with the same checkpoint as the HDF5 product, and a
+# columnar run can continue from an HDF5 product.
+using Test, IMAPDOAS, HDF5, TOML, InstrumentOperator, Dates
+using Printf: @sprintf
+const RetrievalIO = IMAPDOAS.RetrievalIO
+const I = IMAPDOAS
+include(joinpath(@__DIR__, "offline_oco.jl"))
+isdefined(@__MODULE__, :compare_with_hdf5) || include(joinpath(@__DIR__, "columnar_equivalence.jl"))
+
+const L1B_ORBIT = 58704
+const L1B_TARGET_FRAME = 3               # a target-mode frame: its spectra are always kept
+const L1B_FIRST_TIME = DateTime(2025, 7, 15, 11, 27, 19)
+
+"""The L1B fields of the columnar product, added to the offline L1B; footprint 2 of frame 1 keeps the L1B fill."""
+function add_l1b_fields!(path)
+    h5open(path, "r+") do h
+        nf, nt = size(read(h["SoundingGeometry/sounding_id"]))
+        grid(f) = [f(fp, t) for fp in 1:nf, t in 1:nt]
+        g = "SoundingGeometry/sounding_"
+        h[g * "longitude"] = grid((fp, t) -> fp == 2 && t == 1 ? -999999f0 : Float32(100 + fp - 0.5t))
+        h[g * "solar_azimuth"] = grid((fp, t) -> Float32(120 + fp + t))
+        h[g * "azimuth"] = grid((fp, t) -> Float32(200 - fp + t))
+        h[g * "land_fraction"] = grid((fp, t) -> Float32(12.5fp))
+        h[g * "land_water_indicator"] = grid((fp, t) -> Int8(mod(fp + t, 4)))
+        h[g * "operation_mode"] = grid((fp, t) -> t == L1B_TARGET_FRAME ? "TG" : "ND")
+        h[g * "time_tai93"] = grid((fp, t) -> 1.0e9 + 0.333t + 0.01fp)
+        h[g * "time_string"] = grid((fp, t) -> Dates.format(L1B_FIRST_TIME + Millisecond(333t + 10fp), "yyyy-mm-ddTHH:MM:SS.sss") * "Z")
+        # Band-1 vertices clockwise on even footprints: stored counterclockwise.
+        corners = ((-1, -1), (1, -1), (1, 1), (-1, 1))
+        vertex(fp, k) = iseven(fp) ? corners[mod1(2 - k, 4)] : corners[k]
+        h["FootprintGeometry/footprint_vertex_latitude"] =
+            [Float32(-40 + 10fp + t + 0.01b + 0.1vertex(fp, k)[2]) for k in 1:4, b in 1:3, fp in 1:nf, t in 1:nt]
+        h["FootprintGeometry/footprint_vertex_longitude"] =
+            [Float32(100 + fp - 0.5t + 0.1vertex(fp, k)[1]) for k in 1:4, b in 1:3, fp in 1:nf, t in 1:nt]
+        h["Metadata/StartOrbitNumber"] = Int32[L1B_ORBIT]
+    end
+end
+
+"""Every L1B field of the product row equals the L1B at its footprint and frame."""
+function check_l1b_fields(nc, l1)
+    read_nc(name) = RetrievalIO.read_variable(RetrievalIO.CDF5(), nc, name)
+    frames, fps = read_nc("frame"), read_nc("footprint")
+    header = RetrievalIO.read_classic_header(nc)
+    attrs(name) = RetrievalIO.classic_variable(header, name).attributes
+    @test header.attributes["orbit"] == L1B_ORBIT && !haskey(header.attributes, "l1b_missing_datasets")
+    @test attrs("a__state")["coordinates"] == "time latitude longitude"
+    @test !haskey(attrs("latitude"), "coordinates") && attrs("latitude")["bounds"] == "latitude_bounds"
+    @test attrs("quality_flag")["flag_masks"] isa Vector{UInt64} && attrs("land_water_indicator")["flag_values"] isa Vector{Int8}
+    h5open(l1) do f
+        l1b(name) = read(f["SoundingGeometry/sounding_$name"])
+        for (column, name) in (("latitude", "latitude"), ("solar_zenith_angle", "solar_zenith"), ("sensor_azimuth_angle", "azimuth"),
+                               ("land_fraction", "land_fraction"), ("land_water_indicator", "land_water_indicator"),
+                               ("time_tai93", "time_tai93"), ("surface_altitude", "altitude"))
+            stored, source = read_nc(column), l1b(name)
+            @test all(isequal(stored[r], oftype(stored[r], source[fps[r], frames[r]])) for r in eachindex(frames))
+        end
+        longitude = read_nc("longitude")
+        @test all(r -> fps[r] == 2 && frames[r] == 1 ? isnan(longitude[r]) : longitude[r] == l1b("longitude")[fps[r], frames[r]],
+                  eachindex(frames))
+        time = read_nc("time")
+        @test all(r -> time[r] == Dates.datetime2unix(L1B_FIRST_TIME + Millisecond(333frames[r] + 10fps[r])), eachindex(frames))
+        modes = read_nc("operation_mode")
+        @test all(r -> IMAPDOAS.OCO_OPERATION_MODES[modes[r]+1] == (frames[r] == L1B_TARGET_FRAME ? "TG" : "ND"), eachindex(frames))
+        # Bounds: the band-1 vertices, counterclockwise.
+        lat, lon = read_nc("latitude_bounds"), read_nc("longitude_bounds")
+        @test size(lat) == (4, length(frames))
+        @test all(r -> IMAPDOAS.signed_area(lat[:, r], lon[:, r]) > 0, eachindex(frames))
+        source = read(f["FootprintGeometry/footprint_vertex_latitude"])
+        @test all(r -> sort(lat[:, r]) == sort(source[:, 1, fps[r], frames[r]]), eachindex(frames))
+    end
+end
+
+@testset "L1B fields: gaps, shapes, orientation, time" begin
+    mktempdir() do dir
+        # An L1B without most geometry datasets: listed, read as fill; a dataset of another shape is an error.
+        l1 = joinpath(dir, "sparse.h5")
+        offline_l1(l1; frames=3)
+        g = IMAPDOAS.read_oco_l1b(l1)
+        @test g.size == (8, 3) && isnothing(g.longitude) && isnothing(g.orbit)
+        @test "SoundingGeometry/sounding_longitude" in g.absent && !("SoundingGeometry/sounding_latitude" in g.absent)
+        l = IMAPDOAS.l1b_location(g, (; footprint=2, frame=3))
+        @test isnothing(IMAPDOAS.l1b_value(l, Val(:longitude))) && IMAPDOAS.l1b_value(l, Val(:latitude)) == Float32(-40 + 20 + 3)
+        @test !IMAPDOAS.special_mode(l)
+        h5open(f -> f["SoundingGeometry/sounding_azimuth"] = zeros(Float32, 8, 2), l1, "r+")
+        @test_throws "sounding_azimuth has shape" IMAPDOAS.read_oco_l1b(l1)
+    end
+    # A clockwise footprint across the antimeridian is stored counterclockwise.
+    lat = reshape(Float32[0, 1, 1, 0], 4, 1, 1)
+    lon = reshape(Float32[179.9, 179.9, -179.9, -179.9], 4, 1, 1)
+    @test IMAPDOAS.signed_area(lat[:, 1, 1], lon[:, 1, 1]) < 0
+    IMAPDOAS.counterclockwise!(lat, lon)
+    @test IMAPDOAS.signed_area(lat[:, 1, 1], lon[:, 1, 1]) > 0 && lat[1] == 0 && lon[1] == 179.9f0
+    # A time within a leap second is the following second; a non-time is NaN.
+    @test IMAPDOAS.unix_seconds("2016-12-31T23:59:60.500Z") == Dates.datetime2unix(DateTime(2017, 1, 1)) + 0.5
+    @test isnan(IMAPDOAS.unix_seconds("not a time"))
+    # Catalog longitudes: the ends of the largest gap, west > east across the antimeridian.
+    @test IMAPDOAS.longitude_extent([170.0, 179.0, -178.0, -170.0]) == (170.0, -170.0)
+    @test IMAPDOAS.longitude_extent([-10.0, 5.0, 20.0]) == (-10.0, 20.0)
+    @test all(isnan, IMAPDOAS.longitude_extent(Float64[]))
+end
+
+@testset "walking run, columnar product" begin
+    mktempdir() do dir
+        l1, met = joinpath(dir, "l1b.h5"), joinpath(dir, "met.h5")
+        ids = offline_l1(l1; frames=8)
+        add_l1b_fields!(l1)
+        offline_met(met, ids; reduced=true)
+        file = joinpath(dir, "science.toml")
+        recipe_files(dir)
+        recipe = TOML.parsefile(file)
+        recipe["windows"]["a"]["states"] = ["shift", "water"]
+        recipe["spectroscopy"]["H2O"] = Dict("source" => "hitran", "file" => "water.par", "edition" => "HITRAN2024")
+        recipe["states"] = Dict(
+            "shift" => Dict("kind" => "shift", "lower" => -5.0, "upper" => 5.0, "mean" => 0.0, "sigma" => 1.0,
+                            "sequence" => Dict("kind" => "previous_accepted", "process_sigma" => 0.25, "accept_chi2" => 2.0)),
+            "water" => Dict("kind" => "log_scale", "species" => "H2O", "mean" => 0.0, "sigma" => 1.0, "lower" => -3.0, "upper" => 3.0))
+        open(io -> TOML.print(io, recipe; sorted=true), file, "w")
+        write(joinpath(dir, "water.par"), rpad(@sprintf("%2d1%12.6f%10.3e%10.3e%5.3f%5.3f%10.3e%4.2f%8.5f",
+            1, 1e7/770.22, 1.0e-22, 1.0, 0.06, 0.09, 100., 0.7, 0.0), 160) * "\n")
+        function job(name, frames, fps; prior=nothing, product=nothing)
+            native = Dict{String,Any}("l1b" => l1, "met" => met, "frames" => frames, "footprints" => fps, "workers" => 2,
+                                      "grid_step_nm" => 0.002, "pixel_ranges" => Dict("a" => [780, 833]))
+            isnothing(prior) || (native["continue_from"] = prior)
+            config = Dict{String,Any}("run_version" => 1, "recipe" => "science.toml", "output" => name,
+                                      "precision" => "Float32", "oco" => native)
+            isnothing(product) || (config["product"] = product)
+            path = joinpath(dir, name * ".toml")
+            open(io -> TOML.print(io, config; sorted=true), path, "w")
+            return read_run(path)
+        end
+        columnar = Dict("format" => "netcdf", "spectra" => "all", "batch_rows" => 2, "writer_tasks" => 2, "omit" => String[])
+        frames = [1, 2, 3, 4, 5, 6, 8]
+        h5 = run_retrieval(job("whole.h5", frames, [1, 8]))
+        nc = run_retrieval(job("whole.nc", frames, [1, 8]; product=columnar))
+        header = RetrievalIO.read_classic_header(nc)
+        h5open(h5) do f
+            @test header.attributes["sequence_checkpoint_toml"] == read(f["sequence_checkpoint/toml"])
+            @test header.attributes["sequence_checkpoint_sha256"] == read(attributes(f)["sequence_checkpoint_sha256"])
+            @test length(keys(f["soundings"])) == RetrievalIO.read_classic_header(nc).dims[1].length
+        end
+        # Pixel capacity from the configured pixel ranges; every HDF5 value declared and equal.
+        run = job("whole.nc", frames, [1, 8]; product=columnar)
+        d = I.describe_product(run, run.product)
+        @test only(d.groups).pixel_capacity == [length(780:833)]
+        check = compare_with_hdf5(d, h5, ColumnarReader(RetrievalIO.CDF5(), nc))
+        @test isempty(check.undeclared) && isempty(check.mismatches) && check.compared > 100
+        isempty(check.mismatches) || foreach(println, first(check.mismatches, 10))
+        isempty(check.undeclared) || println("undeclared: ", check.undeclared)
+        @test header.attributes["rows_written"] == header.dims[1].length
+        check_l1b_fields(nc, l1)
+        g = IMAPDOAS.read_l1b(run)
+        @test IMAPDOAS.special_mode(IMAPDOAS.l1b_location(g, (; footprint=1, frame=L1B_TARGET_FRAME)))
+        @test !IMAPDOAS.special_mode(IMAPDOAS.l1b_location(g, (; footprint=1, frame=1)))
+        @test isnothing(IMAPDOAS.l1b_location(g, (; footprint=1, frame=0)))
+        @test header.attributes["schema_violation_count"] == 0
+        # Row assembly of native soundings (detector maps, SpikeEOF, effective-oxygen-free group): typed and allocation-free.
+        check_row_assembly(run, run.product, delivered_soundings(run))
+        # Continue from an HDF5 product into a columnar product.
+        part1 = run_retrieval(job("part1.h5", [1], [1, 8]))
+        part2 = run_retrieval(job("part2.nc", [2, 3], [1, 8]; prior=part1, product=columnar))
+        @test RetrievalIO.read_classic_header(part2).attributes["sequence_continued_from"] == basename(part1)
+        # A catalog of both products: orbit, time range, extremes, counts and file hashes.
+        entries = [catalog_entry(RetrievalIO.CDF5(), p) for p in (nc, part2)]
+        catalog = write_catalog(RetrievalIO.NetCDF4(), joinpath(dir, "catalog.nc"), entries)
+        back(name) = RetrievalIO.read_variable(RetrievalIO.NetCDF4(), catalog, name)
+        @test back("orbit") == [L1B_ORBIT, L1B_ORBIT] && back("product_file") == basename.([nc, part2])
+        @test back("product_sha256")[1] == bytes2hex(open(IMAPDOAS.sha256, nc))
+        time = RetrievalIO.read_variable(RetrievalIO.CDF5(), nc, "time")
+        @test back("time_start")[1] == minimum(time) && back("time_end")[1] == maximum(time)
+        @test back("latitude_min")[1] == minimum(RetrievalIO.read_variable(RetrievalIO.CDF5(), nc, "latitude_bounds"))
+        @test back("rows")[1] == back("rows_written")[1] == length(time) && 0 < back("rows_accepted")[1] <= back("rows_fitted")[1]
+        @test back("product_qa") == ["passed", "passed"] && back("schema_sha256")[1] == header.attributes["schema_sha256"]
+        @test back("l1b_sha256")[1] == header.attributes["l1b_sha256"] && length(back("imapdoas_source_sha256")[1]) == 64
+    end
+end

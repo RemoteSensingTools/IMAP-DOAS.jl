@@ -520,7 +520,7 @@ for one calculation. `sounding_batch_size` is the largest number of independent
 soundings fitted by one batched solve. Recipes with walking priors always fit
 one sounding at a time in acquisition order.
 """
-struct Run{R,B,T,S,O<:AbstractLayerOptics,N<:TableNodePolicy}
+struct Run{R,B,T,S,O<:AbstractLayerOptics,N<:TableNodePolicy,P<:ProductOutput}
     recipe::R
     recipe_path::Union{Nothing,String}
     scene::S
@@ -531,10 +531,12 @@ struct Run{R,B,T,S,O<:AbstractLayerOptics,N<:TableNodePolicy}
     layer_optics::O
     sounding_batch_size::Int
     float32_table_nodes::N
+    product::P
     function Run(recipe::R, recipe_path, scene::S, output, backend::B, precision::Type{T}, ids, layer_optics::O,
-                 sounding_batch_size, float32_table_nodes::N=WarnTableNodes()) where {R,B,T,S,O<:AbstractLayerOptics,N<:TableNodePolicy}
-        return new{R,B,T,S,O,N}(recipe,recipe_path,scene,output,backend,precision,ids,layer_optics,
-                              checked_sounding_batch_size(sounding_batch_size),float32_table_nodes)
+                 sounding_batch_size, float32_table_nodes::N=WarnTableNodes(),
+                 product::P=SoundingGroupsHDF5()) where {R,B,T,S,O<:AbstractLayerOptics,N<:TableNodePolicy,P<:ProductOutput}
+        return new{R,B,T,S,O,N,P}(recipe,recipe_path,scene,output,backend,precision,ids,layer_optics,
+                              checked_sounding_batch_size(sounding_batch_size),float32_table_nodes,product)
     end
 end
 
@@ -1331,7 +1333,7 @@ end
 """Read a run file. Paths are relative to the TOML containing the path."""
 function read_run(path)
     table = fields(parsefile(path), ("run_version", "recipe", "scene", "oco", "output", "backend", "precision", "fire",
-        "layer_optics", "sounding_batch_size", "float32_table_nodes"), "run")
+        "layer_optics", "sounding_batch_size", "float32_table_nodes", "product"), "run")
     get(table, "run_version", nothing) === 1 || throw(ArgumentError("expected run_version = 1"))
     directory = dirname(abspath(path))
     resolve(key) = normpath(joinpath(directory, required(table, key, "run")))
@@ -1345,5 +1347,6 @@ function read_run(path)
     ids = haskey(table,"fire") ? fire_ids(table["fire"]) : Set{Int64}()
     batch = checked_sounding_batch_size(get(table,"sounding_batch_size",default_sounding_batch_size(backend)))
     nodes = choice(FLOAT32_TABLE_NODE_POLICIES, get(table,"float32_table_nodes","warn"),"run.float32_table_nodes")
-    return Run(recipe, recipe_path, input, resolve("output"), backend, precision, ids, layer_optics, batch, nodes)
+    product = haskey(table,"product") ? product_output(table["product"]) : SoundingGroupsHDF5()
+    return Run(recipe, recipe_path, input, resolve("output"), backend, precision, ids, layer_optics, batch, nodes, product)
 end

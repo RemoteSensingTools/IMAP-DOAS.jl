@@ -167,6 +167,13 @@ include("direct_sun.jl")
 include("batched_layer_optics.jl")
 include("native_oco.jl")
 
+# Columnar products, each file in its own module (they define helpers and constants).
+for file in ("writers.jl", "writers_scenarios.jl", "writers_native.jl", "writers_continuum.jl")
+    @eval module $(Symbol(:Columnar_, first(splitext(file))))
+        include($(joinpath(@__DIR__, file)))
+    end
+end
+
 @testset "Scientific recipes, shared states and the public run path" begin
     mktempdir() do dir
         recipe = joinpath(dir,"science.toml")

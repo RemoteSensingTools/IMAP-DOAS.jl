@@ -1,0 +1,413 @@
+# Products
+
+A run writes one product per output path. The run TOML `[product]` table
+chooses its format; without it the run writes today's HDF5 product with one
+group per sounding.
+
+```toml
+[product]
+format = "netcdf"            # hdf5_soundings (default), netcdf (CDF-5), netcdf4, zarr
+compression = "none"         # none | deflate1 | deflate1_shuffle (netcdf4); zstd1 | zstd1_noshuffle | lz4 | lz4_bitshuffle (zarr)
+spectra = "none"             # none (default for columnar) | sampled | all
+spectra_every_nth_frame = 100
+spectra_chi2_threshold = 2.0 # reduced chi2
+spectra_triggered_cap = 1000 # sampled: failed / high-chi2 spectra kept per product
+batch_rows = 256
+writer_tasks = 4
+omit = ["prior_trace"]       # optional content to leave out (default shown; [] keeps everything)
+covariance = "packed"        # packed (lower triangle) | full (diagnostic products)
+violation_soundings = false  # debugging: also record the rows and sounding IDs behind schema violations
+[product.pixel_capacity]     # detector pixels per window, where the input does not fix them
+# red = 120
+```
+
+The choices are parsed once into types (`SoundingGroupsHDF5`,
+`ColumnarOutput{F,P}` with a `RetrievalIO` format `F` and a spectra policy
+`P`). An unsupported combination fails when the run file is read: CDF-5 has
+no compression, netCDF-4 needs NCDatasets loaded and cannot store Blosc
+codecs, and the zstd filter is used only if netCDF-C has the HDF5 plugin.
+
+## The HDF5 sounding product
+
+`format = "hdf5_soundings"` is unchanged: `soundings/<row>/<group>/<fit>/…`,
+written by `write_sounding` and `write_result`. It is still required for
+continuing a native walking-prior sequence (`oco.continue_from` reads the
+checkpoint from an HDF5 product) and for `explain_prior`.
+
+## Columnar products
+
+A columnar product has one variable per quantity with a `sounding` dimension
+(the slowest axis: last in Julia, first in C/NumPy). Row `i` (0-based
+`i - 1` in NumPy) is the `i`-th acquisition slot of the run in delivery order,
+the same numbering as `soundings/<i>` in the HDF5 product. The number of rows
+is known before the run (frames × footprints of the L1B selection, or the
+soundings of a scene file), so the file is preallocated and rows are written
+in batches while the retrieval goes on.
+
+### Declared before the first sounding
+
+The whole product (every variable, its axes, element type, units, long name,
+fill and encoding) is declared from the recipe, the input and the
+`[product]` options by `describe_product(run, output)` before the first
+sounding is fitted. Nothing is inferred from values or lengths, so products
+of the same recipe and options have identical headers whatever the orbit
+holds, including an orbit with no fitted sounding or no rows at all. The
+global attribute `schema_sha256` (`RetrievalIO.schema_fingerprint`) identifies
+the exact schema and `schema_version` its layout version.
+
+* **Fit groups.** Every group a sounding can fit (windows linked by shared
+  states, for ordinary and for fire soundings) is declared with its maximal
+  state: each window's generated linear terms (continuum, SIF, potassium
+  area), then the recipe states in solver order. A fire sounding that fits
+  `red.potassium_area` instead of `red.sif` uses the same group and leaves
+  fill at the state it did not fit; `<group>__state_fitted` (0/1 over
+  `<group>__states`) says which states a row fitted. A group that a sounding
+  did not fit at all has `<group>__fit_present = 0` and fill everywhere.
+* **Bounds and acceptance.** `<group>__nonlinear_at_bound` over
+  `<group>__nonlinear_states` is the retrieval's own bound flag, the same
+  value as the HDF5 `nonlinear_at_bound` (`flag_values` 0…3: `interior`,
+  `lower`, `upper`, `undefined`; global attributes
+  `nonlinear_at_bound_meanings` and `nonlinear_at_bound_margin_fraction`).
+  At a bound the posterior σ, covariance and averaging kernel are local
+  linearisations without meaning. `accepted` is the recipe's fit acceptance
+  (`fit_acceptance_*` attributes, including `fit_acceptance_reduced_chi2_ceiling`);
+  `sif_reason` says `not_accepted` where it withheld the SIF.
+* **Radiance units.** Spectra, SIF amplitudes and continuum levels are in fit
+  radiance units. Native OCO fits divide the L1B radiance by
+  `<group>__radiance_scale_photons` (always written), so physical radiance and
+  SIF are the stored value times that scale, in photons s⁻¹ m⁻² sr⁻¹ µm⁻¹.
+* **Names.** `<group>__<field>` for fit fields (`fluorescence_771nm__state`,
+  `weak_co2_band+strong_co2_band__chi2` for a joint group),
+  `column_ratios__<id>__<field>` and `cloud_screen__<field>` for sounding
+  products, plain names for sounding fields (`sounding_id`, `frame`,
+  `footprint`, `status`, `quality_flag`, `is_fire`). The separator is two
+  underscores; recipe IDs may contain `.`, `+` and single underscores but not
+  `__` (rejected when the product is declared). Every variable taken from the
+  HDF5 product carries its HDF5 path in `hdf5_path` (`{window}` and
+  `{column}` stand for the IDs along its window or column-product axis).
+* **Axes and coordinates.** `<group>__states` (state names),
+  `<group>__states_true` (second axis of averaging kernels),
+  `<group>__state_pairs` (packed covariance), `<group>__nonlinear_states`,
+  `<group>__windows`, `<group>__pixels` and `<group>__column_products`, each
+  with a text coordinate variable of the same name. Static per-group
+  variables give `<group>__state_units`, `<group>__state_kind`,
+  `<group>__state_window`, `<group>__polynomial_basis`,
+  `<group>__polynomial_degree`, `<group>__fit_space` and
+  `<group>__window_pixel_start` (0-based start of each window's pixel block).
+* **Per-pixel arrays.** Each window owns a fixed block of `<group>__pixels`
+  as long as its pixel capacity: the detector pixel map or `oco.pixel_ranges`
+  for native OCO, the longest detector grid of the scene file, or
+  `product.pixel_capacity.<window>`. `<group>__window_channel_count` gives
+  the pixels a row used; the rest of the block is fill.
+* **Types.** Retrieved states, priors, nonlinear values and continuum levels
+  are Float64; derived values (posterior σ, covariance, averaging kernels, χ²,
+  SIF σ, continuum σ, column σ) Float32; counts Int16/Int32; flags UInt8 0/1 with
+  `flag_values`/`flag_meanings`. Labels (fit status, stop criterion, SIF
+  reason, screen and ratio outcomes, scene status) are enumerations: UInt8
+  codes `0…n-1` with CF `flag_values`/`flag_meanings`, 255 is fill. Text is
+  static (coordinates, units, kinds) and never repeated per row.
+* **Fill.** NaN for floats, the netCDF default fill for integers, 255 for
+  flags and enumerations, with `_FillValue`. Identifiers (`sounding_id`,
+  `frame`, `footprint`) and `row_written` have no `_FillValue`, so readers do
+  not mask them; `row_written` is 0 for rows not yet written and 1 after.
+* **Matrices.** `<group>__averaging_kernel` has Julia dimensions
+  `(<group>__states_true, <group>__states, sounding)`, so C/NumPy reads
+  `A[sounding, i, j] = ∂x̂ᵢ/∂xⱼ` (the variable's `comment` says so).
+  `<group>__covariance` is the packed lower triangle in NumPy
+  `tril_indices` order over `<group>__state_pairs`; `covariance = "full"`
+  stores the full matrix like the averaging kernel. The HDF5 product's
+  `matrix_storage_order` attribute does not apply to columnar products; the
+  global `matrix_convention` attribute states theirs.
+* **Self-description.** Every variable has `units` and `long_name`; χ² is the
+  reduced χ² of the fit (`chi2`, with `dof`); global attributes follow CF-1.10
+  and ACDD-1.3 (`Conventions`, `title`, `product_version`, `schema_version`,
+  `schema_sha256`, `date_created`, `product_layout`, `index_convention`,
+  `matrix_convention`), plus the run's provenance (recipe and source
+  SHA-256s, recipe text, input hashes, the prior audit, `rows_written`, the
+  spectra policy and, for walking-prior runs, the native sequence
+  checkpoint). Input paths are reduced to file names; their SHA-256s identify
+  the content.
+* **Optional content.** `product.omit` drops whole optional content:
+  `averaging_kernel`, `column_averaging_kernel`, `prior_trace`, `spike_eof`,
+  `potassium_screen`, `continuum`, `detector`. Omitted content is absent from
+  the schema (and the schema hash), not filled. The default omits the
+  per-row prior trace (`COLUMNAR_DEFAULT_OMIT`): it is provenance derived from
+  the recipe (base prior, source codes, predecessor of walking priors,
+  warm-start flags), while the effective prior mean and σ, the nonlinear
+  first guess, the bounds (`prior_lower`, `prior_upper`: the upper bound of a
+  reflector-pressure state depends on the scene) and `nonlinear_at_bound`
+  stay in the core content. Prior correlations are in the recipe
+  (`recipe_toml`). `omit = []` keeps the trace.
+
+**Values that do not fit their declaration are errors.** A state the group
+does not declare, more pixels than a window's capacity, an integer out of
+range, an unknown status label or a second spectrum in one scene leave fill at
+that place and are counted. The run completes, writes
+`schema_violation_count`, `schema_violations` (per variable counts and
+examples, TOML) and `product_qa = "failed: schema violations"`, moves the
+product into place and then throws `ProductSchemaViolation`;
+`schema_violation_rows` counts the affected rows. With
+`violation_soundings = true` the product also records the 0-based rows
+(`schema_violation_row_index`) and sounding IDs
+(`schema_violation_sounding_id`) of the first `VIOLATION_SOUNDINGS_CAP`
+affected rows, to rerun them with the HDF5 product.
+
+**L1B fields.** A native OCO run declares the L1B time, position and
+viewing geometry of each sounding as CF variables: `time` (UTC seconds since
+1970-01-01 from `sounding_time_string`, `standard_name = "time"`),
+`time_tai93` (the L1B TAI seconds since 1993, leap seconds counted),
+`latitude` and `longitude` with `bounds`, `latitude_bounds` and
+`longitude_bounds` (the four band-1 footprint vertices along `vertices`,
+counterclockwise seen from above as CF requires), `surface_altitude` (above
+the geoid), `solar_zenith_angle`, `solar_azimuth_angle`,
+`sensor_zenith_angle`, `sensor_azimuth_angle` (degrees, azimuths clockwise
+from local north, checked against the solar position), `land_fraction`
+(percent), `land_water_indicator` (`land`, `water`, `unused`,
+`mixed_land_water`) and `operation_mode` (the two-letter acquisition modes
+`OCO_OPERATION_MODES`; `GL` and `ND` are the ordinary science modes). The
+L1B orders the footprint vertices by instrument corner, so their handedness
+on the ground flips when the nadir-mode yaw passes −90° and the slit turns
+parallel to the ground track (a quarter of the footprints of orbit 58704a);
+the product reverses those to counterclockwise. `latitude` and `longitude`
+are the mean of the three band footprint centres, the bounds are band 1's
+(band co-registration about 0.1 km). A leap-second time is stored as the
+following second (POSIX time has none); `time_tai93` keeps the L1B value. Every other per-sounding variable
+of the main table names `time latitude longitude` as its `coordinates`, and
+`quality_flag` carries `flag_masks`/`flag_meanings` of the L1B legend
+(`OCO_L1B_QUALITY_BITS`). The values are read once per orbit; the L1B fill
+(−999999) is stored as fill, a dataset the L1B lacks leaves fill throughout
+and is listed in `l1b_missing_datasets`, and the global `orbit` is the L1B
+`StartOrbitNumber`. Scene files declare none of these variables. The L1B
+fields of another instrument are a new `L1BFields` type with its
+`l1b_columns` and `read_l1b` methods (`src/writers/l1b.jl`).
+
+**Continuum.** Each window's fitted continuum at its reference without and
+with SIF (`<group>__continuum_{no_sif,with_sif}_{radiance,normalized}` and
+their σ, `continuum_wavelength_nm`, `continuum_radiance_scale`), and what
+reconstructs it elsewhere: the global `continuum_windows_toml` (the HDF5
+`continuum_windows/<window>` attributes as TOML) and, for detector
+polynomials, `<group>__continuum_detector_reference_id` with the detector
+samples `continuum_detector_nm` and `continuum_detector_id` (per pixel, so
+stored with the spectra). `continuum_model(format, path, row, window)` (or
+a vector of rows) rebuilds the `ContinuumModel` the HDF5 reader gives, with
+the same scheme rules: a tabulated SIF shape is interpolated with the
+recorded `spectral_interpolation`, and a scheme defined outside IMAPDOAS must
+be passed as `spectral_interpolant` (its name must match). Uncertainties
+agree to Float32 precision (the covariance is Float32). A detector polynomial
+needs the row's spectra (`all`, or a `sampled` row); at the reference
+wavelength prefer the stored σ (computed from the run-precision covariance); a SIF shape taken from
+the scene input is not stored (`<group>__continuum_scene_sif_shape` flags it;
+the HDF5 product keeps it under `continuum_sif_shape/<window>`). In both
+cases the reader throws and says why.
+
+**Catalog.** `catalog_entry(format, path)` summarises a finished product in
+one row: file names and SHA-256 (of a Zarr store, of its sorted files),
+`orbit`, `time_start`/`time_end`, latitude extremes and the western and
+eastern longitude limits of the footprint vertices and sounding coordinates
+(`longitude_min > longitude_max` across the antimeridian, as in ACDD), rows, written rows, rows with a fit and with an accepted
+fit, `product_qa`, schema version and hash, and the software and input
+SHA-256s. `write_catalog(format, path, entries)` writes the rows of many
+orbits as a table along `product` in any product format.
+
+**Derived products.** Column ratios and the IDP cloud screen are evaluated
+once per sounding (`sounding_products`, `src/sounding_products.jl`) in the
+run's write loop and passed to whichever product the run writes; the
+columnar product holds the first measurement column, as it holds the first
+spectrum of a scene. `cloud_screen__category` stores one class per code
+(`flag_values`/`flag_meanings`: `fit_failed`, `solar_zenith_limit`,
+`unavailable`, `cloudy_by_oxygen_ratio`, `idp_category_1` to
+`idp_category_3`, 3 the clearest, and `on_category_threshold`); its
+`idp_category_values` attribute gives the HDF5 `cloud_screen/category` of
+each code, where −2 stands for both the threshold edge and the solar zenith
+limit.
+
+**Adding content.** A new field is one `column(...)` entry in
+`fit_columns` or `sounding_columns` (`src/writers/columns.jl`): name, element
+type, placement (`Scalar`, `OnStates`, `OnNonlinear`, `PackedStates`,
+`StateMatrix`, `OnWindows`, `OnPixels`, `OnColumns`, `ColumnKernels`, `OnVertices`), getter,
+units and long name, and the HDF5 path if the HDF5 product has it. Its
+`content` is a `Content` type (default `CoreContent()`): new optional content
+is a new `OptionalContent` subtype with a `content_name` (its name in
+`product.omit`) listed in `OPTIONAL_CONTENT`; which table a column goes to is
+chosen by dispatch on its content (`in_main_table`, `in_spectra_table`).
+Content that only some soundings produce returns `nothing` from its getter
+and stays fill. A new
+axis is a new `Placement` with its `placement_dims` and `place!` methods.
+`test/columnar_equivalence.jl` checks every value of the HDF5 product of the
+same run against the columnar product at the position its own names give, so
+a field written to HDF5 but not declared fails the tests.
+
+### Spectra
+
+Per-pixel arrays (radiance, modelled radiance, residual, noise, masks,
+detector maps, spike diagnostics) are about 90 % of a diagnostic product.
+The spectra policy decides where they go:
+
+* `none`: not written (the default for columnar products). Per-fit scalars,
+  states with names, priors, posterior σ, covariance, averaging kernel,
+  continuum, SIF and derived columns, identifiers and provenance remain.
+* `sampled`: a separate spectra table `<stem>.spectra.<ext>` with its own
+  `spectrum` dimension, the 0-based main-product row in `sounding_row`,
+  `sounding_id`, `frame` and `footprint` repeated, and a `selection_reason`
+  bitmask (`flag_masks`): 1 systematic, 2 fit not accepted, 4 reduced χ²
+  above `spectra_chi2_threshold`, 8 special operation mode (target and
+  calibration modes: an L1B `operation_mode` other than `GL` and `ND`). It keeps every
+  `spectra_every_nth_frame`-th frame of each footprint (footprints staggered
+  along track by N ÷ 8 frames; in scene files without L1B frames, frame 0,
+  the rows whose SplitMix64 hash of row and footprint is a multiple of N, so
+  that no row period aliases with interleaved footprints) and every
+  special-mode sounding; of the
+  soundings kept only for failed acceptance or χ², at most
+  `spectra_triggered_cap` per product, those with the smallest SplitMix64
+  hash of the sounding ID (of the product row where the ID is 0), a
+  deterministic subsample independent of the delivery order. The policy and
+  the number of triggered candidates (`spectra_triggered_candidates`: the
+  inclusion probability of a triggered spectrum is kept / candidates) are in
+  the global attributes.
+* `all`: every per-pixel array in the main product (the diagnostic product).
+
+### Formats
+
+| `format` | File | Writes | Compression | Readers |
+|---|---|---|---|---|
+| `netcdf` | netCDF classic CDF-5, one contiguous block per variable | parallel `pwrite` at offsets fixed by the header | none | netCDF-C ≥ 4.4: ncdump, NCDatasets, netCDF4-python, xarray (netcdf4 engine) |
+| `zarr` | Zarr v2 directory, chunked along `sounding`, consolidated metadata | parallel; each chunk written once when complete | Blosc zstd / lz4 with byte or bit shuffle | Zarr.jl, zarr-python, xarray |
+| `netcdf4` | netCDF-4/HDF5, contiguous or row-chunked | serialised (the library is not thread safe) | deflate ± shuffle | everything that reads netCDF-4 |
+
+`netcdf` is the fastest, needs no codec and is read by the most tools;
+`zarr` with `zstd1` is the compact choice. The file formats and their
+guarantees are described in `lib/RetrievalIO/README.md`.
+
+### Archive workflow
+
+Write CDF-5 during processing (fastest, crash-readable, no codec), then
+convert each orbit once for the archive:
+
+```sh
+nccopy -k nc4 -d1 -s orbit.nc orbit.nc4          # netCDF-4, deflate 1 + shuffle
+nccopy -k nc4 -d1 -s orbit.spectra.nc orbit.spectra.nc4
+```
+
+or write `format = "zarr"`, `compression = "zstd1"` directly. Keep the
+spectra table next to its main product (`main_product_file` names it), and
+check `product_qa`, `rows_written` and `schema_sha256` before archiving: all
+orbits of one processing version must share one `schema_sha256`.
+
+### Reading
+
+Julia:
+
+```julia
+using IMAPDOAS, NCDatasets
+const RetrievalIO = IMAPDOAS.RetrievalIO
+ds = NCDataset("orbit.nc")
+names = ds["fluorescence_771nm__states"][:]                 # state names (coordinate)
+state = ds["fluorescence_771nm__state"][:, :]               # (states, sounding), fill → missing
+sif = state[findfirst(==("sif_771"), names), :]
+A = read_averaging_kernel(RetrievalIO.CDF5(), "orbit.nc", "fluorescence_771nm")   # A[i, j, row]
+S = read_covariance(RetrievalIO.CDF5(), "orbit.nc", "fluorescence_771nm")         # full S[i, j, row]
+m = continuum_model(RetrievalIO.CDF5(), "orbit.nc", 1, "fluorescence_771nm")     # ContinuumModel of row 1
+fitted_continuum(m, 770.5, WithFluorescence())
+write_catalog(RetrievalIO.CDF5(), "catalog.nc", [catalog_entry(RetrievalIO.CDF5(), p) for p in orbits])
+```
+
+Python:
+
+```python
+import numpy as np, xarray as xr
+ds = xr.open_dataset("orbit.nc")
+sif = ds["fluorescence_771nm__state"].sel({"fluorescence_771nm__states": "sif_771"})
+A = ds["fluorescence_771nm__averaging_kernel"].values        # [sounding, i, j]
+n = ds.sizes["fluorescence_771nm__states"]
+S = np.zeros((ds.sizes["sounding"], n, n))
+S[:, *np.tril_indices(n)] = ds["fluorescence_771nm__covariance"].values
+S = S + np.transpose(S, (0, 2, 1)) - np.einsum("sii->si", S)[:, :, None] * np.eye(n)
+z = xr.open_zarr("orbit.zarr")
+```
+
+### Interrupted runs
+
+A columnar product is written to a hidden `.partial` name and moved into
+place when the run completes; a failed run removes it (as the HDF5 product
+does). The CDF-5 format itself stays readable when a process dies: rows
+written so far have `row_written = 1`, and `RetrievalIO.reopen` can continue
+it.
+
+### Measured cost
+
+Replay of a four-window recipe on OCO-2 orbit 58704a (`fluorescence_757nm`,
+`fluorescence_771nm`, weak and strong CO₂ bands: four fit groups, 33 states,
+two column ratios plus the O₂ reference ratio and the IDP cloud screen) with
+`benchmarks/writer/replay.jl`: 256 soundings (32 frames × 8 footprints) were
+retrieved on the CPU and cycled to the 53,616 slots of the orbit, every
+floating-point value of each fit perturbed by a relative 10⁻⁴ normal jitter so
+that repeats do not compress better than real soundings. Products on the NFS
+volume (`~/data`), 8 threads. Sizes per orbit; 10 years = 14.57 orbits per
+day.
+
+| Product (main table + spectra table) | Bytes per sounding | Per orbit | 10 years |
+|---|---:|---:|---:|
+| CDF-5, no spectra, default `omit` (prior trace left out) | 4,507 | 242 MB | 12.9 TB |
+| CDF-5, no spectra, everything kept | 5,178 | 278 MB | 14.8 TB |
+| CDF-5 → `nccopy -k nc4 -d1 -s` | 2,255 | 121 MB | 6.4 TB |
+| CDF-5 without averaging kernels (`omit`) | 3,826 | 205 MB | 10.9 TB |
+| same → `nccopy -d1 -s` | 1,571 | 84 MB | 4.5 TB |
+| Zarr zstd1 + byte shuffle, no spectra | 2,816 | 151 MB | 8.0 TB |
+| CDF-5 + sampled spectra (default policy) | 5,909 | 278 + 39 MB | 16.9 TB |
+| CDF-5 + sampled spectra → `nccopy -d1 -s` | 2,443 | 121 + 10 MB | 7.0 TB |
+| Zarr zstd1 + sampled spectra | 3,045 | 151 + 12 MB | 8.7 TB |
+
+Of the 5,156 row bytes per sounding, the averaging kernels take 22 %, the
+optional prior trace 20 %, states with prior mean and σ 15 %, the packed
+covariances 12 %, the nonlinear-state priors and first guesses 9 % and the
+column averaging kernels 4 %; `omit = ["averaging_kernel",
+"column_averaging_kernel", "prior_trace"]` halves the product. Floating-point
+values carry full-entropy mantissas, so lossless codecs gain only a factor of
+about 2.3. The spectra sizes are lower bounds: the replayed scenes repeat
+their measured spectra.
+
+Apart from its first line, the size table was measured with everything kept
+(`omit = []`); the default leaves out the prior trace and keeps the prior
+bounds in the core content.
+
+The calling task keeps only light records of each sounding (identifiers,
+status, per-window spectra and flags, the fit results, about 81 kB per
+sounding instead of the 10 MB scene) and evaluates the derived products
+(column ratios, cloud screen) once, for every product writer. Row assembly
+runs on the writer tasks, one batch per task: the declared columns are
+concretely typed tuples, each column's getter a typed callable, so filling a
+row is straight-line code that writes into preallocated batch buffers and
+allocates nothing (`COLUMNAR_ROW_ALLOCATION_BOUND_BYTES`, checked in the tests
+together with JET). `benchmarks/writer/stages.jl` times each stage alone
+(warm, 53,616 rows, μs per row):
+
+| Stage (task) | Four groups, local | Four groups, NFS | One group, local | One group, NFS |
+|---|---:|---:|---:|---:|
+| derived products (caller) | 6.8 | 5.9 | 0.6 | 1.8 |
+| records, prior-audit codes, queue (caller) | 3.8 | 3.8 | 1.1 | 1.2 |
+| row assembly (writer task) | 34.3 | 33.4 | 5.3 | 5.6 |
+| `pwrite` (writer task) | 3.7 | 59.6 | 0.7 | 13.5 |
+
+and the whole pipeline (`write_sounding!` and `finish_product!` per orbit,
+in-memory soundings, so the writer runs at its own throughput limit):
+
+| Writer tasks | Four groups, local: caller / wall | Four groups, NFS | One group, local | One group, NFS |
+|---|---:|---:|---:|---:|
+| 1 | 2.2 / 2.3 s | 5.1 / 5.1 s | 0.37 / 0.37 s | 1.1 / 1.1 s |
+| 4 | 0.61 / 0.65 s | 3.4 / 3.5 s | 0.12 / 0.12 s | 0.78 / 0.79 s |
+| 8 | 0.64 / 0.68 s | 3.3 / 3.4 s | 0.08 / 0.09 s | 0.78 / 0.79 s |
+
+On NFS the writer is bound by the volume's bandwidth (about 75 MB/s: 242 MB
+per orbit in 3.2 s) and the caller time is backpressure from the full queue.
+A retrieval that takes longer than that per orbit never waits, and its
+writer cost on the calling task is the 10 μs per row (0.6 s per orbit) of
+the first two stages. The products of 1, 4 and 8 writer tasks are
+byte-identical apart from the digits of `date_created`. Before this layout
+the row was assembled on the calling task by per-column dynamic dispatch,
+about 1.1 ms per row (61 s per orbit). The `nccopy` post-pass takes 3–4 s
+per orbit.
+
+An independent NumPy check of the replayed product confirms the
+orientation: for every accepted row, `A[s, i, j]` equals `I − Ŝ Sa⁻¹` built
+from the unpacked covariance and `prior_sigma` to within 1.1 × 10⁻³ (jitter
+and Float32), while the transposed reading differs by up to 1.
