@@ -1,4 +1,8 @@
 [deps]
+Dates = "ade2ca70-3891-5945-98fb-dc099432e06a"
+InstrumentOperator = "9e589c1b-9e01-4e00-831a-aa39ce86e3ef"
+SHA = "ea8e919c-243c-51af-8825-aaa63cd721ce"
+SparseArrays = "2f01184e-e22b-5df5-ae63-d93ebab69eaf"
 TOML = "fa267f1f-6049-4f14-aa54-33bafae1ed76"
 AtmosphericAbsorption = "e0e35e18-ffce-4906-90bd-929a5e163038"
 Documenter = "e30172f5-a6a5-5a46-863b-614d45cd2de4"
@@ -13,10 +17,12 @@ Test = "8dfed614-e22c-5e08-85e1-65c5234f0b40"
 IMAPDOAS = "a88d4489-87aa-4a26-933b-8d6408b74e03"
 OptimalEstimation = "8b9d75e2-f43c-48c3-b960-67e08bc0a1b3"
 [sources]
+InstrumentOperator = {path="../../InstrumentOperator.jl"}
 AtmosphericAbsorption = {path="../../AtmosphericAbsorption.jl"}
 IMAPDOAS = {path = ".."}
 OptimalEstimation = {path = "../../OptimalEstimation"}
 [compat]
+InstrumentOperator = "0.1.4"
 AtmosphericAbsorption = "0.1"
 Documenter = "1"
 Aqua = "0.8"

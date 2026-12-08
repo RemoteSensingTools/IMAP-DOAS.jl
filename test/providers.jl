@@ -46,7 +46,13 @@ end
         νq = reverse(1e7 ./ λ)
         reference_depth = hcat([reverse(AA.compute_cross_section(co2,νq,p[j],t[j])) .* column[j]
                                 for j in eachindex(p)]...)
-        @test I.depth_from(I.load_spectroscopy(species,"CO2",AA.CPU()),data,"CO2",λ,p) ≈ reference_depth
+        layer_depth = I.depth_from(I.load_spectroscopy(species,"CO2",AA.CPU()),data,"CO2",λ,p)
+        @test layer_depth ≈ reference_depth
+        @test I.depth_matrix(Float64,co2,layer_depth) === layer_depth
+        @test I.depth_matrix(Float32,co2,layer_depth) == Float32.(layer_depth)
+        # A custom transport may modify its private copy of an input depth matrix.
+        owned_copy = I.depth_matrix(Float64,I.PreparedDepth(),layer_depth)
+        @test owned_copy == layer_depth && !Base.mightalias(owned_copy,layer_depth)
         single = I.optical_depth(co2,λ,p[1:1],t[1:1],column[1:1])
         @test size(single) == (length(λ),1)
         @test single[:,1] ≈ reference_depth[:,1]
@@ -65,6 +71,14 @@ end
         lut = AA.AbscoLUT(2,-1,νabs,p,temperatures,broad,cube)
         absco = I.AbscoTable(joinpath(tmp,"co2.absco"))
         AA.save_absco_lut(absco.path,lut)
+        sliced = I.spectroscopy_config(Dict("CO2"=>Dict("source"=>"absco","file"=>"co2.absco",
+            "wavenumber_ranges_cm1"=>[[6197.,6199.],[6201.,6203.]])),tmp)["CO2"]
+        loaded = I.load_spectroscopy(sliced,"CO2",AA.CPU())
+        wl(low,high) = [1e7/high,1e7/low]
+        @test I.spectroscopy_for_window(loaded,wl(6197.3,6198.5),"CO2") === loaded.lut
+        @test_throws "saved ABSCO slices" I.spectroscopy_for_window(loaded,wl(6199.4,6200.8),"CO2")
+        @test_throws "saved ABSCO slices" I.spectroscopy_for_window(loaded,wl(6198.0,6202.0),"CO2")
+        @test_throws ArgumentError I.AbscoTable(absco.path;wavenumber_ranges_cm1=[(1,3),(2,4)])
         @test_throws "does not match" I.load_spectroscopy(absco,"H2O",AA.CPU())
         @test_throws "broadener_vmr" I.depth_from(I.load_spectroscopy(absco,"CO2",AA.CPU()),data,"CO2",λ,p)
         humid = merge(data,Dict("broadener_vmr/CO2"=>[0.01,0.03]))

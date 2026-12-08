@@ -1,0 +1,97 @@
+manifest_version = 1
+
+[bundled_files]
+"golden_scene.h5" = "0e65baafc042de54c44301c2cfde8f325b1182b8197d8c9cebfc792a890ae077"
+"recipe.toml" = "4aa16872938e08b5afcb6ee2c496b72961377a6e8e3ae0a9d6cd97486bc43b60"
+"run.toml" = "e18230e8b979b09f4d7fa2cba8b8d194e360a063ce524f794d09beb520df123c"
+"run_nvidia.toml" = "bd2f472279ed8de45791297281f7aa8c7873d29563e648692f27b11faa3de3f8"
+
+# Copied from the root attributes of the bundled HDF5 file.
+[fixture.attributes]
+l1b = "oco2_L1bScND_58704a_250715_B11213r_250811204620.h5"
+meteorology = "oco2_L2MetND_58704a_250715_B11213r_250811211311.nc4"
+optical_depth_units = "slant, dimensionless"
+reference_precision = "Float64"
+reference_product_config = "oco2_golden_l2h.toml"
+reference_product_sha256 = "6a962e1844bc8111cfb4bf511e07d212f5e3103b5d0b7a728a72712f8ddafeaa"
+reference_runner_sha256 = "b70f3802b899468c9d06a5967759f7896c11295309405996f6bbf15817a63e64"
+reference_solver_sha256 = "56e0321293cafca427e74fd175c744a83ca913d29809a01fc128ab7e572432a6"
+corrected_method_sha256 = "e7d72534d0201253cf6178fac3a3e3e1d1f9ba9a39e3f24cb60598f96e2d85ba"
+
+[fixture.selection]
+platform = "OCO-2"
+orbit = "58704a"
+date = 2025-07-15
+frames = [5305, 5306, 5307, 5308, 5310]
+footprint = 4
+sounding_ids = [2025071511271934, 2025071511271974, 2025071511272004, 2025071511272034, 2025071511272104]
+previous_frame_prior = [false, true, true, true, false]
+
+[fixture.windows.w758]
+detector_channels = 51
+nonlinear_states = ["shift_nm", "h2o_slant_kg_m2"]
+
+[fixture.windows.w770]
+detector_channels = 54
+nonlinear_states = ["shift_nm", "reflector_pressure_hpa"]
+
+[reference]
+repository = "OCO2-SIF-Retrieval"
+product_config = "config/products/oco2_golden_l2h.toml"
+model_config = "config/real_oco2_o2.toml"
+runner = "diagnostics/run_three_window_orbit.jl"
+runner_config_helper = "diagnostics/retrieval_config_env.jl"
+solver = "src/optimal_estimation_solver.jl"
+solver_method = "fit_single_window_oe_exact"
+stage = "Independent spectral fits before zero-level and Raman corrections"
+reduced_chi_squared = "Sum of squared noise-normalized residuals divided by max(channel count - trace(averaging kernel), 1)"
+radiance_normalization = "Per-sounding L1B continuum radiance, stored as radiance_scale_photons"
+generating_commit = "unknown"
+
+[reference.replays]
+historical = "Original exact solver, with reported gas states propagated between accepted contiguous frames."
+reference = "Same solver with closure-local variables renamed so Jacobian trials do not overwrite the reported gas states."
+
+# Observed source state. The working-tree product config, runner and solver hashes
+# matched the fixture attributes above. The exporter reproduced corrected_method_sha256.
+# The fixture carries no Git revision or hashes of the additional files below.
+[observed_checkout]
+branch = "feature/mechanistic-operational"
+head = "08dc4380e4a3564d550b2963ba1172be519c2d03"
+dirty = true
+product_config_status = "untracked"
+runner_status = "modified"
+solver_status = "clean"
+runner_head_sha256 = "d71461d85ac5e77f4955c8d2e94cc622f16e7a1ac4a4a9d7ab755c1c70d82d0e"
+exporter_path = "prepare_golden.jl"
+exporter_sha256 = "62578e464769e381549aacde14241b3128310d932a7723d0c51768db142700af"
+
+[observed_checkout.additional_file_sha256]
+"config/real_oco2_o2.toml" = "b589ea2411ec118907e1eee0e74e726c46d6335e92654355e6096aa9724c96aa"
+"diagnostics/retrieval_config_env.jl" = "c73eb8baf2f843b19bb1be90bd5bbec2abaf1d6e95f222b69871829987a1a339"
+"Project.toml" = "73450f00fe10f9ba0b090258ca42e66f0707005a5ce5e9b07ef9208d256db078"
+"Manifest.toml" = "8a4254761b98132bcb6eb224d1103219b019796941d980a3e167cc7fc9f4e193"
+
+# Locally available native inputs. The fixture records L1B and meteorology by
+# filename and carries no hashes for the original data or spectroscopy files.
+[observed_input_sha256]
+"oco2_L1bScND_58704a_250715_B11213r_250811204620.h5" = "ef04a4dcf59f9a7d1c406e1ab3229c0b5246ec6c016a9b42bc0a7d51ea554cbe"
+"oco2_L2MetND_58704a_250715_B11213r_250811211311.nc4" = "02b8857d7cd0b5b3732266595d13fb74e035fe01272bad46d72b90d1d7d5a662"
+"toon_2024_disk_integrated_o2a.h5" = "e5ce8dccedb5894d4edaf777ef46c6b904f0c55b85a415aaff33b86a1fedd846"
+"atm.161" = "d6c1ac00a82de20dd827ad398894bf0b4304ba3ab86f981820e8d30f5be3963c"
+"o2_v52_dry_757p8_772p8.jls" = "4c8729b8a8d2431dd35d8d0d27774b0327905630e94d49bcd0d7013ac3d3d715"
+
+[tolerances]
+# Max |state residual|/posterior sigma and max |covariance residual|/(sigma_i*sigma_j).
+state_posterior_sigma = 0.01
+covariance_posterior_sigma_product = 0.01
+averaging_kernel_diagonal_absolute = 0.01
+# RMS fitted-radiance residual divided channel-wise by the fixture detector noise.
+fitted_radiance_noise_rms = 0.002
+historical_fitted_radiance_noise_rms = 0.002
+historical_relative_sif_absolute = 2e-5
+reduced_chi_squared_absolute = 0.002
+prior_and_initial_posterior_sigma = 0.01
+shift_prior_sigma_relative = 0.01
+# Gas prior mean and sigma use Julia's default isapprox. Frame, footprint,
+# sounding ID, convergence, propagation and nonlinear state order are exact.

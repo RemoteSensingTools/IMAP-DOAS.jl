@@ -1,0 +1,95 @@
+recipe_version = 1
+
+[solver]
+algorithm = "safeguarded_gauss_newton"
+max_iter = 20
+tolerance = 1e-4
+
+[windows.w758]
+range_nm = [758.293, 759.169]
+reference_nm = 757.0
+continuum_degree = 3
+continuum = "pre_ils"
+emission = "apparent"
+states = ["shift758", "h2o758"]
+fixed_gases = []
+
+[windows.w770]
+range_nm = [769.55, 770.38]
+reference_nm = 771.0
+continuum_degree = 2
+continuum = "pre_ils"
+emission = "apparent"
+states = ["shift770", "pressure770", "width770"]
+fixed_gases = ["O2"]
+
+[states.shift758]
+kind = "shift"
+unit = "pm"
+mean = 0.0
+sigma = inf
+lower = -5.0
+upper = 5.0
+step = 0.05
+walk_sigma = 0.2
+accept_chi2 = 5.0
+
+[states.h2o758]
+kind = "log_scale"
+species = "H2O"
+unit = "1"
+mean = 0.0
+sigma = 0.8325546111576977
+lower = -3.0
+upper = 3.0
+step = 0.005
+
+[states.shift770]
+kind = "shift"
+unit = "pm"
+mean = 0.0
+sigma = inf
+lower = -5.0
+upper = 5.0
+step = 0.05
+walk_sigma = 0.2
+accept_chi2 = 5.0
+
+[states.pressure770]
+kind = "reflector_pressure"
+unit = "hPa"
+mean = 1000.0
+sigma = 300.0
+lower = 100.0
+upper = 1300.0
+step = 1.0
+
+# Surface emission at the terrestrial K I D1 line. Wavelengths are vacuum nm.
+[windows.w770.potassium]
+center_nm = 770.108
+plane = "surface"
+fire_only = true
+gaussian_hwhm_nm = 0.002
+lorentz_hwhm_nm = 0.015
+
+# Individual one-based FP4 detector IDs, fixed across frames and spectral shifts.
+# Cover the convolved solar cores near 769.78, 769.89 and 770.11 nm.
+[windows.w770.spike_eof]
+fire_only = true
+
+[windows.w770.spike_eof.footprints]
+"4" = [791, 792, 793, 794, 795, 800, 801, 802, 803, 815, 816, 817, 818, 819, 820, 821, 822]
+
+[windows.w770.potassium.detection]
+min_snr = 3.0
+lorentz_hwhm_pm = [7.5, 15, 30, 45]
+min_core_pixels = 2
+
+[states.width770]
+kind = "potassium_width"
+unit = "pm"
+mean = 30.0
+sigma = inf
+lower = 1.0
+upper = 100.0
+step = 0.2

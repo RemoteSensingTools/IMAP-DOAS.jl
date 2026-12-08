@@ -1,0 +1,179 @@
+using Test, IMAPDOAS, LinearAlgebra
+import TOML
+
+# Integrate independent Gaussian solar, telluric and instrument profiles on a
+# 0.025 pm reference grid. A 2 pm model can converge with a biased O₂ column
+# when line centers fall between its samples, as seen on OCO-2 orbit 58704a.
+function check_oxygen_line_sampling()
+    id = "fluorescence_771nm"
+    config = TOML.parsefile(joinpath(@__DIR__,"..","examples","oco2","legacy","four_window_run.toml"))["oco"]
+    spacing = get(get(config,"window_grid_step_nm",Dict()),id,config["grid_step_nm"])
+    detector = collect(769.769:0.017:770.109)
+    gaussian(λ,center,σ) = exp(-0.5*((λ-center)/σ)^2)
+    solar(λ) = 1 - 0.6gaussian(λ,769.86,0.010) - 0.28gaussian(λ,770.05,0.014)
+    depth(λ,phase) = 1.4gaussian(λ,769.918+phase,0.00070) + 0.8gaussian(λ,770.021+phase,0.0009)
+    ils(λ,d) = gaussian(λ,d,0.015)
+    recipe = Recipe(Dict("recipe_version"=>1,
+        "windows"=>Dict(id=>Dict("range_nm"=>[769.74,770.14],"fit_space"=>"log_radiance",
+            "emission"=>"apparent","continuum_degree"=>0,"states"=>["oxygen","f"])),
+        "states"=>Dict("oxygen"=>Dict("kind"=>"scale","species"=>"O2","unit"=>"1","mean"=>1.0,
+            "sigma"=>100.0,"lower"=>0.0,"upper"=>5.0),"f"=>Dict("kind"=>"relative_sif","unit"=>"1","sigma"=>100.0))))
+    ref = collect(769.68:0.000025:770.20)
+    gas, sif = 1.17, 0.012
+    for phase in (0.0,0.0005,0.001)
+        fine_radiance = solar.(ref) .* exp.(-2.7 .* gas .* depth.(ref,phase))
+        observed = map(detector) do d
+            weights = ils.(ref,d)
+            dot(weights,fine_radiance)/sum(weights) + sif
+        end
+        for step in (spacing,0.002)
+            λ = collect(769.68:step:770.20)
+            response = ils.(λ',detector)
+            response ./= sum(response;dims=2)
+            scene = prepare(recipe,Dict(id=>Dict("wavelength_nm"=>λ,"detector_nm"=>detector,"response"=>response,
+                "optical_depth/O2"=>reshape(depth.(λ,phase),:,1),"pressure_hpa"=>[650.0],"solar"=>solar.(λ),
+                "incident_airmass"=>1.5,"viewing_airmass"=>1.2,"radiance"=>observed,"noise_sigma"=>fill(1e-4,length(detector)))))
+            fit = only(only(retrieve(recipe,scene)).fits)
+            @test fit.status == :converged
+            if step == spacing
+                @test fit.state ≈ [0.0,gas,sif] atol=1e-5
+            else
+                @test abs(fit.state[2]-gas) > 0.005
+            end
+        end
+    end
+end
+
+function check_historical_sif(backend; precision=Float64)
+    recipe = Recipe(Dict(
+        "recipe_version" => 1,
+        "solver" => Dict("algorithm"=>"safeguarded_gauss_newton", "max_iter"=>35, "tolerance"=>1e-5),
+        "windows" => Dict("historical" => Dict("range_nm"=>[758.0,759.0],
+            "fit_space"=>"log_radiance", "emission"=>"apparent", "continuum_degree"=>2, "fixed_gases"=>["O2"], "states"=>["f"])),
+        "states" => Dict("f" => Dict("kind"=>"relative_sif", "unit"=>"1"))))
+    n = 16
+    wavelength = collect(range(758,759; length=4n+3))
+    centers = 4:4:4n
+    response = zeros(n,length(wavelength))
+    for (i,k) in enumerate(centers)
+        response[i,k-1:k+1] .= (0.18,0.66,0.16)
+    end
+    solar = @. 1 - 0.39*exp(-((wavelength-758.23)/0.055)^2) - 0.28*exp(-((wavelength-758.67)/0.037)^2)
+    tau = @. 0.24*exp(-((wavelength-758.43)/0.038)^2)
+    transmit = response * (solar .* exp.(-2.8 .* tau))
+
+    # Use a gapped, even-length detector segment. Masking must preserve its origin.
+    pixels = [30,31,33,36,39,42,47,50,54,56,59,62,65,70,79,83]
+    delta = pixels .- 54
+    basis = hcat(ones(n), delta, delta.^2 ./ 1000)
+    continuum = [0.34,0.0017,-0.017]
+    offsets = [-0.13, 0.0, 0.085]
+    eligible = trues(n)
+    eligible[[1, 4, 9, 12, 16]] .= false
+    sigma_log = [0.004+0.00035i for i in 1:n]
+    prior_precision = Diagonal([0,0,0,1.0])
+    observed = zeros(n,4)
+    uncertainty = ones(n,4)
+    exact_model = zeros(n,length(offsets))
+    for (k,f) in pairs(offsets)
+        spectrum = exp.(basis * continuum) .* (transmit .+ f)
+        exact_model[:,k] = spectrum
+        J = hcat(basis, inv.(transmit .+ f))[eligible,:] ./ sigma_log[eligible]
+        information = J' * J
+        # Set a nonzero residual with the correct MAP gradient at the injected state.
+        perturbation = sin.(Float64.(pixels[eligible]))
+        residual = perturbation + J * (information \ (prior_precision * [continuum;f] - J' * perturbation))
+        observed[eligible,k] = spectrum[eligible] .* exp.(sigma_log[eligible] .* residual)
+        uncertainty[eligible,k] = sigma_log[eligible] .* observed[eligible,k]
+        observed[[1,4,9,12,16],k] .= [0.,-0.5,NaN,Inf,1.]
+        uncertainty[16,k] = 0
+    end
+    observed[:,4] .= -1
+    table = Dict("wavelength_nm"=>wavelength, "detector_nm"=>wavelength[centers],
+        "detector_pixel"=>pixels, "response"=>response, "solar"=>solar,
+        "pressure_hpa"=>[700.0], "optical_depth/O2"=>reshape(tau,:,1),
+        "incident_airmass"=>1.6, "viewing_airmass"=>1.2,
+        "radiance"=>observed, "noise_sigma"=>uncertainty)
+    scene = prepare(recipe,Dict("historical"=>table); precision)
+    fit = only(retrieve(recipe,scene; backend)).fits
+    @test fit[4].status == :no_measurements
+    @test !any(fit[4].mask)
+    @test !only(fit[4].sif_products).usable
+    @test any(isnan,simulate(scene,continuum,[-1.0]))
+    invalid_table = merge(table,Dict("prior_mean/f"=>-1.0))
+    invalid_scene = prepare(recipe,Dict("historical"=>invalid_table); precision)
+    invalid_fit = first(only(retrieve(recipe,invalid_scene; backend)).fits)
+    @test invalid_fit.status == :invalid_model
+    @test !only(invalid_fit.sif_products).usable
+    state_tolerance = precision === Float32 ? 1e-4 : 3e-6
+    posterior_tolerance = precision === Float32 ? 2e-3 : 1e-4
+    for (k,f) in pairs(offsets)
+        result = fit[k]
+        x = result.state
+        J = hcat(basis,inv.(transmit .+ x[end]))[eligible,:] ./ sigma_log[eligible]
+        information = J' * J
+        covariance = inv(information + prior_precision)
+        ak = covariance * information
+        @test result.status == :converged
+        @test result.names == ["historical.P0","historical.P1","historical.P2","f"]
+        @test result.units[end] == "1"
+        @test result.nonlinear_prior_mean == [0.0]
+        @test result.nonlinear_prior_sigma == [1.0]
+        @test result.mask == eligible
+        @test x ≈ [continuum;f] atol=state_tolerance
+        @test result.covariance ≈ covariance rtol=posterior_tolerance
+        @test result.averaging_kernel ≈ ak rtol=posterior_tolerance
+        @test simulate(scene,continuum,[f]; sounding=k) ≈ exact_model[:,k] rtol=5eps(precision)
+        @test result.modeled ≈ simulate(scene,x[1:3],x[4:4]; sounding=k) rtol=5eps(precision)
+        @test result.residual[eligible] ≈ (observed[:,k]-result.modeled)[eligible] atol=5eps(precision)
+        @test all(isnan,result.residual[.!eligible])
+        log_residual = log.(observed[eligible,k] ./ result.modeled[eligible]) ./ sigma_log[eligible]
+        @test result.fit_residual[eligible] ≈ log_residual .* sigma_log[eligible] atol=5eps(precision)
+        @test result.fit_noise_sigma[eligible] ≈ sigma_log[eligible] rtol=5eps(precision)
+        @test result.chi2 ≈ sum(abs2,log_residual)/(count(eligible)-tr(ak)) rtol=posterior_tolerance
+        @test result.chi2_nminus1 ≈ sum(abs2,log_residual)/(count(eligible)-1) rtol=posterior_tolerance
+        product = only(result.sif_products)
+        @test product.usable
+        @test product.relative_amplitude ≈ x[4]
+        @test product.relative_sigma ≈ sqrt(covariance[4,4]) rtol=posterior_tolerance
+        @test product.amplitude ≈ exp(x[1])*x[4]
+        @test product.sigma_legacy ≈ exp(x[1])*product.relative_sigma
+        @test product.reference_pixel == 54
+        gradient = exp(x[1]) .* [x[4],0,0,1]
+        @test product.sigma ≈ sqrt(dot(gradient,covariance,gradient)) rtol=posterior_tolerance
+    end
+end
+
+# A shared absorber is evaluated once in two likelihoods with different units.
+function mixed_fit_scene(;precision=Float64,independent=false)
+    recipe = Recipe(Dict("recipe_version"=>1, "states"=>Dict(
+        "o2"=>Dict("kind"=>"scale","species"=>"O2","mean"=>1.,"sigma"=>1.),
+        "f"=>Dict("kind"=>"relative_sif","mean"=>0.02)),
+        "windows"=>Dict("a"=>Dict("range_nm"=>[758.,759.],"fit_space"=>"log_radiance",
+            "emission"=>"apparent","states"=>["o2","f"]),
+            "b"=>Dict("range_nm"=>[758.,759.],"states"=>independent ? String[] : ["o2"],
+                "fixed_gases"=>independent ? ["O2"] : String[]))))
+    λ = collect(range(758.,759.;length=24))
+    solar = @. 1 - 0.3*exp(-((λ-758.35)/0.04)^2)
+    tau = @. 0.2*exp(-((λ-758.65)/0.06)^2)
+    beam = solar .* exp.(-2 .* tau)
+    table = Dict("wavelength_nm"=>λ,"detector_nm"=>λ,"response"=>Matrix{Float64}(I,24,24),
+        "solar"=>solar,"noise_sigma"=>fill(0.001,24),"pressure_hpa"=>[750.],
+        "optical_depth/O2"=>reshape(tau,:,1))
+    a,b = 0.8 .* (beam .+ 0.02), 2 .* beam
+    noise_b = independent ? fill(Inf,length(b)) : table["noise_sigma"]
+    scene = prepare(recipe,Dict("a"=>merge(table,Dict("radiance"=>a)),
+        "b"=>merge(table,Dict("radiance"=>b,"noise_sigma"=>noise_b)));precision)
+    return recipe,scene,a,b
+end
+
+function check_mixed_fit_spaces(backend)
+    recipe,scene,a,b = mixed_fit_scene()
+    fit = only(only(retrieve(recipe,scene;backend)).fits)
+    @test fit.status === :converged
+    @test fit.modeled ≈ [a;b]
+    @test fit.state[only(findall(==("o2"),fit.names))] ≈ 1
+    @test only(filter(p -> p.window=="a",fit.sif_products)).relative_amplitude ≈ 0.02
+    @test fit.fit_noise_sigma ≈ [0.001 ./ a;fill(0.001,24)]
+    @test fit.fit_residual ≈ [log.(a) .- log.(fit.modeled[1:24]); fit.residual[25:end]] atol=1e-13
+end

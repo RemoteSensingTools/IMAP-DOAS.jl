@@ -12,3 +12,7 @@ collect(zip(fit.names, fit.state))
 ```
 
 The injected CO₂ multiplier is 1.04. To write a Level-2 file run `julia --project=. bin/imap-doas run examples/spectroscopy/run.toml`. The optional `prepare.jl` script regenerates the small input HDF5 from the synthetic line list.
+
+## Measure components separately
+
+Run `julia -t1 --project=. examples/spectroscopy/benchmark_components.jl` from the package root. It checks the detector convolution against its three known weights and the fitted scale against 1.04, then prints median CPU time and Julia heap allocation per call in both working precisions. It measures input preparation, prior assembly, detector convolution, a prepared forward evaluation and retrieval. Convolution is part of the forward evaluation, which is also part of retrieval. The example uses 161 wavelength samples and 51 detectors. Use a native OCO run to measure operational throughput.

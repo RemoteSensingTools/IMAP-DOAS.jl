@@ -1,0 +1,11 @@
+# Operational OCO-2 comparison orbit, separate from the archived C++ build.
+orbit = "58704a"
+collection = "Ops_B11213_r02"
+build = "B11.2.05"
+frames = 6702
+footprints = 8
+full_sha256 = "89ca56de862885f6566d3d0506a745aebb37b8d44e11dd3ff6b58df58e12168a"
+subset_sha256 = "77459e6fea45c4f1394c2c43e8bcd46c2f46fe17518732499a116599159ff485"
+positive_co2_pairs = 49216
+# Absolute tolerance comparing rounded archived fields in this specific orbit.
+co2_ratio_atol = 0.0001

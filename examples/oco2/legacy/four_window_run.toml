@@ -1,0 +1,34 @@
+run_version = 1
+recipe = "four_window_recipe.toml"
+output = "four_window_pilot.h5"
+backend = "cpu"
+precision = "Float64"
+
+[oco]
+geometry = "oco_v42_4"
+atmosphere = "oco_v42_4"
+l1b = "l1b.h5"
+met = "met.nc4"
+frames = [2348, 4189, 5305, 5306]
+footprints = [4]
+grid_step_nm = 0.0005
+detector_quality = "oco_v42_4"
+
+[oco.window_grid_step_nm]
+fluorescence_757nm = 0.000125
+fluorescence_771nm = 0.000125
+
+[oco.gas_vmr]
+CO2 = 0.00037901358
+
+[oco.detector_pixel_map.windows.fluorescence_757nm]
+pixels = [38, 89]
+
+[oco.detector_pixel_map.windows.fluorescence_771nm]
+pixels = [780, 833]
+
+[oco.detector_pixel_map.windows.weak_co2_band]
+pixels = [210, 454]
+
+[oco.detector_pixel_map.windows.strong_co2_band]
+pixels = [100, 382]

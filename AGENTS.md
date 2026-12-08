@@ -1,0 +1,167 @@
+# Getting started with IMAP-DOAS.jl
+
+Start here to run a retrieval or change one. Julia imports the package as `IMAPDOAS`. A **science recipe** describes what to fit (windows, gases, emission and priors). A **run TOML** selects the observations, output file, precision and backend. Paths are relative to the TOML file that contains them. In Julia, `RetrievalModel((window, state, ...); spectroscopy, solar, algorithm)` assembles those choices from typed components. The [executable quickstart](docs/src/index.md) builds and fits a complete CO₂ model.
+
+## Follow one sounding through the code
+
+1. `read_run` parses the run and science TOMLs. Each state declares its coordinate, bounds, prior and sequence policy.
+2. `prepare` obtains the detector response, physical backgrounds and base priors. For example, the CO₂ scale multiplies a layer profile in dry-air mole fraction.
+3. `retrieve` fits one scene and groups windows that share a state. `retrieve_batch` carries accepted shift posteriors between adjacent frames on the same footprint. Each fit returns its own modeled spectrum, residual, state and covariance.
+4. `run_retrieval` performs these steps and writes HDF5. `explain_prior` reads the finished product by native sounding ID or one-based output index.
+
+## Run one known case
+
+Use Julia 1.12 from the package root. This development checkout expects `AtmosphericAbsorption.jl` and `OptimalEstimation` in sibling directories. The modern CUDA path needs `solve_batch` (revision `7fd3f9e0aa717332750fc7e898cb0e8bd68e2ea5` or a compatible descendant). Historical log fits need the local `solve_batch(...; affine_offset=true)` implementation. The four-window OCO gas fits also use the active-bound solver from the sibling development checkout on both backends. Native OCO runs and the full test environment also use the sibling `InstrumentOperator.jl` checkout.
+
+```sh
+julia --project=. -e 'using Pkg; Pkg.instantiate()'
+julia --project=. bin/imap-doas inspect examples/spectroscopy/recipe.toml
+julia --project=.
+```
+
+At the Julia prompt, run the bundled two-layer CO₂ case in memory.
+
+```julia
+using IMAPDOAS
+run = read_run("examples/spectroscopy/run.toml")
+scene = only(prepare(run))
+fit = only(only(retrieve(run.recipe, scene)).fits)
+i = only(findall(==("co2_scale"), fit.names))
+(fit.status, fit.state[i], sqrt(fit.covariance[i,i]))
+```
+
+Expect a converged fit and a CO₂ multiplier close to the injected **1.04**. In the same Julia session, write the result to a temporary directory and inspect the prior.
+
+```julia
+mktempdir() do dir
+    job = Run(run.recipe; scene=run.scene, output=joinpath(dir,"co2.h5"))
+    audit = explain_prior(run_retrieval(job), "co2_scale"; sounding_index=1)
+    (; audit.center, audit.sigma, audit.base_center_source, audit.fitted)
+end
+```
+
+The center is **1.0** because that multiplier reproduces the supplied CO₂ profile. The recipe sets **0.4** as an illustrative uncertainty in the multiplier. `audit.rule["reason"]` records that choice. The [prior guide](docs/src/priors.md) shows how to follow a previous-frame update and add a provider.
+
+To retain the result, run `julia --project=. bin/imap-doas run examples/spectroscopy/run.toml` with a fresh output path. For OCO, start with the [native radiance-space SIF example](examples/oco2/native/README.md) or the [four-window IDP comparison](examples/oco2/legacy/four_window.md). The [GOSAT example](examples/gosat/README.md) fits the two measured polarizations independently. For ground-based spectra, start with the [Park Falls TCCON fit](examples/tccon/README.md).
+
+## Where a change belongs
+
+| To change | Start here |
+|---|---|
+| TOML syntax, defaults, state or window choices | [Recipe parser and types](src/recipe.jl) and [model assembly](src/model.jl) |
+| L1B fields, Met joins, calibration, or native units | [OCO reader](ext/oco_reader.jl) and [native window preparation](ext/oco_windows.jl) |
+| Array dimensions, units, instrument or spectroscopy bindings | [Scene contract](docs/scene.md), [scene preparation](src/scene.jl) and [providers](src/providers.jl) |
+| Modeled spectrum, continuum or SIF | [Forward model](src/forward.jl). Spectroscopy and Toon synthesis belong in AtmosphericAbsorption.jl, and ILS integration in InstrumentOperator.jl. |
+| Prior center, uncertainty, units, or physical source | [Prior rules](src/priors.jl) and [fixed physical inputs](src/physical_priors.jl). Follow a prepared estimate into [scene preparation](src/scene.jl), then inspect the recorded evidence in [the prior reader](src/prior_audit.jl). |
+| Inverse problem, priors across frames, or product fields | [Retrieval](src/retrieval.jl) and [HDF5 writer](src/run.jl). The numerical MAP solver belongs in OptimalEstimation.jl. |
+
+For a change to priors, run the bundled case first. Check the state’s units, base center, effective center and initial value before investigating the numerical solver. Run the focused checks from the package root. They exercise physical inputs, sequence history and the HDF5 audit.
+
+```sh
+julia --project=. -e 'using Test, IMAPDOAS, HDF5, LinearAlgebra; for f in ("priors", "physical_priors", "sequence_priors", "prior_audit"); include("test/$f.jl"); end'
+```
+
+To check convergence from a displaced starting point, run the two independent synthetic experiments. The first fits apparent SIF, H₂O and wavelength shift near 758 nm. The second fits two direct-sun CO₂ layers and then removes sensitivity to the upper layer.
+
+```sh
+julia --project=. -e 'include("test/truth_recovery.jl"); include("test/direct_sun_recovery.jl"); @testset "Known truth" begin check_truth_recovery(CPU()); check_direct_sun_recovery(CPU()); end'
+```
+
+For a new physical option, parse it once into a Julia type, dispatch where the physics changes and exercise it through a real recipe. Keep units and the order of operations visible. The [retrieval guide](docs/src/retrieval.md) explains the conventions to preserve.
+
+## How to check a change
+
+Run `julia --project=. -e 'using Pkg; Pkg.test()'` for the CPU suite, Aqua, JET, doctests, offline native-reader tests and scientific replays. For an L40S, instantiate `examples/cuda` and run `julia --project=examples/cuda test/cuda_fp32.jl`. The broader `test/cuda.jl` suite also exercises Float64 on hardware suited to that precision. Use the [OCO golden case](examples/oco2/README.md) when changing SIF or shift history, and the [MethaneSAT reference](examples/methanesat/README.md) when changing gas columns or averaging kernels. Compare detector masks and sounding IDs before comparing fitted values.
+
+For the optional spectroscopy and measured-ILS integration checks, run
+
+```sh
+JULIA_LOAD_PATH="@:${PWD}/../InstrumentOperator.jl:@stdlib" julia --project=. test/providers.jl
+```
+
+To isolate speed or allocation regressions, start with the bundled CPU benchmark. It checks the detector convolution and the two-layer CO₂ fit against known values before timing each component in Float32 and Float64. Native instrument and solver timings belong in a separate measured-sounding run.
+
+```sh
+julia -t1 --project=. examples/spectroscopy/benchmark_components.jl
+```
+
+For inference checks, use concrete input arrays in both working precisions. Convert file
+fields at the observation boundary. Keep the state layout, priors, detector basis and solver
+inputs typed through the inner calculation. A useful native check is
+
+```sh
+julia --project=test examples/oco2/native/check_inference.jl examples/spectroscopy/run.toml
+```
+
+Use the same command with a small CPU OCO run TOML to exercise its measured ILS,
+gas tables and state types. For each new numerical path, check concrete Float32
+and Float64 calls with JET and the public result with `@inferred`. Add `--driver` before
+the TOML to print strict findings for the file-backed entry points. A prepared
+scene fixes group membership from the shared state IDs. Check the element types
+of its groups and products as well as their containers.
+
+Exercise the public retrieval on the batch returned by `prepare`. Include a
+ready slot and a rejected L1 measurement. For walking priors, check the next
+accepted frame after a gap. Resolve optional file fields when binding the
+reader. Preserve the array types supplied by custom spectroscopy providers.
+For a solver refactor, compare status, detector mask and posterior on a
+known-truth fit and a failed fit. The [performance guide](docs/src/performance.md)
+covers CUDA profiling and the orbit benchmarks.
+
+## Working with spectroscopy files
+
+For operational processing, start with the [persistent solar and gas tables](docs/src/operational-spectra.md). The local setup checkout holds the recipe and source hashes. Raw observations, tables and benchmark products live under `~/data`.
+
+For a measured-data run, point the recipe at local inputs. AtmosphericAbsorption.jl
+fetches the Toon list directly from JPL into Julia scratch space and checks its
+SHA-256. The solar-resolution comparison also accepts the original JPL files
+from a local directory. Keep input files and generated spectra in a working
+directory outside the package checkout. Record the source and hashes with
+the run. The bundled CO₂ quickstart uses two synthetic lines.
+
+For OCO absorption tables, the [fine ABSCO replay](examples/oco2/legacy/fine_absco_replay.md)
+shows how to stage Float64 wavelength-band slices, preserve native wavenumbers
+and distinguish table sampling from the forward model's integration spacing.
+
+## Build the manual
+
+From the repository root, build the manual and run its CO₂ quickstart and documentation checks with one command.
+
+```sh
+julia --project=docs -e 'using Pkg; Pkg.instantiate(); include("docs/make.jl")'
+```
+
+To browse the site locally, run `python -m http.server --directory docs/build/1 8000` and open `http://localhost:8000`.
+
+## Change a profile and compare fits
+
+`display(model)` prints the optical path, continuum placement and order,
+likelihood, linear terms, nonlinear states, pressure intervals, priors and
+covariance blocks. The [profile guide](docs/src/profiles.md) uses the same
+two-layer measurement to compare a column multiplier, two correlated layer
+scales and a retained EOF. Run it with
+`julia --project=. examples/spectroscopy/compare_profiles.jl`.
+`compare_models` matches detectors and reports RMS in calibrated radiance
+noise units. Use `profile_diagnostics` for posterior VMRs on the common
+pressure grid. The [transport guide](docs/src/transport.md) describes how
+another RT model supplies layer-resolved radiance before instrument sampling.
+
+Profile covariance on CPU or GPU requires the local OptimalEstimation
+`solve_batch(...; nonlinear_prior_root=...)` implementation as well as the
+affine-term support described above.
+
+For gas-screening changes, start with `examples/oco2/legacy/four_window_recipe.toml`.
+It names the fixed-pixel fits, gas subcolumns, three column ratios and cloud
+decision. `test/column_ratios.jl` checks covariance propagation and the cloud
+thresholds. Use `examples/oco2/native/profile_pipeline.jl` to time a native
+run with the same recipe on CPU or NVIDIA.
+
+## Review major changes
+
+Delegate implementation to Sol 6.2 and use a separate Sol 6.2 reviewer before
+adopting a new physical model, solver change or operational recipe. Give the
+reviewer the units, reference calculation and measured inputs so they can
+challenge the result independently. For Julia changes, review dispatch on
+concrete CPU and GPU calls, type inference, allocation in hot loops and device
+synchronization. Check conclusions about speed with warmed end-to-end timings
+and conclusions about accuracy on the same soundings and detector pixels.

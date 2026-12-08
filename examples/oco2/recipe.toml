@@ -26,40 +26,60 @@ fixed_gases = ["O2"]
 [states.shift758]
 kind = "shift"
 unit = "pm"
-mean = 0.0
-sigma = inf
 lower = -5.0
 upper = 5.0
 step = 0.05
-walk_sigma = 0.2
+
+[states.shift758.prior]
+kind = "uninformative"
+initial = 0.0
+
+[states.shift758.sequence]
+kind = "previous_accepted"
+process_sigma = 0.2
 accept_chi2 = 5.0
+reason = "Adjacent accepted frames on the same footprint use the mechanistic replay process width."
 
 [states.h2o758]
 kind = "log_scale"
 species = "H2O"
 unit = "1"
-mean = 0.0
-sigma = 0.8325546111576977
 lower = -3.0
 upper = 3.0
 step = 0.005
 
+[states.h2o758.prior]
+kind = "gaussian"
+center = { source = "physical_estimate", provider = "gas_reference" }
+uncertainty = { source = "specified", value = 0.8325546111576977 }
+reason = "Use the mechanistic replay uncertainty in natural-log H2O scale about the sounding reference."
+
 [states.shift770]
 kind = "shift"
 unit = "pm"
-mean = 0.0
-sigma = inf
 lower = -5.0
 upper = 5.0
 step = 0.05
-walk_sigma = 0.2
+
+[states.shift770.prior]
+kind = "uninformative"
+initial = 0.0
+
+[states.shift770.sequence]
+kind = "previous_accepted"
+process_sigma = 0.2
 accept_chi2 = 5.0
+reason = "Adjacent accepted frames on the same footprint use the mechanistic replay process width."
 
 [states.pressure770]
 kind = "reflector_pressure"
 unit = "hPa"
-mean = 1000.0
-sigma = 300.0
 lower = 100.0
 upper = 1300.0
 step = 1.0
+
+[states.pressure770.prior]
+kind = "gaussian"
+center = { source = "scene_field", path = "prior_mean/pressure770", unit = "hPa" }
+uncertainty = { source = "specified", value = 300.0 }
+reason = "Center on the sounding meteorological pressure with the spread used in the mechanistic replay."

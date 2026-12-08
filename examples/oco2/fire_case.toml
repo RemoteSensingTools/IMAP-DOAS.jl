@@ -1,0 +1,10 @@
+# Washington fire and background, 7 September 2020, OCO-2 XS orbit 32905a FP4.
+# Place the audited six-sounding scene, this run, and potassium_detection.toml together.
+run_version = 1
+recipe = "potassium_detection.toml"
+scene = "scene.h5"
+output = "fire-products.h5"
+
+[fire]
+# Aqua MODIS active-fire centers fall inside the L1B polygons of frames 134–136.
+sounding_ids = [2020090720562074, 2020090720562104, 2020090720562134]

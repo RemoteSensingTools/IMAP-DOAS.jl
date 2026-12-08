@@ -1,0 +1,15 @@
+# Native one-based detector IDs; separate mission/granule calibration.
+# Calibration: oco2_L1bScND_58704a_250715_B11213r_250811204620.h5. Solar source: golden_scene.h5
+# Native Float64 wavelength_nm + solar SHA-256: 9da42df79bea66bcf70cf7e897c29ea2e1003490ce8923e15ca5f0e739a1cbb8
+# Detector-frame Doppler allowance at 770.108 nm (pm): solar (-1, 1), terrestrial (-1, 1); residual wavelength shift ±5 pm.
+# Minimum relative core sensitivity 0.70; static bad pixels excluded.
+
+[windows.w770.spike_eof.footprints]
+1 = [791, 792, 793, 799, 800, 801, 802, 816, 817, 818, 819]
+2 = [791, 792, 793, 794, 800, 801, 802, 817, 818, 819]
+3 = [791, 792, 793, 794, 800, 801, 802, 803, 817, 818, 819]
+4 = [792, 793, 794, 800, 801, 802, 803, 817, 818, 819, 820]
+5 = [792, 793, 794, 795, 801, 802, 803, 818, 819, 820]
+6 = [793, 794, 795, 801, 802, 803, 804, 818, 819, 820, 821]
+7 = [793, 794, 795, 802, 803, 804, 818, 819, 820, 821]
+8 = [793, 794, 795, 796, 802, 803, 804, 819, 820, 821]

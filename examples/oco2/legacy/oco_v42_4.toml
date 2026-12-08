@@ -1,0 +1,269 @@
+schema_version = 1
+id = "oco_cpp_v42_4"
+status = "configuration_frozen_replay_pending"
+
+[archive]
+checkout = "IMAP_DOAS/trunk"
+svn_working_copy_base_revision = 18213
+parameter_directory = "static_input/paramFilesOCO2_v42_4"
+entry_point = "ocoNetCDF_MultiFit.cpp"
+build_file = "Makefile"
+candidate_executable = "OCO_netCDF_static"
+candidate_executable_format = "statically linked ELF x86-64"
+candidate_executable_provenance = "Binary present beside the source. The build inputs and connection to these four parameter files are unverified. The archived OCO batch launcher selects v42_3."
+artifact_root_variable = "IMAP_DIR"
+
+[archive.sha256]
+"CAtmosStateOCO.cpp" = "e0ead4fd42fadcd203305be25b5ea025218f6a3d98f4e860cb2d0021aeaf5ba2"
+"CAtmosStateOCO.h" = "7345fb8c3d01526a95247e021c04278b2dd19036c809ed127e7e3f20b254766a"
+"CRefSpec_OCO2.cpp" = "65b5a14e3bd3c4601906a1d91718ec9f171e616eddba65615deb4e4658610ece"
+"CRefSpec_OCO2.h" = "7fc0b050ea7b092aea1175a995183fbea5f50806c855465363cef81ec8c97f0a"
+"CSpeciesCollectionOCO2.cpp" = "e5dddb02130979a8e490e5df1c03026e61cd9d58c05a5a0a19e658ab12d3d6e9"
+"CrossSectionDatabase.cpp" = "9e03c0385c7dd2f02040a4f5f2cd89f527bef0d508f1f93f46d265b620dc6e40"
+"IMAP_orbitSim008_old.nc" = "47867318dc6098a498f5075acc4e7ff51b95ec393c02d305dfaf81136c2a0350"
+"Level1B_OCO_handler.cpp" = "580c7911dff247179bb3a8260811c4f93603e26e13ad5e72650ab98a8bc244dd"
+"Level1B_OCO_handler.h" = "2d97f9c50fbd07d31a7d19cb4a9976bf937ce4be89db4c1e3f12f3d3c02486f5"
+"Makefile" = "20300198f864b350a615d4104d5f33a312a689ac4f193c63c937767d7545923f"
+"NetCDF_level2_fileOCO.cpp" = "846fae0f8752302a7b3bfc0aa2af0fddeba6e149dd1d3c0edc667717ea1d8bf7"
+"OCO2ImapOrbit.cpp" = "6569fc16b76ba9ee090eeb696a28adcbd8c7655413d7a51446be01577cdffd44"
+"OCO2ImapOrbit.h" = "20c1478177180e735c8922fede48d92d257f8c2e111dfba9ed6f4ca24e705d17"
+"OCO_netCDF_static" = "73c2dfef5502e5da8b6dac65d3ede85d3466350ee08a71be68f7a9318ff4be3c"
+"TMSpecies.cpp" = "533853d7875d6eda25d9a0f02d97de2b3cb379dab8e9cf252133274011256324"
+"convolve.cpp" = "7e2e30fb371e879b354c596a4e830d45a0dde5bc2da0a5f19dc36a117f293500"
+"getValArray.cpp" = "51bd01fdca020b7a941f970883cdab3ff45b22a79309015db6692be817a990ac"
+"ocoNetCDF_MultiFit.cpp" = "7d2202068fc3bd7963f8e232a0fd709fccae55895c05bd733a5a352b93bb6f83"
+"params.cpp" = "f16191ba171a02809c79f3222c456bf27ddb9861e67311eb2fcc4306db35e1aa"
+"static_input/paramFilesOCO2_v42_4/co2_gosat_strongBand_oco2_v2.param" = "fdd91e031c7d2300cc7f604763e70cf49250d0788824a6df1080c13b4348a1ac"
+"static_input/paramFilesOCO2_v42_4/co2_gosat_weakBand_oco2_v2.param" = "119f11d3ec6ce4c6019288a3ed04261cf369d3618884846e889a4616e863b132"
+"static_input/paramFilesOCO2_v42_4/o2_gosat_757nm_v2.param" = "e42db7fde98bb7227294324041f5c75673b06f5bc2f99b64d5d4fb900acb8206"
+"static_input/paramFilesOCO2_v42_4/o2_gosat_771nm_v2.param" = "0cc62da9b50c8f936a6c921d96b2d31a729169ed391d5063051745be8708f66c"
+"static_input/profiles/h2o_profile_TVAC.dat" = "798d04e226968fdb441cadb8493ff7f74714f3b53b4b5819aadcb6dfc5b87811"
+"static_input/profiles/usstandar_co2_new.dat" = "bc7999f614c2009055dcf428e9312527e2cdfa83cc26b1b22dcb4df80b014bb1"
+"static_input/profiles/usstandar_o2.dat" = "3a80482cee186bae98aea1c44e332cdf12b26d3d81b00cf743661ba1983d7f72"
+"static_input/solarSpec/sun_transmission_wl_band1_simulator.dat" = "cdcb08103d72c0db4e18cbc45623299972e81a7a6c9948ade89b1b53a34d28fb"
+"static_input/solarSpec/sun_transmission_wl_band2.dat" = "aea06dd76a02355608423140c95f16ebba22af9d7ca66c59ce8ab1e2e1848d2e"
+"static_input/solarSpec/sun_transmission_wl_band3.dat" = "7fb2cae6a81c5b1b27427d6ad177fd5be5ef47fbd48d569dd31f2c54a3444609"
+"static_input/xSections/RefSpecCO2_OCO2_v42_strong.txt" = "0f955e5ce8802479df6251fca6fefa03ec2dae1d34c5297716ca93cd23484638"
+"static_input/xSections/RefSpecCO2_OCO2_v42_weak2.txt" = "bc39f55422ca99e633c492ea5e408ca394328531846517f3e8cbef0ef77bde92"
+"static_input/xSections/RefSpecO2_reg1_wl.txt" = "a1a22ee7577ca423ed41c0efd2886c2f41999404ab57504e53a3e92c21c75e21"
+"static_input/xSections/RefSpecO2_reg2_wl.txt" = "6c4b77eb7645074ac8c4f1d9f013de0ce7090af0ea1e2653986dcd7804f5044c"
+"tools/postProcessing_OCO2.py" = "8102bcd701558476c33378a73ad65c52e796594eae45f2cbe2cd2df421241e03"
+"tools/submit_jobs_OCO2.py" = "d9fc60c7e1b115fdd5847fd596d75884384ccd728aaf6d6781a291de1fbc57f7"
+
+[replay_inputs]
+absco_root_variable = "ABSCO_IMAP_DIR"
+absco_status = "expected filenames from reference-spectrum lists; bytes and hashes unavailable"
+l1b_status = "matched three-band orbit, build and checksum pending"
+meteorology_status = "matched ECMWF orbit, build and checksum pending"
+output_status = "matched v42_4 raw output, build and checksum pending"
+l1b_layout = "legacy OCO HDF5 with SoundingMeasurements, InstrumentHeader, SoundingGeometry and FrameGeometry"
+meteorology_layout = "ECMWF datasets and SoundingGeometry, indexed by frame and footprint"
+
+[absco.o2]
+path = "v4.1.1/absco_o2_v4.1.1_IMAP.binWL"
+[absco.water_weak]
+path = "v4.2.0/absco_h2o_v4.2.0_IMAP_WCO2.binWL"
+[absco.co2_weak]
+path = "v4.2.0/absco_co2_v4.2.0_IMAP_WCO2.binWL"
+[absco.water_strong]
+path = "v4.2.0/absco_h2o_v4.2.0_IMAP_SCO2.binWL"
+[absco.co2_strong]
+path = "v4.2.0/absco_co2_v4.2.0_IMAP_SCO2.binWL"
+
+[model]
+native_radiance_unit = "photons s^-1 m^-2 sr^-1 um^-1 as described in the archived postprocessor; confirm matched L1B metadata"
+solar_table_columns = ["wavelength (nm)", "normalized solar transmission (1)"]
+detector_grid = "raw zero-based indices vXSecLow-1 through vXSecHigh+1 inclusive; dispersion evaluated at raw index+1"
+dispersion = "per-band, per-footprint L1B coefficients in um per detector-index power; first three initialized from L1B and fitted where useShift=1"
+ils = "measured per-band, per-footprint, per-detector L1B response and wavelength offsets"
+detector_doppler = "1 + FrameGeometry/relative_velocity / 299792458"
+continuum_basis = "x = zero-based sample index minus the index at offset floor(N/2); basis 1, x, x^2/1000, x^3/1000000"
+noise_sigma = "M/100 * sqrt((100*y/M)*snr_coef_0^2 + snr_coef_1^2), with M the band constant"
+band_max_signal = [7.0e20, 2.45e20, 1.25e20]
+bad_pixel_sigma = "10*M for nonzero snr_coef_2, except zero-based detector indices below 100 in band 1"
+spike_eof_weighting = "The main fit calls getObservationError, which uses the snr_coef flag. A separate observation-noise array in getObservation includes regional SpikeEOF downweighting."
+fit_noise = "sigma/y in log radiance and sigma in radiance"
+frame_selection_zero_based = [0, 19999]
+sza_exclusive_range_deg = [0.0, 85.0]
+solver = "prior-augmented iterated, column-pivoted QR"
+source_early_stop_abs_delta_sqrt_chisq = 0.01
+
+[sif]
+state_name = "IntensOffset"
+netcdf_unit_label = "radiance"
+relative_offset_unit = "1"
+relative_offset_prior_mean = 0.0
+relative_offset_prior_sigma = 1.0
+log_prediction = "P(x) + log(t + f), where t is convolved solar transmission including absorption and f is the signed relative offset"
+continuum_denominator = "exp(P(0)) in the model, exp(min(P(0),50)) in the C++ NetCDF writer"
+raw_absolute_sif = "relative offset * the stored continuumLevelRadiance in archived postprocessing"
+archived_absolute_uncertainty = "relative offset standard deviation * the stored continuumLevelRadiance in archived postprocessing"
+solar_shift_prior_mean = 1.0
+solar_shift_prior_sigma = 0.001
+
+[windows.fluorescence_757nm]
+parameter_file = "o2_gosat_757nm_v2.param"
+channel = 1
+parameter_pixel_bounds = [30, 90]
+fit_pixels_one_based = [30, 92]
+continuum_pixel_one_based = 61
+spectroscopy_bounds_nm = [756.3, 760.2]
+stride = 3
+continuum_degree = 2
+fit_domain = "log_radiance"
+fit_dispersion = true
+fit_solar_shift = false
+fit_intensity_offset = true
+state_count = 8
+relative_offset_state_index_one_based = 5
+gas_state_count = 1
+gas_prior_scale = [1.0]
+gas_prior_sigma_scale = [100.0]
+gas_pressure_fraction_bounds = [[0.0, 1.0]]
+max_iterations = 4
+parameter_iter_break = 0.01
+write_spectra = true
+write_jacobian = false
+solar = "static_input/solarSpec/sun_transmission_wl_band1_simulator.dat"
+reference_spectrum = "static_input/xSections/RefSpecO2_reg2_wl.txt"
+absco = ["o2"]
+profiles = ["static_input/profiles/usstandar_o2.dat"]
+
+[windows.fluorescence_771nm]
+parameter_file = "o2_gosat_771nm_v2.param"
+channel = 1
+parameter_pixel_bounds = [780, 831]
+fit_pixels_one_based = [780, 833]
+continuum_pixel_one_based = 807
+spectroscopy_bounds_nm = [768.0, 771.5]
+stride = 1
+continuum_degree = 2
+fit_domain = "log_radiance"
+fit_dispersion = true
+fit_solar_shift = true
+fit_intensity_offset = true
+state_count = 9
+relative_offset_state_index_one_based = 6
+gas_state_count = 1
+gas_prior_scale = [1.0]
+gas_prior_sigma_scale = [100.0]
+gas_pressure_fraction_bounds = [[0.0, 1.0]]
+max_iterations = 4
+parameter_iter_break = 0.01
+write_spectra = true
+write_jacobian = false
+solar = "static_input/solarSpec/sun_transmission_wl_band1_simulator.dat"
+reference_spectrum = "static_input/xSections/RefSpecO2_reg1_wl.txt"
+absco = ["o2"]
+profiles = ["static_input/profiles/usstandar_o2.dat"]
+
+[windows.weak_co2_band]
+parameter_file = "co2_gosat_weakBand_oco2_v2.param"
+channel = 2
+parameter_pixel_bounds = [230, 382]
+fit_pixels_one_based = [230, 384]
+continuum_pixel_one_based = 307
+spectroscopy_bounds_nm = [1596.0, 1611.0]
+stride = 4
+continuum_degree = 3
+fit_domain = "radiance"
+fit_dispersion = true
+fit_solar_shift = false
+fit_intensity_offset = false
+state_count = 12
+gas_state_count = 5
+gas_prior_scale = [1.0, 1.0, 1.0, 1.0, 1.0]
+gas_prior_sigma_scale = [0.2, 1.0, 0.00001, 0.00002, 100.0]
+gas_pressure_fraction_bounds = [[0.0, 0.8], [0.8, 1.0], [0.0, 0.35], [0.35, 0.7], [0.7, 1.0]]
+max_iterations = 4
+parameter_iter_break = 0.0001
+write_spectra = true
+write_jacobian = false
+solar = "static_input/solarSpec/sun_transmission_wl_band2.dat"
+reference_spectrum = "static_input/xSections/RefSpecCO2_OCO2_v42_weak2.txt"
+absco = ["water_weak", "co2_weak"]
+profiles = ["static_input/profiles/h2o_profile_TVAC.dat", "static_input/profiles/usstandar_co2_new.dat"]
+
+[windows.strong_co2_band]
+parameter_file = "co2_gosat_strongBand_oco2_v2.param"
+channel = 3
+parameter_pixel_bounds = [100, 380]
+fit_pixels_one_based = [100, 382]
+continuum_pixel_one_based = 241
+spectroscopy_bounds_nm = [2046.0, 2061.0]
+stride = 4
+continuum_degree = 3
+fit_domain = "radiance"
+fit_dispersion = true
+fit_solar_shift = false
+fit_intensity_offset = false
+state_count = 12
+gas_state_count = 5
+gas_prior_scale = [1.0, 1.0, 1.0, 1.0, 1.0]
+gas_prior_sigma_scale = [0.2, 1.0, 0.01, 0.01, 100.0]
+gas_pressure_fraction_bounds = [[0.0, 0.8], [0.8, 1.0], [0.0, 0.35], [0.35, 0.7], [0.7, 1.0]]
+max_iterations = 4
+parameter_iter_break = 0.0001
+write_spectra = false # File contains literal uppercase O, parsed false by the source.
+write_jacobian = false
+solar = "static_input/solarSpec/sun_transmission_wl_band3.dat"
+reference_spectrum = "static_input/xSections/RefSpecCO2_OCO2_v42_strong.txt"
+absco = ["water_strong", "co2_strong"]
+profiles = ["static_input/profiles/h2o_profile_TVAC.dat", "static_input/profiles/usstandar_co2_new.dat"]
+
+[output]
+raw_file_format = "NetCDF4"
+sounding_key = "/SoundingHeader/sounding_id"
+window_group = "/RetrievalResults/{window}"
+processing_flag = "processing_flag"
+successful = 0
+failed = 1
+skipped = 2
+iterations = "Ancillary/iterations"
+iteration_index = "zero-based final iteration index on success with these four-iteration settings"
+continuum = "Ancillary/continuumLevelRadiance"
+maximum_window_signal = "Ancillary/maximumSignalInWindow"
+state = "RetrievedStateVector/state_vector"
+state_prior = "RetrievedStateVector/state_vector_prior"
+state_standard_deviation = "RetrievedStateVector/state_vector_uncertainty"
+state_names = "RetrievedStateVector/state_vector_name"
+state_unit_labels = "RetrievedStateVector/state_vector_units"
+gas_state_unit = "molecules cm^-2"
+pressure_bounds = ["RetrievedStateVector/upper_pressure_bound", "RetrievedStateVector/lower_pressure_bound"]
+pressure_unit = "hPa"
+air_subcolumn = "RetrievedStateVector/dry_air_subVCD"
+air_subcolumn_unit = "molecules cm^-2; H2O entries receive the water subcolumn"
+posterior_covariance = "RetrievedStateVector/a_posteriori_covariance_matrix"
+averaging_kernel = "RetrievedStateVector/averaging_kernel_matrix"
+matrix_storage = "NetCDF trailing indices (column, row) relative to the in-memory GSL matrix"
+wavelength = "SpectralParameters/wavenumber"
+wavelength_unit = "nm despite the variable name"
+log_radiance_fields = ["SpectralParameters/measured_log_radiance", "SpectralParameters/modeled_log_radiance", "SpectralParameters/measured_log_radiance_uncertainty"]
+radiance_fields = ["SpectralParameters/measured_radiance", "SpectralParameters/modeled_radiance", "SpectralParameters/measured_radiance_uncertainty"]
+weighted_chi_square = "SpectralParameters/residual_reduced_chi2"
+weighted_chi_square_definition = "sum of squared measurement rows of the final linearized, whitened QR residual divided by N-1; all N samples include the downweighted ones"
+legacy_residual = "SpectralParameters/weighted_spectral_residual"
+legacy_residual_unit = "fit-domain unit; the writer receives the QR residual multiplied by fit-domain sigma"
+rms = "SpectralParameters/residual_rms"
+state_write_condition = "successful and residual_reduced_chi2 < 10000"
+reported_spectra_state = "last forward evaluation stored before its QR update"
+
+[comparison]
+scope = "same archived implementation and configuration on identical inputs"
+artifact_hashes = "exact SHA-256"
+sounding_keys_channels_masks_flags = "exact"
+numeric_tolerances_status = "pending matched run and precision measurements"
+numeric_metrics = ["absolute wavelength difference in nm", "modeled radiance difference divided by detector sigma", "state difference divided by posterior sigma", "posterior covariance and averaging kernel differences", "ratio and uncertainty differences", "legacy and recomputed weighted residual statistics"]
+
+[candidate_simulator]
+output = "IMAP_orbitSim008_old.nc"
+status = "unmatched earlier simulator output; separate candidate validation case"
+sounding_count = 1298
+windows = ["weak_co2_band", "strong_co2_band"]
+weak_detector_count = 378
+strong_detector_count = 574
+matching_l1b_met_and_parameter_files = "unresolved"
+
+[operational_comparisons]
+relationship = "compare against each named product build independently; local C++ configuration and execution lineage to those builds are unverified"
+outputs = ["OCO-2 L2IDP", "OCO-2 SIF Lite", "mechanistic L2H"]

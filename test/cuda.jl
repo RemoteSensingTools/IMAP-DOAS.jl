@@ -8,6 +8,7 @@ using LinearAlgebra
 using Printf
 using SparseArrays
 using Test
+using TOML: parsefile
 
 CUDA.functional() || error("GPU validation requires a working CUDA device")
 CUDA.allowscalar(false)
@@ -96,7 +97,48 @@ function compare_float32(label, run)
     end
 end
 
+include("historical_sif.jl")
+include("sequence_priors.jl")
+include("width.jl")
+include("effective_surface_emission.jl")
+
+include("solar_stretch.jl")
+include("continuum_polynomial.jl")
+include("transport.jl")
+include("wavelength_calibration.jl")
+include("spectral_shapes.jl")
+include("profile_prior.jl")
+include("profile_modes_physics.jl")
+include("truth_recovery.jl")
+include("direct_sun_recovery.jl")
+include("cuda_fp32.jl")
+@testset "Independent synthetic spectra and known states" begin
+    check_truth_recovery(NVIDIA())
+    check_continuum_polynomials(NVIDIA())
+    check_spectral_shapes(NVIDIA())
+    check_profile_prior(NVIDIA())
+    check_profile_modes_physics(NVIDIA())
+    check_transport(NVIDIA())
+    check_wavelength_calibration(NVIDIA())
+    check_solar_stretch(NVIDIA())
+    check_solar_stretch(NVIDIA();coordinate=ResidualSolarVelocity())
+    check_direct_sun_recovery(NVIDIA())
+end
+
 @testset "End-to-end device retrievals" begin
+    @testset "Footprint sequence priors" begin
+        check_sequence_retrieval(NVIDIA())
+    end
+    @testset "Historical 757 nm log-radiance retrieval" begin
+        check_historical_sif(NVIDIA())
+        check_mixed_fit_spaces(NVIDIA())
+    end
+    @testset "Fitted intrinsic potassium linewidth" begin
+        check_potassium_width(NVIDIA())
+    end
+    @testset "Effective reflected and physical surface paths" begin
+        check_effective_surface_emission(NVIDIA())
+    end
     @testset "Sparse response retains empty columns" begin
         R = sparse([1,2,3],[2,5,4],[0.8,0.6,0.7],3,7)
         gpu_R = IMAPDOAS.to_backend(NVIDIA(),R)
@@ -125,6 +167,12 @@ end
         run = read_run(joinpath(EXAMPLES,"oco2","run_nvidia.toml"))
         compare_backends("OCO-2",run)
         compare_float32("OCO-2",run)
+        # Exercise the terrestrial Voigt kernel with measured ILS and actual Doppler.
+        science = parsefile(run.recipe_path)
+        settings = parsefile(joinpath(EXAMPLES,"oco2","potassium_fp4.toml"))
+        science["windows"]["w770"]["potassium"] = merge(settings["windows"]["w770"]["potassium"],Dict("fire_only"=>false))
+        line_recipe = Recipe(science;directory=dirname(run.recipe_path))
+        compare_backends("OCO-2 K I D1",Run(line_recipe,run.recipe_path,run.scene,run.output,NVIDIA(),Float64))
         mktempdir() do tmp
             result = Run(run.recipe,run.recipe_path,run.scene,joinpath(tmp,"result.h5"),NVIDIA(),run.precision)
             OCO2GoldenCheck.compare_golden(result.scene,run_retrieval(result))

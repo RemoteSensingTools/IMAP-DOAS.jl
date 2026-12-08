@@ -1,0 +1,61 @@
+recipe_version = 1
+
+[solar]
+source = "toon"
+file = "solar_merged.108.gz"
+
+[spectroscopy.O2]
+source = "hitran"
+file = "O2.par"
+edition = "HITRAN2024"
+
+[spectroscopy.CO2]
+source = "hitran"
+file = "CO2.par"
+edition = "HITRAN2024"
+
+[spectroscopy.H2O]
+source = "hitran"
+file = "H2O.par"
+edition = "HITRAN2024"
+
+[windows.far_red]
+range_nm = [771.08, 771.73]
+reference_nm = 771.405
+instrument = "measured"
+continuum_degree = 2
+emission = "apparent"
+fixed_gases = ["H2O"]
+states = ["oxygen"]
+
+[states.oxygen]
+kind = "scale"
+species = "O2"
+mean = 1.0
+sigma = 0.2
+
+[windows.weak]
+range_nm = [1608.0, 1609.0]
+instrument = "measured"
+continuum_degree = 1
+fixed_gases = ["H2O"]
+states = ["co2_weak"]
+
+[windows.strong]
+range_nm = [2059.0, 2060.0]
+instrument = "measured"
+continuum_degree = 1
+fixed_gases = ["H2O"]
+states = ["co2_strong"]
+
+[states.co2_weak]
+kind = "log_scale"
+species = "CO2"
+mean = 0.0
+sigma = 0.1
+
+[states.co2_strong]
+kind = "log_scale"
+species = "CO2"
+mean = 0.0
+sigma = 0.1

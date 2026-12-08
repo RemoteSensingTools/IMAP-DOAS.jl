@@ -1,0 +1,15 @@
+run_version = 1
+recipe = "recipe_771.toml"
+output = "result_771.h5"
+backend = "cpu"
+precision = "Float64"
+
+[oco]
+l1b = "l1b.h5"
+met = "met.nc4"
+frames = [2348, 4189, 5305, 5306]
+footprints = [4]
+grid_step_nm = 0.001
+
+[oco.detector_pixel_map.windows.fluorescence_771nm]
+pixels = [780, 833]

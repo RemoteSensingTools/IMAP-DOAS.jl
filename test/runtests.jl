@@ -5,7 +5,117 @@ using LinearAlgebra
 using JET
 
 include("quality.jl")
+include("components.jl")
+include("model.jl")
+include("model_comparison.jl")
+include("priors.jl")
+include("physical_priors.jl")
+include("scene_fields.jl")
+include("sequence_priors.jl")
+include("prior_audit.jl")
+include("software_provenance.jl")
+include("solar_stretch.jl")
+include("continuum_polynomial.jl")
+include("transport.jl")
+include("wavelength_calibration.jl")
+include("spectral_shapes.jl")
+include("profile_prior.jl")
+@testset "Correlated profile CPU inference" begin
+    (;full,g) = profile_prior_fixture()
+    for precision in (Float32,Float64)
+        scene = prepare(full,Dict("fts"=>g);precision)
+        JET.@test_opt target_modules=(IMAPDOAS,) skip_noncompileable_calls=false retrieve(full,scene)
+    end
+end
+include("profile_modes_physics.jl")
+include("archived_oco_subcolumns.jl")
+include("layer_optics.jl")
+include("column_ratios.jl")
+include("truth_recovery.jl")
+include("effective_oxygen_pressure.jl")
+include("effective_surface_emission.jl")
+@testset "Effective reflected and physical surface paths" begin
+    check_effective_surface_emission(CPU())
+    check_effective_surface_emission(CPU();precision=Float32)
+end
+include("direct_sun_recovery.jl")
+@testset "Independent synthetic spectra and known states" begin
+    check_truth_recovery(CPU())
+    check_continuum_polynomials(CPU())
+    check_spectral_shapes(CPU())
+    check_profile_prior(CPU())
+    check_profile_modes_physics(CPU())
+    check_profile_modes_physics(CPU();precision=Float32)
+    check_transport(CPU())
+    check_wavelength_calibration(CPU())
+    check_wavelength_calibration(CPU();precision=Float32)
+    check_transport_config()
+    check_wavelength_calibration_config()
+    check_solar_stretch(CPU())
+    check_solar_stretch(CPU();precision=Float32)
+    check_solar_stretch_config()
+    check_solar_stretch(CPU();coordinate=ResidualSolarVelocity())
+    check_solar_stretch(CPU();precision=Float32,coordinate=ResidualSolarVelocity())
+    check_solar_velocity_config()
+    check_direct_sun_recovery(CPU())
+end
+
 include("absorption.jl")
+include("isotopologues.jl")
+include("solar.jl")
+include("historical_sif.jl")
+@testset "Historical 757 nm log-radiance retrieval" begin
+    check_historical_sif(CPU())
+    check_historical_sif(CPU();precision=Float32)
+    check_mixed_fit_spaces(CPU())
+    for precision in (Float32,Float64)
+        recipe,scene,a,b = mixed_fit_scene(;precision)
+        fits = @inferred retrieve(recipe,scene)
+        JET.@test_opt target_modules=(IMAPDOAS,) skip_noncompileable_calls=false retrieve(recipe,scene)
+        fit = only(only(fits).fits)
+        @test fit.status === :converged
+        @test eltype(fit.state) === precision
+        @test fit.iterations isa Int32
+        @test fit.modeled ≈ precision.([a;b])
+        @test fit.fit_noise_sigma ≈ precision.([0.001 ./ a;fill(0.001,24)])
+    end
+    _,scene,_,_ = mixed_fit_scene()
+    group = only(scene.groups)
+    history = IMAPDOAS.walk_history(Float64)
+    @inferred IMAPDOAS.layout(group)
+    JET.@test_opt target_modules=(IMAPDOAS,) IMAPDOAS.group_inputs(group,scene,history)
+    check_oxygen_line_sampling()
+end
+@testset "Independent log-radiance and radiance groups retain their types" begin
+    for precision in (Float32,Float64)
+        recipe,scene,_,_ = mixed_fit_scene(;precision,independent=true)
+        groups = scene.groups
+        @test groups isa AbstractVector && length(groups) == 2
+        @test isequal(groups[[2,1]],[groups[2],groups[1]])
+        fits = @inferred retrieve(recipe,scene)
+        JET.@test_opt target_modules=(IMAPDOAS,) skip_noncompileable_calls=false retrieve(recipe,scene)
+        @test all(isconcretetype,Base.uniontypes(eltype(fits)))
+        @test [only(g.fits).status for g in fits] == [:converged,:no_measurements]
+        manual = SpectralScene(Tuple(groups),scene.frame,scene.footprint)
+        @test retrieve(recipe,manual) isa Tuple
+    end
+end
+
+include("potassium.jl")
+include("width.jl")
+include("potassium_detection.jl")
+@testset "Fitted intrinsic potassium linewidth" begin
+    check_potassium_width(CPU())
+    check_float32_width(CPU())
+    for T in (Float32,Float64)
+        check_screened_width(CPU(),T)
+    end
+end
+include("screened_retrieval.jl")
+include("fire.jl")
+include("fire_footprints.jl")
+include("direct_sun.jl")
+include("native_oco.jl")
 
 @testset "Scientific recipes, shared states and the public run path" begin
     mktempdir() do dir
@@ -76,8 +186,8 @@ include("absorption.jl")
         @test size(joined.covariance)==(7,7)
         stacked = [jac[:,1:3] zeros(length(ids),3) jac[:,4]; zeros(length(ids),3) jac]
         @test joined.covariance ≈ inv(stacked'*stacked/1e-8+Diagonal([zeros(6);0.25])) rtol=5e-5
-        write(recipe,base*replace(extra,"water"=>"water_b")*"""
-        [states.water_b]
+        write(recipe,base*replace(extra,"water"=>"a.P0")*"""
+        [states."a.P0"]
         kind="scale"
         species="H2O"
         mean=1
@@ -94,6 +204,7 @@ include("absorption.jl")
         h5open(config.output) do f
             @test read(f["soundings/1/a/1/state"])≈fit.state
         end
+        @test explain_prior(config.output,"a.P0").window == "b"
         @test_throws ArgumentError run_retrieval(config)
         write(recipe,base*"tyop=1\n")
         @test_throws "windows.a.tyop" read_recipe(recipe)
@@ -138,5 +249,32 @@ include(joinpath(@__DIR__,"..","examples","oco2","compare_golden.jl"))
     mktempdir() do dir
         run = Run(ref.recipe,ref.recipe_path,ref.scene,joinpath(dir,"sif.h5"),CPU(),Float64)
         @test OCO2GoldenCheck.compare_golden(ref.scene,run_retrieval(run)) === nothing
+        first_shift = explain_prior(run.output,"shift758";sounding_index=1)
+        second_shift = explain_prior(run.output,"shift758";sounding_index=2)
+        @test isnothing(first_shift.center) && isinf(first_shift.sigma)
+        @test second_shift.sequence_status == "previous_accepted"
+        @test second_shift.initial_source == "previous_posterior"
+        @test second_shift.previous_sounding_id == first_shift.sounding_id
+        @test second_shift.center ≈ first_shift.fitted
+        @test second_shift.sigma ≈ hypot(first_shift.posterior_sigma,0.2)
+    end
+end
+
+
+@testset "Prepared OCO sequence follows native frame metadata" begin
+    run = read_run(joinpath(@__DIR__,"..","examples","oco2","run.toml"))
+    mktempdir() do dir
+        renamed = joinpath(dir,"sequence.h5")
+        h5open(renamed,"w") do output
+            dst = create_group(output,"soundings")
+            h5open(run.scene) do input
+                for (key,frame) in zip(("1","2","10"),5305:5307)
+                    HDF5.copy_object(input,"soundings/00$frame",dst,key)
+                end
+            end
+        end
+        scenes = prepare(run.recipe,renamed)
+        @test [s.frame for s in scenes] == [5305,5306,5307]
+        @test scenes[1].sounding_id == 2025071511271934
     end
 end

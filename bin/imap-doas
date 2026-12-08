@@ -9,7 +9,7 @@ if length(ARGS)==2 && first(ARGS) in ("validate","run")
         if config.backend isa NVIDIA
             using CUDA
         end
-        if any(w->w.instrument isa IMAPDOAS.MeasuredResponse,config.recipe.windows)
+        if config.scene isa IMAPDOAS.OCOInput || any(w->w.instrument isa IMAPDOAS.MeasuredResponse,config.recipe.windows)
             using InstrumentOperator
         end
     end

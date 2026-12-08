@@ -1,0 +1,11 @@
+# One-based OCO-2 IDP detector ranges verified against archived fit wavelengths.
+# The nominal vacuum wavelength interval in recipe.toml defines the unchanged
+# continuum basis. prepare_golden.jl --detector-map uses the selected detector
+# centers, the per-sounding L1B Doppler factors, and a padded instrument grid.
+[windows.w758]
+range_nm = [758.293, 759.169]
+pixels = [38, 89]
+
+[windows.w770]
+range_nm = [769.55, 770.38]
+pixels = [780, 833]

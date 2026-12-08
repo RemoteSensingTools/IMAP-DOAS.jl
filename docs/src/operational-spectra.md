@@ -1,0 +1,92 @@
+# Persistent solar and gas tables
+
+Keep Julia packages and the setup Git repository under `~/code/gitHub`. The setup repository holds a science recipe, a run template, build settings and a checksum manifest. Put local source bindings in its ignored `sources.local.toml`. Raw ABSCO distributions live under `~/data/absco`. The setup places observation pairs under `~/data/imap-doas/inputs`, reusable tables under `artifacts`, and retrieval outputs under `products`.
+
+## Solar spectrum
+
+Use AtmosphericAbsorption to synthesize an atlas at installation time. For example, this builds the 771 nm band of the local four-window setup. All wavelengths below are vacuum nm. The disk parameter is the observed fraction of the solar diameter.
+
+```julia
+using AtmosphericAbsorption
+atlas = generate_solar_transmission("20240731", 768.5, 771.5, 1.0;
+    coordinate=:wavelength_nm, spacing=0.00025, linelist="solar_merged.108.gz")
+save_solar_transmission("solar771.tsv", atlas)
+s = load_solar_transmission("solar771.tsv")
+s(770.0)
+```
+
+Give the retrieval recipe one file per band. Each file must cover the full fine instrument grid at every allowed Doppler shift, detector calibration and solar stretch. Files can use either native wavenumber or wavelength. IMAP-DOAS checks coverage and source identity and records the file digests in the product.
+
+```toml
+[solar]
+source = "solar_spline"
+files = ["../artifacts/solar/fluorescence_757nm.tsv",
+         "../artifacts/solar/fluorescence_771nm.tsv",
+         "../artifacts/solar/weak_co2_band.tsv",
+         "../artifacts/solar/strong_co2_band.tsv"]
+```
+
+The retrieval evaluates the saved cubic spline on the scene's solar rest grid. The high-resolution radiance still resolves the solar–telluric product before applying the line-spread function. Solar knot spacing and radiance integration spacing control different errors.
+
+## Gas cross sections
+
+Stage one multi-state ABSCO slice for each gas and set `source = "absco"` and `file` under `[spectroscopy.GAS]`. IMAP-DOAS loads the saved pressure, temperature and broadener tables once per run. Each sounding supplies its own thermodynamic interpolation weights, gas columns, Doppler correction and path geometry.
+
+For a standalone calculation, select a continuous band from the persisted LUT. This example assumes a table with weak-band CO₂ coverage and H₂O broadening. The broadener coordinate is the wet H₂O mole fraction.
+
+```julia
+lut = load_absco_lut("CO2.jls")
+co2 = generate_absorption_cross_section(lut, 1597.0, 1606.0)
+σ = co2(800.0, 280.0; vmr=0.01)  # hPa, K
+σ([1600.3, 1600.4])               # cm² molecule⁻¹
+```
+
+Regenerate the affected tables when the source data or preparation settings change. To reopen the pinned reference setup, run `setup.jl verify` with the setup directory as its second argument. The setup README gives the build and retrieval commands.
+
+## Footprints and precision
+
+The native OCO reader uses the granule's dispersion and measured ILS for each footprint and window. Multiple frames share that calibration. Sounding-specific masks, wavelength shifts and along-track prior history still follow acquisition order. A new granule loads its own calibration.
+
+Use Float64 for four-window cloud screening. In a 512-slot replay of OCO-2 orbit 58704a the CPU and CUDA Float64 fits agreed on every cloud category. Working Float32 changed 42 categories on CPU and 69 on CUDA. Keep each sounding's atmospheric interpolation weights as well. On the same orbit, substituting a neighboring footprint's pressure and temperature changed some strong-band modeled spectra by more than one detector-noise standard deviation RMS.
+
+### Float32 on the L40S
+
+Stage the fine CO₂ and H₂O tables once from their original wavenumbers. Absolute Float32 wavenumbers around 6,250 cm⁻¹ introduce errors comparable to a fraction of the fine table spacing. AtmosphericAbsorption can retain the original coordinates on the host and send each spectral interval and interpolation fraction to the GPU as `Int32` and `Float32`. The cross sections, pressure and temperature interpolation, forward model and solver then use Float32 on the device.
+
+```julia
+using AtmosphericAbsorption
+lut = load_absco_lut("CO2-reference.jls"; FT=Float32, exact_wavenumbers=true)
+save_absco_lut("CO2-l40s.jls", lut)
+```
+
+Point the existing `[spectroscopy.CO2]` file setting at this saved table and repeat for H₂O. In the run TOML, use `backend = "cuda"` and `precision = "Float32"`. An input whose original wavenumbers were already rounded cannot recover them by conversion to Float64. The heritage O₂ table retains its native sampling.
+
+On 111 weak-band OCO-2 fits that converged with CPU Float64 and with both GPU table variants, retaining the original coordinates reduced the 95th-percentile absolute XCO₂ difference from 0.258 to 0.027 ppm. The corresponding modeled-radiance RMS difference fell from 0.137 to 0.0053 detector noise standard deviations. The corrected weak-band retrieval still reported `no_descent` on 14 of 128 attempted fits. Carry the fit status into downstream screening.
+
+### Archived ABSCO subcolumn optics
+
+Native OCO-2 runs can request direct device accumulation of the archived
+subcolumn optical depths using the following top-level run TOML settings.
+
+```toml
+backend = "cuda"
+precision = "Float32"
+layer_optics = "archived_absco_subcolumns"
+```
+
+For a composed recipe, pass `layer_optics=ArchivedAbscoSubcolumnOptics()` to
+`Run`. The default is `"full_layers"` (`FullLayerOptics()`). The opt-in mode
+uses the same sounding pressure, temperature, humidity, gas columns, subcolumn
+masks, and buffered rest-frame wavelength grid, then transfers the summed
+optical depths to the host. The forward model still applies the sounding's
+telluric and solar Doppler offsets. Prepared profile diagnostics retain the
+physical layer data.
+
+The device path applies only to native archived OCO atmospheres, non-scattering
+windows with archived gas subcolumn and optional gasless shift states, and
+continuous banded ABSCO tables with Float64 host wavenumbers and Float32 device
+cross sections. Windows with fixed gases and incompatible tables use full layer
+optics. Runs with previous-accepted priors use full layer optics for the entire
+sequence. The HDF5 root attribute `layer_optics_requested` records the requested
+mode. The direct sum changes Float32 rounding, so fits near a convergence or
+science threshold can differ between modes.

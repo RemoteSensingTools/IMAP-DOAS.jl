@@ -2,3 +2,10 @@
 /examples/**/result*.h5
 /test/Manifest.toml
 /examples/cuda/Manifest.toml
+/examples/oco2/native/Manifest.toml
+
+/docs/Manifest.toml
+/docs/build/
+/docs/node_modules/
+
+__pycache__/

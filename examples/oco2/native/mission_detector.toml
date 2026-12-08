@@ -1,0 +1,18 @@
+# One-based OCO-2 detector IDs from the mechanistic radiance fits on orbit 37333a.
+# Nominal vacuum wavelengths set the continuum and reporting coordinates.
+[windows.w758]
+range_nm = [758.293, 759.169]
+
+[windows.w758.footprints]
+1 = [38, 88]
+2 = [38, 88]
+3 = [38, 88]
+4 = [38, 89]
+5 = [39, 89]
+6 = [39, 89]
+7 = [39, 89]
+8 = [39, 90]
+
+[windows.w770]
+range_nm = [769.55, 770.38]
+pixels = [780, 833]

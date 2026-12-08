@@ -1,0 +1,15 @@
+# Add these tables to the OCO SIF science recipe. Wavelengths are vacuum nm.
+[windows.w770.potassium]
+center_nm = 770.108
+plane = "surface"
+fire_only = true
+gaussian_hwhm_nm = 0.002
+lorentz_hwhm_nm = 0.015
+
+# Individual one-based FP4 detector IDs, fixed across frames and spectral shifts.
+# Cover the convolved solar cores near 769.78, 769.89 and 770.11 nm.
+[windows.w770.spike_eof]
+fire_only = true
+
+[windows.w770.spike_eof.footprints]
+"4" = [791, 792, 793, 794, 795, 800, 801, 802, 803, 815, 816, 817, 818, 819, 820, 821, 822]

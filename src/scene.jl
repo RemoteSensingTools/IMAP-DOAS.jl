@@ -1,9 +1,40 @@
-"""Prepared observation groups and their frame/footprint identities."""
+"""
+Prepared window groups and their frame and footprint. Group membership is fixed
+by shared retrieval states during preparation. Detector responses remain editable.
+"""
 struct SpectralScene{G}
     groups::G
     frame::Int
     footprint::Int
+    sounding_id::Int64
+    quality_flag::UInt64
+    status::Symbol
+    is_fire::Bool
 end
+
+SpectralScene(groups,frame,footprint,id,flag,status) = SpectralScene(groups,frame,footprint,id,flag,status,false)
+
+# Shared states fix the window groups at preparation. The tuple retains the
+# concrete instrument, fit space and state layout of every group.
+struct PreparedWindowGroups{E,G<:Tuple,Screened,T} <: AbstractVector{E}
+    windows::G
+end
+function PreparedWindowGroups(groups::AbstractVector, ::Type{T}=Nothing) where T
+    windows = Tuple(groups)
+    screened = any(g -> any(w -> hasproperty(w,:potassium_template),g),windows)
+    E = Union{map(typeof,windows)...}
+    return PreparedWindowGroups{E,typeof(windows),screened,T}(windows)
+end
+Base.size(groups::PreparedWindowGroups) = (length(groups.windows),)
+Base.getindex(groups::PreparedWindowGroups,i::Int) = groups.windows[i]
+Base.IndexStyle(::Type{<:PreparedWindowGroups}) = IndexLinear()
+
+"""A single native observation lacks usable physical inputs."""
+struct InvalidSounding <: Exception
+    reason::Symbol
+end
+
+SpectralScene(groups,frame,footprint) = SpectralScene(groups,frame,footprint,Int64(0),UInt64(0),:ready)
 
 """Construct wavelength-by-layer vertical optical depth from spectroscopy and columns."""
 function optical_depth end
@@ -24,96 +55,402 @@ function sample(g::Union{Group,File},key)
     end
 end
 sample(g::AbstractDict,key) = g[key]
+sample(g,key::Symbol) = sample(g,String(key))
+sample(g::AbstractDict,key::Symbol) = sample(g,String(key))
+sample(g::Union{Group,File},key::Symbol) = sample(g,String(key))
+has_sample(g,key::Symbol) = haskey(g,String(key))
+has_prepared_vmr(g,gas) = haskey(g,"prior_vmr/$gas")
+optional(g,key::Symbol,default) = optional(g,String(key),default)
+quantity(g,key::Symbol,default) = quantity(g,String(key),default)
+
 function subgroup(g,key)
     node = g[key]
-    node isa Union{AbstractDict,Group} || throw(ArgumentError("$key must be a group"))
-    node
+    if !(node isa Union{AbstractDict,Group})
+        g isa Union{Group,File} && close(node)
+        throw(ArgumentError("$key must be a group"))
+    end
+    return node
+end
+
+function with_subgroup(f,g::Union{Group,File},key)
+    group = subgroup(g,key)
+    try
+        return f(group)
+    finally
+        close(group)
+    end
 end
 optional(g,k,default) = haskey(g,k) ? sample(g,k) : default
 function quantity(g,k,default)
     haskey(g,k) && return sample(g,k)
     g isa AbstractDict && return default
     attrs = attributes(g)
-    haskey(attrs,k) ? read(attrs[k]) : default
+    haskey(attrs,k) ? read(attrs,k) : default
 end
-function grid(g,k)
-    v = Vector{Float64}(sample(g,k))
-    length(v)>=2 && all(isfinite,v) && all(diff(v).>0) || throw(ArgumentError("$k must increase strictly"))
-    v
+function is_archived_oco_atmosphere(g)
+    atmosphere = quantity(g,:oco_atmosphere,nothing)
+    return atmosphere isa AbstractString && atmosphere == "oco_v42_4"
+end
+# File fields are dynamically typed. Establish the host array's shape and
+# element type here so layer, detector and Doppler calculations specialize.
+scene_vector(::Type{T}, x) where T = Vector{T}(vec(x))::Vector{T}
+scene_vector(::Type{T}, x::Number) where T = T[x]
+scene_matrix(::Type{T}, x) where T = convert(Matrix{T}, x)::Matrix{T}
+
+function grid(g,k; min_length=2)
+    return checked_grid(Vector{Float64}(sample(g,k))::Vector{Float64},k,min_length)
+end
+
+function checked_grid(v::Vector{Float64},k,min_length)
+    length(v)>=min_length && all(isfinite,v) && all(diff(v).>0) || throw(ArgumentError("$k must increase strictly"))
+    return v
+end
+
+function check_response_normalization(a)
+    all(isapprox.(vec(sum(a;dims=2)),1;atol=2e-4)) ||
+        throw(ArgumentError("instrument response does not preserve a constant spectrum"))
+    return a
+end
+
+# Validate each native footprint's unit response once.
+struct NormalizedILS{M<:AbstractMatrix}
+    matrix::M
+    NormalizedILS(matrix::M) where {M<:AbstractMatrix} = new{M}(check_response_normalization(matrix))
+end
+
+# This response and its backend operator are read-only during a streaming run.
+# The scene and design continue to own their sounding-specific arrays.
+struct CachedNativeResponse{M<:AbstractMatrix,O}
+    matrix::M
+    operator::O
+end
+
+response_input(g) = g["response"]
+
+# Prepared files store an ILS as a dense dataset or a group of CSC arrays.
+function response(g::Union{Group,File},n,m,::Type{T}) where T
+    node = g["response"]
+    try
+        node isa Group && return sparse_response(node,n,m,T)
+        node isa Dataset || throw(ArgumentError("response must be a dataset or CSC group"))
+        size(node)==(n,m) || throw(DimensionMismatch("response must be detector × wavelength"))
+        return check_response_normalization(scene_matrix(T,read(node)))
+    finally
+        close(node)
+    end
+end
+
+function sparse_response(r,n,m,::Type{T}) where T
+    colptr = scene_vector(Int,sample(r,"colptr"))
+    rows = scene_vector(Int,sample(r,"rowval"))
+    vals = scene_vector(T,sample(r,"nzval"))
+    length(colptr)==m+1 && first(colptr)==1 && last(colptr)==length(rows)+1 &&
+        issorted(colptr) && length(rows)==length(vals) && all(i->1<=i<=n,rows) ||
+        throw(ArgumentError("invalid CSC instrument response"))
+    return check_response_normalization(SparseMatrixCSC(n,m,colptr,rows,vals))
 end
 
 function response(g,n,m,::Type{T}) where T
-    r = g["response"]
-    if r isa Union{Group,AbstractDict}
-        colptr = Int.(sample(r,"colptr"))
-        rows = Int.(sample(r,"rowval"))
-        vals = T.(sample(r,"nzval"))
-        length(colptr)==m+1 && first(colptr)==1 && last(colptr)==length(rows)+1 &&
-            issorted(colptr) && length(rows)==length(vals) && all(i->1<=i<=n,rows) ||
-            throw(ArgumentError("invalid CSC instrument response"))
-        a = SparseMatrixCSC(n,m,colptr,rows,vals)
-    else
-        a = T.(sample(g,"response"))
+    r = response_input(g)
+    if r isa Union{NormalizedILS,CachedNativeResponse}
+        size(r.matrix)==(n,m) || throw(DimensionMismatch("response must be detector × wavelength"))
+        return eltype(r.matrix) === T ? copy(r.matrix) : T.(r.matrix)
+    elseif r isa Union{Group,AbstractDict}
+        return sparse_response(r,n,m,T)
     end
+    a = T.(sample(g,:response))
     size(a)==(n,m) || throw(DimensionMismatch("response must be detector × wavelength"))
-    all(isapprox.(vec(sum(a;dims=2)),1;atol=2e-4)) || throw(ArgumentError("instrument response does not preserve a constant spectrum"))
-    a
+    return check_response_normalization(a)
 end
-function bycolumn(x,n,T)
+function bycolumn(x, n, ::Type{T}) where T
     ndims(x) in (1,2) && size(x,1)==n || throw(DimensionMismatch("spectra must be detector × sounding"))
-    m = reshape(T.(x),n,:)
-    size(m,2)>0 || throw(ArgumentError("expected at least one observation"))
-    m
+    size(x,2)>0 || throw(ArgumentError("expected at least one observation"))
+    return scene_matrix(T, reshape(x,n,size(x,2)))
 end
-function per_sounding(v,n,T)
-    x = v isa Number ? fill(T(v),n) : vec(T.(v))
+function per_sounding(v, n, ::Type{T}) where T
+    x = v isa Number ? fill(convert(T,v)::T,n) : scene_vector(T,v)
     length(x)==n || throw(DimensionMismatch("expected $n geometry values"))
     all(isfinite,x) || throw(ArgumentError("nonfinite sounding geometry"))
-    x
+    return x
 end
 
-function read_window(g,w,states,::Type{T},providers) where T
-    λ = grid(g,"wavelength_nm")
-    d = grid(g,"detector_nm")
-    sel = findall(x->w.range_nm[1]<=x<=w.range_nm[2],d)
+# Direct sunlight traverses only the incident leg of the same Beer–Lambert path.
+view_airmass(::ReflectedSun, g, b, T) = per_sounding(quantity(g,:viewing_airmass, 1), b, T)
+function view_airmass(::DirectSun, g, b, T)
+    view = per_sounding(quantity(g,:viewing_airmass, 0), b, T)
+    all(iszero, view) || throw(ArgumentError("direct_sun requires zero viewing air mass"))
+    return view
+end
+
+function check_spectral_support(grid, required, name; fixed=true)
+    lo,hi = required
+    tol = 16eps(maximum(abs,required))
+    label = fixed ? "fixed detector $name grid" : "$name grid"
+    first(grid) <= lo + tol && last(grid) >= hi - tol || throw(ArgumentError(
+        "$label $(extrema(grid)) must span $lo to $hi nm for ILS, wavelength calibration and Doppler"))
+end
+
+# An edge belongs to the interval immediately above it in the column.
+function profile_mode_weight(mode::ProfileMode, pressure)
+    row = searchsortedfirst(mode.basis.pressure_edges_hpa,pressure)-1
+    vectors = mode.basis.vectors
+    return 1 <= row <= size(vectors,1) ? vectors[row,mode.index] : 0.0
+end
+
+function archived_oco_pressure(g,species,pressure)
+    full_levels = scene_vector(Float64,optional(g,:oco_full_level_pressure_hpa,pressure))
+    length(full_levels)==length(pressure) && !isempty(full_levels) &&
+        all(p -> isfinite(p) && p > 0,full_levels) ||
+        throw(ArgumentError("archived OCO subcolumns need one positive full-level pressure per layer"))
+    species == "H2O" || return full_levels, maximum(full_levels)
+    haskey(g,"prior_vmr/H2O") || throw(ArgumentError("archived OCO water subcolumns need prior_vmr/H2O in dry-air mole fraction"))
+    vmr = prepared_vmr(g,"H2O")
+    length(vmr)==length(full_levels) && all(x -> isfinite(x) && x >= 0,vmr) ||
+        throw(ArgumentError("archived OCO water subcolumns need one finite nonnegative VMR per layer"))
+    effective_pressure = full_levels .* (1 .+ 4 .* vmr)
+    return effective_pressure, effective_pressure[argmax(full_levels)]
+end
+
+function archived_oco_layers(kind::ArchivedOCOSubcolumn,pressure,bottom)
+    lo, hi = kind.fractions .* bottom
+    return (lo .<= pressure) .& (pressure .<= hi)
+end
+
+profile_state_weight(state::State{ProfileMode},p) = profile_mode_weight(state.kind,p)
+profile_state_weight(state,p) = first(state.pressure_hpa) < p <= last(state.pressure_hpa)
+
+function pressure_mask(pressure,lower,upper)
+    selected = falses(length(pressure))
+    for k in eachindex(pressure)
+        selected[k] = lower < pressure[k] <= upper
+    end
+    return selected
+end
+
+check_line_sampling(::Nothing, λ, detector, telluric, window, states, priors, T) = nothing
+function check_line_sampling(line::PotassiumLine, λ, detector, telluric, window, states, priors, T)
+    lo, hi = detector_calibration_bounds_nm(λ,window,states,s->priors[s.id].upper,T)
+    width_state = findfirst(s -> s.kind isa PotassiumWidth,states)
+    min_lorentz = isnothing(width_state) ? line.lorentz_hwhm_nm : states[width_state].lower * 0.001
+    for factor in telluric
+        center = line.center_nm * factor
+        first(detector) <= center-hi <= center-lo <= last(detector) ||
+            throw(ArgumentError("no detector coverage at the shifted potassium line over the allowed Doppler and calibration range"))
+        first_cell = clamp(searchsortedlast(λ,center-hi),1,length(λ)-1)
+        last_cell = clamp(searchsortedlast(λ,center-lo),first_cell,length(λ)-1)
+        max_spacing = max(line.gaussian_hwhm_nm,min_lorentz) * factor + 4eps(center)
+        all(k -> λ[k+1]-λ[k] <= max_spacing,first_cell:last_cell) ||
+            throw(ArgumentError("use a finer spectral grid to resolve the potassium line profile"))
+    end
+end
+
+function spike_weights!(noise, y, g, w, d, selected, pixel, flags, footprint, is_fire)
+    available = has_sample(g,:spike_eof_score)
+    policy = w.spike_eof
+    !available && isnothing(policy) && return nothing
+    isempty(pixel) && throw(ArgumentError("SpikeEOF diagnostics require detector_pixel"))
+    n,b = size(noise)
+    # Scores, nominal sigmas and hard eligibility are all on the uncut detector grid.
+    function channels(values,key,FT)
+        x = bycolumn(values,length(d),FT)[selected,:]
+        size(x) == (n,b) || throw(DimensionMismatch("$key must match radiance"))
+        return x
+    end
+    score = available ? channels(sample(g,:spike_eof_score),:spike_eof_score,Float64) : fill(NaN,n,b)
+    has_nominal = has_sample(g,:noise_sigma_nominal)
+    has_usable = has_sample(g,:detector_usable)
+    if available && !isnothing(policy) && !(has_nominal && has_usable)
+        throw(ArgumentError("SpikeEOF reweighting requires noise_sigma_nominal and detector_usable"))
+    end
+    nominal = has_nominal ? channels(sample(g,:noise_sigma_nominal),:noise_sigma_nominal,eltype(noise)) : fill(eltype(noise)(NaN),n,b)
+    usable = has_usable ? channels(sample(g,:detector_usable),:detector_usable,Bool) : isfinite.(noise) .& (noise .> 0)
+    protected = falses(n)
+    if !isnothing(policy) && (!policy.fire_only || is_fire)
+        ids = get(policy.pixels,footprint) do
+            get(policy.pixels,0,())
+        end
+        issubset(ids,pixel) || throw(ArgumentError("protected pixels for $(w.id) are outside its selected detector IDs"))
+        protected .= in.(pixel,Ref(ids))
+    end
+    triggered = isfinite.(score) .& (score .> 6)
+    inflated = falses(n,b)
+    retained = falses(n,b)
+    for j in 1:b, i in 1:n
+        safe = usable[i,j] && isfinite(y[i,j]) && y[i,j] > 0 &&
+               isfinite(noise[i,j]) && noise[i,j] > 0 && isfinite(nominal[i,j]) && nominal[i,j] > 0
+        if available && !isnothing(policy) && !safe
+            noise[i,j] = Inf
+        elseif triggered[i,j] && safe
+            large = nominal[i,j] * 1e6
+            if !isnothing(policy)
+                if protected[i] && (isempty(flags) || iszero(flags[i]))
+                    # Only reverse the known SpikeEOF inflation. Preserve independently inflated weights.
+                    if isapprox(noise[i,j],large;rtol=1e-5)
+                        noise[i,j] = nominal[i,j]
+                    end
+                else
+                    noise[i,j] = max(noise[i,j],large)
+                end
+            end
+            inflated[i,j] = noise[i,j] >= large*(1-1e-5)
+            retained[i,j] = protected[i] && (isempty(flags) || iszero(flags[i])) &&
+                isapprox(noise[i,j],nominal[i,j];rtol=1e-5)
+        end
+    end
+    return (; score, nominal, usable, protected, triggered, inflated, retained, available)
+end
+
+prepare_window_transport(model::NonScattering, raw, window, context) = model
+prepare_window_transport(model, raw, window, context) =
+    PreparedTransport(model,prepare_transport(model,raw,window,context))
+
+# Built-in cross-section lookups return a fresh matrix per call. Inputs
+# supplied by other providers may be shared with the caller or transport.
+depth_matrix(::Type{T}, provider, depth) where T = Matrix{T}(depth)
+depth_matrix(::Type{T}, ::Union{AA.AbscoLUT,AA.InterpolationModel,AA.LineByLineModel},
+             depth::Matrix{T}) where T = depth
+
+# Accumulate vertical optical depth in layer order without copying a wavelength-by-layer slice.
+function sum_layer_depth!(destination,depth,selected)
+    fill!(destination,zero(eltype(destination)))
+    for k in eachindex(selected)
+        selected[k] || continue
+        @views destination .+= depth[:,k]
+    end
+    return destination
+end
+
+function read_window(g,w,states,::Type{T},sources; frame=0, footprint=0, sounding_id=0, is_fire=false) where T
+    λ = grid(g,:wavelength_nm)
+    marker = quantity(g,:fixed_detector_pixels,false)
+    marker isa Integer && marker in (0,1) || throw(ArgumentError("fixed_detector_pixels must be Boolean or 0/1"))
+    d = grid(g,:detector_nm; min_length=Bool(marker) ? 1 : 2)
+    mapped = optional(g,:detector_pixel,nothing)
+    Bool(marker) && isnothing(mapped) && throw(ArgumentError("fixed detector selection requires detector_pixel"))
+    if Bool(marker) || (w.fit_space isa LogRadianceSpace && !isnothing(mapped))
+        mapped isa AbstractVector{<:Integer} && length(mapped) == length(d) &&
+            first(mapped) > 0 && all(i -> mapped[i-1] < mapped[i],2:length(mapped)) ||
+            throw(ArgumentError("$(w.id) detector_pixel must be positive and strictly increasing, one ID per detector"))
+    end
+    sel = if Bool(marker)
+        first(d) <= w.range_nm[2] && w.range_nm[1] <= last(d) ||
+            throw(ArgumentError("fixed pixels for $(w.id) do not overlap the nominal wavelength interval"))
+        first(λ) <= first(d) && last(d) <= last(λ) ||
+            throw(ArgumentError("fine wavelength grid does not cover fixed detector centers"))
+        if w.instrument isa MeasuredResponse && has_sample(g,:ils_delta_nm)
+            delta = sample(g,:ils_delta_nm)
+            size(delta,2) == length(d) || throw(DimensionMismatch("ILS offsets must match the fixed detectors"))
+            widths = max.(abs.(delta[1,:]),abs.(delta[end,:]))
+            check_spectral_support(λ,(minimum(d.-widths),maximum(d.+widths)),"measured ILS")
+        end
+        eachindex(d)
+    else
+        findall(x->w.range_nm[1]<=x<=w.range_nm[2],d)
+    end
     isempty(sel) && throw(ArgumentError("windows.$(w.id).range_nm contains no detectors"))
-    R = instrument_response(w.instrument,g,λ,d,T)[sel,:]
-    y = bycolumn(sample(g,"radiance"),length(d),T)[sel,:]
-    noise = bycolumn(sample(g,"noise_sigma"),length(d),T)[sel,:]
+    measure = sources.measure
+    R = measure(:instrument_response) do
+        if g isa AbstractDict && length(sel) == length(d)
+            cached = optional(g,:response,nothing)
+            if cached isa CachedNativeResponse && eltype(cached.matrix) === T
+                size(cached.matrix) == (length(d),length(λ)) ||
+                    throw(DimensionMismatch("response must be detector × wavelength"))
+                return cached
+            end
+        end
+        matrix = instrument_response(w.instrument,g,λ,d,T)
+        return length(sel)==length(d) ? matrix : matrix[sel,:]
+    end
+    y = bycolumn(sample(g,:radiance),length(d),T)[sel,:]
+    noise = bycolumn(sample(g,:noise_sigma),length(d),T)[sel,:]
     size(y)==size(noise) || throw(DimensionMismatch("radiance and noise_sigma differ"))
     b = size(y,2)
-    solar_wl = haskey(g,"solar_wavelength_nm") ? grid(g,"solar_wavelength_nm") : λ
-    abs_wl = haskey(g,"absorption_wavelength_nm") ? grid(g,"absorption_wavelength_nm") : λ
-    solar = vec(T.(sample(g,"solar")))
-    length(solar)==length(solar_wl) && all(isfinite,solar) || throw(ArgumentError("solar table does not match its grid"))
-    pressure = vec(Float64.(optional(g,"pressure_hpa",Float64[])))
+    abs_wl = has_sample(g,:absorption_wavelength_nm) ? grid(g,:absorption_wavelength_nm) : λ
+    pressure = scene_vector(Float64,optional(g,:pressure_hpa,Float64[]))
     all(x -> isfinite(x) && x > 0, pressure) || throw(ArgumentError("pressure_hpa must contain positive finite layer pressures"))
     # Store only optical depths actually used by this window.
-    gas_states = filter(s->s.kind isa Union{GasScale,GasLogScale},states)
+    gas_states = filter(s->s.kind isa GasProfileState,states)
     gases = unique(vcat(w.fixed_gases,[s.species for s in gas_states]))
     τ = Dict{String,Matrix{T}}()
+    archived_layers = Dict{String,BitVector}()
+    archived_gases = Set(s.species for s in gas_states if s.kind isa ArchivedOCOSubcolumn)
+    layer_optics = get(sources,:layer_optics,FullLayerOptics())
+    subcolumns = supports_absco_subcolumns(layer_optics,sources.backend,T,sources.radiative_transfer,w,g,states) ?
+                 Dict{String,Matrix{T}}() : nothing
     for gas in gases
-        τ[gas] = Matrix{T}(depth_from(get(providers,gas,PreparedDepth()),g,gas,abs_wl,pressure))
+        binding = window_spectroscopy(g,sources,gas)
+        provider = spectroscopy_for_window(binding,abs_wl,gas)
+        if gas in archived_gases
+            lookup,bottom = archived_oco_pressure(g,gas,pressure)
+            for state in gas_states
+                state.species == gas || continue
+                chosen = archived_oco_layers(state.kind,lookup,bottom)
+                if !any(chosen)
+                    quantity(g,:native_band,0) != 0 && throw(InvalidSounding(:empty_oco_subcolumn))
+                    throw(ArgumentError("state $(state.id) contains no OCO pressure layers"))
+                end
+                archived_layers[state.id] = chosen
+            end
+            if subcolumns !== nothing
+                band = absco_subcolumn_band(binding,provider,abs_wl)
+                if band !== nothing
+                    masks = (archived_layers[s.id] for s in gas_states if s.species == gas)
+                    depth = measure(() -> archived_absco_subcolumns(provider,g,gas,abs_wl,lookup,masks,band),
+                        :gpu_subcolumn_spectroscopy)
+                    all(isfinite,depth) || throw(ArgumentError("invalid optical_depth/$gas in $(w.id)"))
+                    subcolumns[gas] = depth
+                    continue
+                end
+            end
+            τ[gas] = measure(() -> window_layer_depth(T,sources.backend,provider,g,gas,abs_wl,lookup,true), :layer_spectroscopy)
+        else
+            τ[gas] = measure(() -> window_layer_depth(T,sources.backend,provider,g,gas,abs_wl,pressure,false), :layer_spectroscopy)
+        end
         size(τ[gas])==(length(abs_wl),length(pressure)) && all(isfinite,τ[gas]) ||
             throw(ArgumentError("invalid optical_depth/$gas in $(w.id)"))
     end
+    transport = prepare_window_transport(sources.radiative_transfer,g,w,
+        (; states, wavelength_nm=λ, absorption_wavelength_nm=abs_wl, pressure_hpa=pressure,
+           optical_depth=τ, precision=T, backend=sources.backend, soundings=b,
+           frame, footprint, sounding_id, is_fire))
     fixed = zeros(T,length(abs_wl))
     coefficients = zeros(T,length(abs_wl),length(states))
     pressure_depth = zeros(T,length(abs_wl),0)
     curvature = similar(pressure_depth)
     edges = T[]
     pstate = findfirst(s->s.kind isa ReflectorPressure,states)
+    !isnothing(pstate) && is_archived_oco_atmosphere(g) &&
+        throw(ArgumentError("oco_v42_4 atmosphere is incompatible with a fitted reflecting boundary"))
     for gas in gases
+        if subcolumns !== nothing && haskey(subcolumns,gas)
+            columns = findall(s -> s.species == gas,states)
+            coefficients[:,columns] .= subcolumns[gas]
+            continue
+        end
         assigned = falses(length(pressure))
         for (j,s) in pairs(states)
             s.species == gas || continue
-            chosen = (s.pressure_hpa[1] .< pressure) .& (pressure .<= s.pressure_hpa[2])
+            if s.kind isa ProfileMode
+                weights = T[profile_mode_weight(s.kind,p) for p in pressure]
+                coefficient = Base.view(coefficients,:,j)
+                mul!(coefficient,τ[gas],weights)
+                all(isfinite,coefficient) ||
+                    throw(ArgumentError("profile mode $(s.id) has nonfinite optical depth in $T precision"))
+                # Modes perturb the reference, so their layers stay in fixed depth.
+                continue
+            end
+            chosen = if s.kind isa ArchivedOCOSubcolumn
+                archived_layers[s.id]
+            else
+                lower_hpa, upper_hpa = s.pressure_hpa
+                pressure_mask(pressure,lower_hpa,upper_hpa)
+            end
             any(chosen) || throw(ArgumentError("state $(s.id) contains no pressure layers"))
-            coefficients[:,j] = vec(sum(τ[gas][:,chosen];dims=2))
+            sum_layer_depth!(Base.view(coefficients,:,j),τ[gas],chosen)
             assigned .|= chosen
         end
         if !isnothing(pstate) && gas in w.fixed_gases
-            raw_edges = T.(sample(g,"pressure_edges_hpa"))
+            raw_edges = scene_vector(T,sample(g,:pressure_edges_hpa))
             length(raw_edges)==length(pressure)+1 && all(diff(raw_edges).>0) ||
                 throw(ArgumentError("pressure_edges_hpa must bracket each layer in increasing order"))
             if isempty(edges)
@@ -125,42 +462,110 @@ function read_window(g,w,states,::Type{T},providers) where T
             if haskey(g,"optical_depth_quadratic/$gas")
                 curvature .+= sample(g,"optical_depth_quadratic/$gas")
             end
-        else
-            fixed .+= vec(sum(τ[gas][:,.!assigned];dims=2))
+        elseif !(gas in archived_gases)
+            fixed .+= sum_layer_depth!(similar(fixed),τ[gas],.!assigned)
         end
     end
     !isnothing(pstate) && isempty(edges) && throw(ArgumentError("reflector_pressure needs fixed gas layer optics"))
+    surface_pressure = Float64(quantity(g,:surface_pressure_hpa,NaN))
+    surface_optical_depth = nothing
+    if !isnothing(pstate) && effective_oxygen_path(states[pstate].kind)
+        state = states[pstate]
+        upper = quantity(g,"prior_upper/$(state.id)",NaN)
+        mean = quantity(g,"prior_mean/$(state.id)",NaN)
+        expected = min(state.upper,reflector_limit(state.kind,surface_pressure))
+        surface_pressure==last(sample(g,:pressure_edges_hpa)) && surface_pressure==mean && upper==expected ||
+            throw(ArgumentError("effective O₂ path pressure needs the physical surface edge, a Met-centered prior and the declared upper bound"))
+        last(edges) < T(upper) < Inf ||
+            throw(InvalidSounding(:incompatible_effective_oxygen_pressure))
+        model = spectroscopy_for_window(sources.spectroscopy["O2"],abs_wl,"O2")
+        slab = measure(:layer_spectroscopy) do
+            effective_oxygen_slab(model,abs_wl,surface_pressure,upper,last(sample(g,:temperature_k)),
+                                  quantity(g,:near_surface_specific_humidity,NaN),last(prepared_vmr(g,"O2")))
+        end
+        all(x -> isfinite(x) && x>=0, slab) ||
+            throw(ArgumentError("invalid effective O₂ path optical depth"))
+        surface_line = !isnothing(w.potassium) && w.potassium.plane isa SurfaceSIF
+        if w.emission isa SurfaceSIF || surface_line
+            # A source at ground level sees the full physical Met column on
+            # the viewing path, even when the fitted O₂ reflector is elsewhere.
+            surface_optical_depth = fixed .+ vec(sum(pressure_depth;dims=2))
+        end
+        edges = [edges; T(upper)]
+        pressure_depth = hcat(pressure_depth,T.(slab))
+        curvature = hcat(curvature,zeros(T,length(slab)))
+    end
     ref = sum(w.range_nm)/2
     centered(x) = T.(x .- ref)
-    emission = T.(optional(g,"sif_shape",ones(T,length(λ))))
-    length(emission)==length(λ) || throw(DimensionMismatch("sif_shape must use wavelength_nm"))
+    # File-backed scenes and the typed interface agree on unit amplitude at
+    # the reporting wavelength. A typed table keeps its own terrestrial grid.
+    emission_wl,emission = if w.sif_shape isa TabulatedShape
+        w.sif_shape.wavelength_nm,T.(w.sif_shape.values)
+    elseif w.sif_shape isa FlatShape
+        λ,ones(T,length(λ))
+    else
+        λ,scene_vector(T,optional(g,:sif_shape,ones(T,length(λ))))
+    end
+    length(emission)==length(emission_wl) && all(isfinite,emission) || throw(ArgumentError("invalid sif_shape samples"))
     # A tabulated shape must be supplied normalized at the recipe reporting wavelength.
-    if haskey(g,"sif_shape") && !(w.emission isa NoEmission)
-        r = quantity(g,"sif_reference_nm",NaN)
+    if w.fit_space isa LogRadianceSpace && w.emission isa ApparentSIF
+        all(isone,emission) || throw(ArgumentError("$(w.id) log_radiance requires a flat unit sif_shape"))
+    elseif isnothing(w.sif_shape) && has_sample(g,:sif_shape) && !(w.emission isa NoEmission)
+        r = quantity(g,:sif_reference_nm,NaN)
         r ≈ w.reference_nm || throw(ArgumentError("sif_reference_nm must equal windows.$(w.id).reference_nm"))
     end
-    geom(k,dflt) = per_sounding(quantity(g,k,dflt),b,T)
-    sun = geom("incident_airmass",1)
-    view = geom("viewing_airmass",1)
+    sun = per_sounding(quantity(g,:incident_airmass, 1), b, T)
+    view = view_airmass(w.path, g, b, T)
     all(>=(0),sun) && all(>=(0),view) || throw(ArgumentError("negative optical path air mass"))
     all(>(0),sun .+ view) || throw(ArgumentError("total optical air mass must be positive"))
     # Compute the translation in double precision before converting centered wavelengths.
-    tel = per_sounding(quantity(g,"telluric_doppler_factor",1),b,Float64)
-    sol = tel .* per_sounding(quantity(g,"solar_doppler_factor",1),b,Float64)
+    tel, sol = prepared_doppler_factors(g,b)
     all(>(0),tel) && all(>(0),sol) || throw(ArgumentError("nonpositive Doppler factor"))
-    priors = Dict(s.id=>(mean=Float64(optional(g,"prior_mean/$(s.id)",s.mean)),
-                         sigma=Float64(optional(g,"prior_sigma/$(s.id)",s.sigma)),
-                         upper=Float64(optional(g,"prior_upper/$(s.id)",s.upper))) for s in states)
-    dry = Float64.(optional(g,"dry_air_column",Float64[]))
-    vmr = Dict(gas=>Float64.(sample(g,"prior_vmr/$gas")) for gas in gases if haskey(g,"prior_vmr/$gas"))
+    dry = scene_vector(Float64,optional(g,:dry_air_column,Float64[]))
+    vmr = Dict{String,Vector{Float64}}(gas=>scene_vector(Float64,prepared_vmr(g,gas)) for gas in gases if has_prepared_vmr(g,gas))
     if !isempty(vmr)
-        length(dry) == length(pressure) && all(x -> isfinite(x) && x >= 0, dry) && sum(dry)>0 ||
+        length(dry) == length(pressure) && all(isfinite,dry) && sum(dry)>0 ||
             throw(ArgumentError("dry_air_column must give finite layer columns with positive total"))
+        (is_archived_oco_atmosphere(g) || all(>=(0),dry)) ||
+            throw(ArgumentError("negative dry-air layer weights require oco_atmosphere = \"oco_v42_4\""))
         all(v -> length(v)==length(dry) && all(x -> isfinite(x) && x >= 0, v),values(vmr)) ||
             throw(ArgumentError("prior_vmr must contain finite mole fractions by layer"))
     end
-    (;w,states,ref,λ=centered(λ),d=centered(d[sel]),solar_wl=centered(solar_wl),abs_wl=centered(abs_wl),
-      solar,emission,R,y,noise,pressure,dry,vmr,priors,water_anchor=Float64(quantity(g,"h2o_anchor_kg_m2",1)),
+    context = PreparedPriorContext(g,pressure,dry,vmr,sources.spectroscopy,coefficients,states,Int(frame),Int(footprint),Int64(sounding_id))
+    priors = Dict{String,ResolvedPrior}(s.id=>resolve_state_prior(s,context) for s in states
+                                       if emission_state_enabled(s,w.emission,!isnothing(w.potassium)))
+    calibrated = any(s -> s.kind isa WavelengthCalibration,states)
+    if calibrated
+        detector_calibration_bounds_nm(λ,w,states,s->priors[s.id].upper,T)
+    end
+    if w.sif_shape isa TabulatedShape && !(w.emission isa NoEmission) && !all(==(first(emission)),emission)
+        bounds = spectral_support(λ,w,states,s->priors[s.id].upper,tel,T)
+        check_spectral_support(emission_wl,bounds,"SIF shape";fixed=false)
+    end
+    check_line_sampling(w.potassium,λ,d[sel],tel,w,states,priors,T)
+    solar_wl, solar = measure(() -> solar_table(sources.solar, g, w, λ, states, priors, sol, T), :solar_spectrum)
+    centered_solar_wl = centered(solar_wl)
+    check_centered_solar_grid(sources.solar,centered_solar_wl)
+    if Bool(marker) || calibrated
+        # Flat or unused inputs have no spectral edge dependence.
+        varies(x) = !isempty(x) && !all(==(first(x)),x)
+        if varies(solar)
+            check_spectral_support(solar_wl, solar_spectral_support(λ,w,states,priors,sol,T), "solar"; fixed=Bool(marker))
+        end
+        if varies(fixed) || any(varies,eachcol(coefficients)) || any(varies,eachcol(pressure_depth)) ||
+           any(varies,eachcol(curvature))
+            check_spectral_support(abs_wl, spectral_support(λ,w,states,s->priors[s.id].upper,tel,T), "gas"; fixed=Bool(marker))
+        end
+    end
+    pixel = isnothing(mapped) ? Int[] : scene_vector(Int,mapped[sel])
+    detector_ids = isempty(pixel) ? sel : pixel
+    flag = has_sample(g,:detector_flag) ? scene_vector(Int,sample(g,:detector_flag)[sel]) : Int[]
+    spike = spike_weights!(noise,y,g,w,d,sel,pixel,flag,footprint,is_fire)
+    native_band = Int(quantity(g,:native_band,0))::Int
+    radiance_scale = Float64(quantity(g,:radiance_scale_photons,NaN))::Float64
+    (;w,states,transport,ref,pixel,detector_ids,detector_nm=d[sel],flag,spike,native_band,radiance_scale,λ=centered(λ),d=centered(d[sel]),solar_wl=centered_solar_wl,abs_wl=centered(abs_wl),
+      solar,emission,emission_wl=centered(emission_wl),R,y,noise,pressure,dry,vmr,priors,archived_layers,water_anchor=Float64(quantity(g,:h2o_anchor_kg_m2,1)),
+      surface_pressure_hpa=surface_pressure,surface_optical_depth,
       fixed,coefficients,pressure_depth,curvature,edges,sun,view,tel=T.(tel),sol=T.(sol),
       tel_offset=T.(ref .* (1 .- tel)),sol_offset=T.(ref .* (1 .- sol)))
 end
@@ -175,37 +580,154 @@ function connected_windows(windows)
     end
     sort!(groups;by=first)
 end
-function read_sounding(node,r,T,frame,footprint,providers)
-    data = map(r.windows) do w
-        haskey(node,"windows/$(w.id)") || throw(ArgumentError("scene lacks windows/$(w.id)"))
-        states = window_states(r, w)
-        read_window(subgroup(node,"windows/$(w.id)"),w,states,T,providers)
+function scene_window(w, is_fire)
+    emission = is_fire ? NoEmission() : w.emission
+    potassium = !is_fire && !isnothing(w.potassium) && w.potassium.fire_only ? nothing : w.potassium
+    return Window(w.id,w.range_nm,w.reference_nm,w.polynomial,w.continuum,emission,w.states,
+                  w.fixed_gases,w.instrument,w.path,potassium,w.spike_eof,w.fit_space,w.sif_shape,w.detector_offsets)
+end
+
+# Switch emission columns without recomputing spectroscopy, ILS or observation weights.
+emission_state_enabled(s,emission,fit_width) =
+    (fit_width || !(s.kind isa PotassiumWidth)) && (!(emission isa NoEmission) || !(s.kind isa RelativeSIF))
+
+default_width(::Nothing) = Val(false)
+default_width(::PotassiumLine) = Val(true)
+function select_potassium_model(data,window,emission,line; fit_width=default_width(line))
+    # A Boolean keyword is supported for callers that choose the width explicitly.
+    width = fit_width isa Val ? fit_width : fit_width ? Val(true) : Val(false)
+    return select_potassium_model(data,window,emission,line,width)
+end
+
+function select_potassium_model(data,window,emission,line,::Val{FitWidth}) where FitWidth
+    keep_state(s) = emission_state_enabled(s,emission,FitWidth)
+    states = filter(keep_state,data.states)
+    same_states = length(states) == length(data.states)
+    if same_states && data.w.emission === emission && data.w.potassium === line
+        return data
     end
-    groups = map(connected_windows(r.windows)) do ix
+    ids = same_states ? window.states : String[s.id for s in states]
+    active = Window(window.id,window.range_nm,window.reference_nm,window.polynomial,window.continuum,
+                    emission,ids,window.fixed_gases,window.instrument,window.path,line,window.spike_eof,window.fit_space,window.sif_shape,window.detector_offsets)
+    coefficients = same_states ? data.coefficients : data.coefficients[:,findall(keep_state,data.states)]
+    return (; data..., w=active, states, coefficients)
+end
+
+function fire_marker(node)
+    value = quantity(node,"is_fire",false)
+    value isa Integer && value in (0,1) || throw(ArgumentError("sounding is_fire must be 0 or 1"))
+    return !iszero(value)
+end
+
+function read_sounding(node,r,T,frame,footprint,sources; sounding_id=0, is_fire=false,
+                       quality_flag=quantity(node,"quality_flag",quantity(node,"l1b_sounding_quality_flag",0)))
+    opened = node isa Union{Group,File} ? Group[] : nothing
+    try
+        windows = map(r.windows) do w
+            path = "windows/$(w.id)"
+            haskey(node,path) || throw(ArgumentError("scene lacks $path"))
+            input = subgroup(node,path)
+            isnothing(opened) || push!(opened,input)
+            return input
+        end
+        return read_sounding_windows(windows,r,T,frame,footprint,sources;sounding_id,is_fire,quality_flag)
+    finally
+        isnothing(opened) || foreach(close,opened)
+    end
+end
+
+function read_sounding_windows(windows,r,T,frame,footprint,sources; sounding_id, is_fire, quality_flag)
+    data = map(r.windows,windows) do w, input
+        check_transport(r.radiative_transfer,w,r.detection)
+        states = window_states(r, w)
+        active = scene_window(w,is_fire)
+        screened = haskey(r.detection,w.id)
+        # Keep the line-ready optics for the screen, even on unclassified soundings.
+        input_window = screened ? w : active
+        raw = read_window(input,input_window,states,T,sources;frame,footprint,sounding_id,is_fire)
+        full = (; raw..., sif_requested=!(w.emission isa NoEmission))
+        normal = select_potassium_model(full,w,active.emission,active.potassium)
+        screened ? (; normal..., potassium_template=full) : normal
+    end
+    groups = map(connected_windows([d.w for d in data])) do ix
         Tuple(data[i] for i in ix)
     end
-    SpectralScene(groups,frame,footprint)
+    SpectralScene(PreparedWindowGroups(groups,T),frame,footprint,Int64(sounding_id),UInt64(quality_flag),:ready,is_fire)
 end
-"""Read prepared spectra, validate dimensions, and build the independent or joint window groups."""
-function prepare(recipe::Recipe,path::AbstractString; precision=Float64, backend=CPU(), spectroscopy=recipe.spectroscopy)
-    providers = prepare_spectroscopy(spectroscopy, backend)
+
+prepare_sources(recipe, spectroscopy, backend; measure=unmeasured,native=false,layer_optics=FullLayerOptics()) =
+    (; spectroscopy=prepare_spectroscopy(spectroscopy, backend; native), solar=prepare_solar(recipe.solar),
+       recipe.radiative_transfer, backend, measure, layer_optics)
+
+native_layer_optics(run) = FullLayerOptics()
+native_layer_optics(run::Run) = native_layer_optics(run.layer_optics,run.recipe)
+native_layer_optics(optics::FullLayerOptics,recipe) = optics
+native_layer_optics(optics::ArchivedAbscoSubcolumnOptics,recipe) =
+    any(s -> s.sequence isa PreviousAccepted,recipe.states) ? FullLayerOptics() : optics
+
+"""Read spectra and resolve their base priors. `retrieve_batch` applies sequence updates in acquisition order."""
+function prepare(recipe::Recipe,path::AbstractString; precision=Float64, backend=CPU(), spectroscopy=recipe.spectroscopy, fire_sounding_ids=Set{Int64}())
+    sources = prepare_sources(recipe, spectroscopy, backend)
+    function from_node(node)
+        id = Int64(quantity(node,"sounding_id",0))
+        flagged = fire_marker(node) || id in fire_sounding_ids
+        read_sounding(node,recipe,precision,Int(quantity(node,"frame",0)),Int(quantity(node,"footprint",0)),
+                      sources;sounding_id=id,is_fire=flagged)
+    end
     h5open(path,"r") do f
         if haskey(f,"soundings")
-            return map(sort(collect(keys(subgroup(f,"soundings"))))) do key
-                node = subgroup(f,"soundings/$key")
-                read_sounding(node,recipe,precision,Int(quantity(node,"frame",0)),Int(quantity(node,"footprint",0)),providers)
+            scenes = with_subgroup(f,"soundings") do soundings
+                map(sort!(collect(keys(soundings)))) do key
+                    with_subgroup(from_node,soundings,key)
+                end
             end
+            if any(s -> s.sequence isa PreviousAccepted,recipe.states)
+                sort!(scenes; by=s -> (s.frame,s.footprint))
+            end
+            return scenes
         end
-        [read_sounding(f,recipe,precision,0,0,providers)]
+        [from_node(f)]
     end
 end
-prepare(r::Run) = prepare(r.recipe,r.scene;precision=r.precision,backend=r.backend)
 
+unmeasured(f,stage) = f()
+function visit_native_scenes end
 
+function visit_scenes(f, r::Run, path::AbstractString; worker=_ -> identity,measure=unmeasured,check_selection=no_selection_check)
+    scenes = measure(() -> prepare(r.recipe,path;precision=r.precision,backend=r.backend,fire_sounding_ids=r.fire_sounding_ids),:prepare_scene)
+    foreach(f ∘ worker(0),scenes)
+end
+
+no_selection_check(ids,frames,footprints) = nothing
+
+function visit_scenes(f, r, input::OCOInput; worker=_ -> identity,measure=unmeasured,
+                      check_selection=no_selection_check,cache_instrument_response=false)
+    applicable(visit_native_scenes,f,r,input) ||
+        throw(ArgumentError("load InstrumentOperator to read native OCO L1B and Met"))
+    visit_native_scenes(f,r,input;worker,measure,check_selection,cache_instrument_response)
+end
+
+prepare(r::Run) = prepare_input(r,r.scene)
+prepare_input(r,path::AbstractString) = prepare(r.recipe,path;precision=r.precision,backend=r.backend,fire_sounding_ids=r.fire_sounding_ids)
+function prepare_input(r,input::OCOInput)
+    scenes = SpectralScene[]
+    visit_scenes(s -> push!(scenes,s),r,input)
+    # Ready and rejected soundings can have different window layouts. Keep their
+    # observed types so retrieving the collection specializes on those layouts.
+    isempty(scenes) && return scenes
+    variants = typeof.(unique(typeof,scenes))
+    return collect(Union{variants...},scenes)::Vector{<:SpectralScene}
+end
+
+"""Prepare selected native OCO spectra for inspection or paired-model studies."""
+function prepare(r::Recipe,input::OCOInput;precision=Float64,backend::Union{CPU,NVIDIA}=CPU(),fire_sounding_ids=())
+    precision in (Float32,Float64) || throw(ArgumentError("precision must be Float32 or Float64"))
+    return prepare_input((;recipe=r,precision,backend,fire_sounding_ids=checked_fire_ids(collect(fire_sounding_ids))),input)
+end
 
 """Prepare in-memory instrument data. Keys are window IDs, values map scene dataset paths to arrays."""
 function prepare(r::Recipe, windows::AbstractDict; precision=Float64, frame=0, footprint=0,
-                 backend=CPU(), spectroscopy=r.spectroscopy)
+                 backend=CPU(), spectroscopy=r.spectroscopy, sounding_id=0, is_fire::Bool=false)
     node = Dict("windows/$id"=>data for (id,data) in pairs(windows))
-    read_sounding(node,r,precision,frame,footprint,prepare_spectroscopy(spectroscopy,backend))
+    read_sounding(node,r,precision,frame,footprint,prepare_sources(r,spectroscopy,backend);sounding_id,is_fire)
 end

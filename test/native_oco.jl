@@ -1,0 +1,918 @@
+# Standalone: julia --project=test test/native_oco.jl
+# Set IMAP_OCO_L1B and IMAP_OCO_MET to replay frames 5305–5306, all eight
+# footprints of 58704a, against an independent read of its unmodified products.
+module NativeOCOCheck
+using HDF5: h5open, attributes, API
+import IMAPDOAS as I
+using IMAPDOAS: read_run, prepare, run_retrieval
+import InstrumentOperator
+using SparseArrays: SparseMatrixCSC, nonzeros, sparse
+using Printf: @sprintf
+using Test
+import JET
+import TOML
+
+@testset "Measured ILS weights on contiguous detector intervals" begin
+    for T in (Float32,Float64)
+        λ, d = T.(1:5), T[2,3]
+        R = sparse(T[0.25 0.8 -0.05 0 0; 0 0.4 0.6 0 0])
+        x = reshape(T.(1:10),5,2)
+        y = zeros(T,2,2)
+        op = I.backend_response(I.CPU(),I.MeasuredResponse(),R,λ,d)
+        @test op isa InstrumentOperator.CompactVariableKernelInstrument
+        @test I.convolve_response!(y,op,x) ≈ R*x
+        @test I.backend_response(I.CPU(),I.PreparedResponse(),R,λ,d) === R
+        @test_throws DimensionMismatch I.backend_response(I.CPU(),I.MeasuredResponse(),R,λ,d[1:1])
+        R[1,1] = T(0.1)
+        next = I.backend_response(I.CPU(),I.MeasuredResponse(),R,λ,d)
+        @test I.convolve_response!(y,next,x) ≈ R*x
+    end
+    # A duplicate plus a hole has the same first/last indices and count as
+    # a contiguous row. Keep its original sparse multiplication semantics.
+    R = SparseMatrixCSC(1,4,[1,2,4,4,5],[1,1,1,1],[0.1,0.2,0.3,0.4])
+    @test I.backend_response(I.CPU(),I.MeasuredResponse(),R,collect(1.0:4.0),[2.0]) === R
+end
+
+@testset "Editable measured ILS design selects compact and sparse convolution" begin
+    for T in (Float32,Float64)
+        λ, d = T.(1:5), T[2,3]
+        R = sparse(T[0.25 0.75 0 0 0; 0 0.4 0.6 0 0])
+        instrument = I.MeasuredResponse()
+        x = reshape(T.(1:10),5,2)
+        y = zeros(T,2,2)
+        compact = @inferred I.design_response(I.CPU(),instrument,R,λ,d)
+        @test compact.operator isa InstrumentOperator.CompactVariableKernelInstrument
+        @test I.convolve_response!(y,compact,x) ≈ R*x
+        R[1,1] = T(0.125)
+        R[1,4] = T(0.125)
+        fallback = @inferred I.design_response(I.CPU(),instrument,R,λ,d)
+        @test typeof(fallback) === typeof(compact)
+        @test fallback.operator === R
+        @test I.convolve_response!(y,fallback,x) == R*x
+    end
+end
+
+@testset "Bounded lifetime of native worker results" begin
+    run_ordered = Base.get_extension(I,:IMAPDOASInstrumentOperatorExt).deliver_in_order
+    weak = WeakRef[]
+    arrivals = Int[]
+    start_job(i) = Threads.@spawn fill(i,1024)
+    n = max(64,4 * (Threads.nthreads(:default)+3))
+    run_ordered(start_job,1:n,3) do data
+        push!(weak,WeakRef(data))
+        push!(arrivals,first(data))
+        if length(arrivals) == n
+            GC.gc(true)
+            # Each scheduler thread may still reference its most recently run task.
+            @test count(w -> !isnothing(w.value),weak) <= 2 * (Threads.nthreads(:default)+3)
+        end
+    end
+    @test arrivals == 1:n
+
+    finished = Threads.Atomic{Int}(0)
+    function slow(i)
+        Threads.@spawn begin
+            sleep(i == 1 ? 0.001 : 0.02)
+            Threads.atomic_add!(finished,1)
+            return i
+        end
+    end
+    @test_throws "writer failed" run_ordered(_ -> error("writer failed"),slow,1:8,3)
+    @test finished[] == 3
+end
+
+# A recipe-controlled solar feature and terrestrial line keep the ingestion test
+# offline. The real-file mode tests L1B/Met and ILS parity, not an operational SIF product.
+function recipe_files(dir)
+    write(joinpath(dir,"solar.108"), @sprintf("%3d%13.6f%9.5f%9.5f%9.5f%9.5f%9.5f%9.5f",
+          26, 1e7/769.90, 0.42, 0.37, 0.10, 0.12, 0.20, 0.22) * "\n")
+    write(joinpath(dir,"oxygen.par"), rpad(@sprintf("%2d1%12.6f%10.3e%10.3e%5.3f%5.3f%10.3f%4.2f%8.5f",
+          7, 1e7/770.10, 1e-26, 1.0, 0.06, 0.09, 100., 0.7, 0.0),160) * "\n")
+    write(joinpath(dir,"science.toml"), """
+        recipe_version = 1
+        [solar]
+        source = "toon"
+        file = "solar.108"
+        [spectroscopy.O2]
+        source = "hitran"
+        file = "oxygen.par"
+        edition = "HITRAN2024"
+        [windows.a]
+        range_nm = [769.0, 771.0]
+        reference_nm = 771.0
+        continuum_degree = 1
+        instrument = "measured"
+        emission = "apparent"
+        fixed_gases = ["O2"]
+        """)
+end
+
+function write_run(dir, l1, met, frames, fps; atmosphere=nothing, workers=nothing)
+    recipe_files(dir)
+    config = Dict("run_version"=>1, "recipe"=>"science.toml", "output"=>"out.h5",
+        "oco"=>Dict("l1b"=>l1, "met"=>met, "frames"=>frames,"footprints"=>fps,
+                    "grid_step_nm"=>0.002,"pixel_ranges"=>Dict("a"=>[780,833])))
+    isnothing(atmosphere) || (config["oco"]["atmosphere"] = atmosphere)
+    isnothing(workers) || (config["oco"]["workers"] = workers)
+    path = joinpath(dir,"run.toml")
+    open(io -> TOML.print(io,config),path,"w")
+    return read_run(path)
+end
+
+function offline_l1(path; frames=2)
+    nf, np, pixels = 8, frames, 1016
+    ids = [2025071511271900 + 10*t + fp for fp in 1:nf,t in 1:np]
+    h5open(path,"w") do h
+        h["SoundingGeometry/sounding_id"] = ids
+        quality = zeros(UInt64,nf,np)
+        quality[8,2] = 1
+        h["SoundingGeometry/sounding_qual_flag"] = quality
+        h["FootprintGeometry/footprint_o2_qual_flag"] = zeros(Int32,nf,np)
+        h["SoundingGeometry/sounding_zenith"] = [13.0 + fp/4 + t for fp in 1:nf, t in 1:np]
+        h["SoundingGeometry/sounding_solar_zenith"] = [49.0 - fp/3 - t for fp in 1:nf, t in 1:np]
+        h["SoundingGeometry/sounding_relative_velocity"] = [230.0 - 56fp + t for fp in 1:nf,t in 1:np]
+        h["SoundingGeometry/sounding_solar_relative_velocity"] = [-130.0 - 8fp - t for fp in 1:nf,t in 1:np]
+        h["SoundingGeometry/sounding_latitude"] = [-40.0 + 10fp + t for fp in 1:nf,t in 1:np]
+        h["SoundingGeometry/sounding_altitude"] = [-100.0 + 400fp + 30t for fp in 1:nf,t in 1:np]
+        h["Metadata/MaxMS"] = [7.0e20]
+        h["InstrumentHeader/measureable_signal_max_observed"] = [8.8e20]
+        coef = zeros(3,nf,1)
+        for fp in 1:nf
+            coef[:,fp,1] = [0.7600 + fp*1e-7, 1.24e-5, -1e-11]
+        end
+        h["InstrumentHeader/dispersion_coef_samp"] = coef
+        flags = zeros(Int16,pixels,nf,1)
+        flags[800,:,:] .= 2
+        h["InstrumentHeader/bad_sample_list"] = flags
+        knots = [-0.070,-0.038,-0.012,0.008,0.031,0.066]
+        h["InstrumentHeader/ils_delta_lambda"] = repeat(knots ./ 1000, 1, pixels,nf,1)
+        h["InstrumentHeader/ils_relative_response"] = repeat([0.,0.15,0.7,1.,0.33,0.],1,pixels,nf,1)
+        h["InstrumentHeader/snr_coef"] = [k==1 ? 0.052+fp/3000 : 0.12+p/1e5
+                                           for k in 1:2,p in 1:pixels,fp in 1:nf,b in 1:1]
+        scale = [3e19 + fp*1e18 + t*4e17 for fp in 1:nf,t in 1:np]
+        radiance = [scale[fp,t] * (0.82 - 0.09*exp(-((p-800)/3.2)^2) + p*1e-5)
+                    for p in 1:pixels,fp in 1:nf,t in 1:np]
+        radiance[808,1,2] = NaN
+        radiance[812,2,1] = 9e20
+        radiance[813,2,1] = 7.5e20  # exceeds noise normalization but falls below saturation
+        h["SoundingMeasurements/radiance_o2"] = radiance
+        h["SoundingMeasurements/rad_continuum_o2"] = scale
+    end
+    return ids
+end
+
+function offline_met(path, ids; reduced, invalid=:none, surface_bands=1)
+    # Deliberately reverse frame order, so index-by-index matching gives the wrong profile.
+    metids = reverse(ids;dims=2)
+    invalid == :duplicate && (metids[1,1] = metids[1,2])
+    invalid == :absent && (metids[1,1] += 500)
+    nf, nt = size(ids)
+    pressure = [p + 35fp + 400*(nt+1-j) for p in (1800.,31000.,80200.), fp in 1:nf, j in 1:nt]
+    h5open(path,"w") do h
+        key(p) = reduced ? replace(p,'/'=>'_') : p
+        if reduced
+            h["SoundingGeometry_sounding_id_Date"] = Int32.(div.(metids .- 2_000_000_000_000_000,1_000_000))
+            h["SoundingGeometry_sounding_id_Time"] = Int32.(mod.(metids,1_000_000))
+        else
+            h["SoundingGeometry/sounding_id"] = metids
+        end
+        h[key("Meteorology/vector_pressure_levels_met")] = pressure
+        h[key("Meteorology/temperature_profile_met")] = [204+14k+fp+t for k in 1:3,fp in 1:nf,t in 1:nt]
+        h[key("Meteorology/specific_humidity_profile_met")] = [1e-4*k*(fp+t) for k in 1:3,fp in 1:nf,t in 1:nt]
+        h[key("FootprintMeteorology/footprint_surface_pressure_met")] =
+            [98400.0+20fp+300j+40(b-1) for b in 1:surface_bands,fp in 1:nf,j in 1:nt]
+    end
+end
+
+function check_scene(scene,h,m,metids)
+    fp,t = scene.footprint, scene.frame
+    id = h["SoundingGeometry/sounding_id"][fp,t]
+    @test scene.sounding_id == id
+    quality = h["SoundingGeometry/sounding_qual_flag"][fp,t]
+    @test scene.quality_flag == quality
+    if !iszero(quality)
+        @test scene.status == :l1_quality
+        @test isempty(scene.groups)
+        return
+    end
+    @test scene.status == :ready
+    metfp,mt = Tuple(only(findall(==(id),metids)))
+    grouped = haskey(m,"Meteorology")
+    metkey(k) = grouped ? k : replace(k,'/'=>'_')
+    pressure = m[metkey("Meteorology/vector_pressure_levels_met")][:,metfp,mt]
+    q = m[metkey("Meteorology/specific_humidity_profile_met")][:,metfp,mt]
+    psurf = m[metkey("FootprintMeteorology/footprint_surface_pressure_met")][1,metfp,mt]
+    w = only(only(scene.groups))
+    @test w.pressure ≈ pressure ./ 100
+    @test w.vmr["O2"] ≈ fill(0.2095,length(pressure))
+    edges = vcat(max(0.,1.5*pressure[1]-pressure[2]/2), (pressure[2:end] .+ pressure[1:end-1])./2, psurf)
+    expected_dry = (1 .- q) .* diff(edges) .* (6.02214076e23/0.0289647/9.80665/1e4)
+    @test w.dry ≈ expected_dry rtol=5e-5
+    p = 780:833
+    @test w.pixel == p
+    coef = Float64.(h["InstrumentHeader/dispersion_coef_samp"][:,fp,1])
+    wave = [1000*sum(coef[j]*pixel^(j-1) for j in eachindex(coef)) for pixel in p]
+    @test w.d .+ w.ref ≈ wave atol=2e-11
+    raw = h["SoundingMeasurements/radiance_o2"][p,fp,t]
+    radiance_scale = h["SoundingMeasurements/rad_continuum_o2"][fp,t]
+    @test w.radiance_scale == radiance_scale
+    flags = h["InstrumentHeader/bad_sample_list"][p,fp,1]
+    @test w.flag == flags
+    saturation_field = "InstrumentHeader/measureable_signal_max_observed"
+    saturation = haskey(h,saturation_field) ? h[saturation_field][1] : Inf
+    good = (flags .== 0) .& isfinite.(raw) .& (0 .< raw .< saturation)
+    @test vec(isfinite.(w.noise)) == good
+    @test w.y[good,1] ≈ raw[good] ./ radiance_scale rtol=2e-7
+    maxms = Float64(h["Metadata/MaxMS"][1])
+    snr = Float64.(h["InstrumentHeader/snr_coef"][:,p,fp,1])
+    sigma = maxms/100 .* sqrt.(abs.(raw[good]) .* (100/maxms) .* snr[1,good].^2 .+ snr[2,good].^2)
+    @test w.noise[good,1] ≈ sigma ./ radiance_scale rtol=2e-7
+    sc = Float64(h["SoundingGeometry/sounding_relative_velocity"][fp,t])
+    sun = Float64(h["SoundingGeometry/sounding_solar_relative_velocity"][fp,t])
+    @test only(w.sun) ≈ inv(cosd(Float64(h["SoundingGeometry/sounding_solar_zenith"][fp,t])))
+    @test only(w.view) ≈ inv(cosd(Float64(h["SoundingGeometry/sounding_zenith"][fp,t])))
+    @test only(w.tel) ≈ 1 - sc/299792458
+    @test only(w.sol) ≈ (1 - sc/299792458)*(1 + sun/299792458)
+    # Compare an ILS zeroth and first moment against quadrature on the measured
+    # native knots. The interpolated operator integrates on a distinct 0.002 nm grid.
+    @test w.R * ones(length(w.λ)) ≈ ones(length(p)) atol=1e-9
+    moment = w.R * w.λ .+ w.ref
+    for j in (1, length(p)÷2, length(p))
+        δ = Float64.(h["InstrumentHeader/ils_delta_lambda"][:,p[j],fp,1]) .* 1000
+        v = Float64.(h["InstrumentHeader/ils_relative_response"][:,p[j],fp,1])
+        Δ = diff(δ)
+        area = sum(Δ .* (v[1:end-1] .+ v[2:end]) ./ 2)
+        firstmoment = sum(Δ .* (δ[1:end-1].*(2v[1:end-1].+v[2:end]) .+ δ[2:end].*(v[1:end-1].+2v[2:end])))/6
+        @test moment[j] ≈ wave[j] + firstmoment/area atol=0.0003
+    end
+end
+
+function compare_heritage(scenes)
+    fixture = joinpath(@__DIR__,"..","examples","oco2","golden_scene.h5")
+    h5open(fixture) do golden
+        for scene in filter(s -> s.footprint == 4, scenes)
+            node = golden[@sprintf("soundings/%06d",scene.frame)]
+            @test read(attributes(node)["sounding_id"]) == scene.sounding_id
+            g = node["windows/w770"]
+            w = only(only(scene.groups))
+            @test w.pixel == 780:833
+            observed = read(g["radiance"])
+            noise = read(g["noise_sigma"])
+            wave = read(g["detector_nm"])
+            e_radiance = maximum(abs,vec(w.y) .- observed)
+            e_noise = maximum(abs,vec(w.noise) .- noise)
+            e_nm = maximum(abs,(w.ref .+ w.d) .- wave)
+            e_telluric = abs(only(w.tel) - read(g["telluric_doppler_factor"]))
+            e_solar = abs(only(w.sol)/only(w.tel) - read(g["solar_doppler_factor"]))
+            @test e_radiance < 1e-12
+            @test e_noise < 1e-10
+            @test e_nm < 5e-12
+            @test max(e_telluric,e_solar) < 3e-16
+            @info "Native vs mechanistic heritage, 54 O₂ channels" frame=scene.frame e_radiance e_noise e_nm e_telluric e_solar
+        end
+    end
+end
+
+function replay(directory,l1,met,frames,footprints; heritage=false, walk=false)
+    run = write_run(directory,l1,met,frames,footprints; workers=walk ? 2 : nothing)
+    if walk
+        recipe = TOML.parsefile(run.recipe_path)
+        recipe["windows"]["a"]["states"] = ["shift"]
+        recipe["states"] = Dict("shift"=>Dict("kind"=>"shift","mean"=>0,"sigma"=>1,
+            "lower"=>-20,"upper"=>20,"walk_sigma"=>0.3))
+        open(io -> TOML.print(io,recipe),run.recipe_path,"w")
+        run = read_run(joinpath(directory,"run.toml"))
+    end
+    scenes = prepare(run)
+    @test length(scenes) == length(frames)*length(footprints)
+    @test [(s.frame,s.footprint) for s in scenes] == [(t,fp) for t in sort(frames) for fp in sort(footprints)]
+    serial = walk ? I.retrieve_batch(run.recipe,scenes) : nothing
+    if !walk && !heritage
+        # The offline granule includes a hard L1 rejection at frame 2, footprint 8.
+        inferred = Base.infer_return_type(prepare,Tuple{typeof(run)})
+        @test inferred !== Union{} && inferred <: Vector{<:I.SpectralScene}
+        @test Set(Base.uniontypes(eltype(scenes))) == Set(typeof.(scenes))
+        fits = @inferred I.retrieve_batch(run.recipe,scenes)
+        JET.@test_opt target_modules=(I,) skip_noncompileable_calls=false I.retrieve_batch(run.recipe,scenes)
+        @test all(isconcretetype,Base.uniontypes(eltype(fits)))
+        @test findall(isempty,fits) == findall(s -> s.status !== :ready,scenes)
+    end
+    if walk
+        @test count(results -> !isempty(results) && only(only(results).fits).used_previous,serial) >= 2
+    end
+    h5open(l1) do h
+        h5open(met) do m
+            metids = if haskey(m,"SoundingGeometry/sounding_id")
+                read(m["SoundingGeometry/sounding_id"])
+            else
+                # Read YYMMDDHH and MMSScc as a canonical decimal ID independently.
+                map(read(m["SoundingGeometry_sounding_id_Date"]),read(m["SoundingGeometry_sounding_id_Time"])) do date,time
+                    parse(Int64, @sprintf("20%08d%06d",date,time))
+                end
+            end
+            for scene in scenes
+                check_scene(scene,h,m,metids)
+            end
+        end
+    end
+    heritage && compare_heritage(scenes)
+    if walk
+        # Reuse the selected native observations and compare this typed run to the serial TOML fits.
+        r = run.recipe
+        model = I.RetrievalModel((r.windows...,r.states...);spectroscopy=r.spectroscopy,solar=r.solar,algorithm=r.algorithm)
+        run = I.Run(model;scene=run.scene,output=run.output)
+    end
+    h5open(run_retrieval(run)) do h
+        attrs = attributes(h)
+        @test read(attrs["l1b"]) == abspath(l1)
+        @test read(attrs["met"]) == abspath(met)
+        @test read(attrs["instrument_operator_version"]) == string(pkgversion(InstrumentOperator))
+        operator_hash = Base.get_extension(I, :IMAPDOASInstrumentOperatorExt).INSTRUMENT_OPERATOR_SOURCE_SHA256
+        @test read(attrs["instrument_operator_source_sha256"]) == operator_hash
+        settings = TOML.parse(read(attrs["oco_settings_toml"]))
+        @test settings["pixel_ranges"]["a"] == [780,833]
+        for (i,s) in pairs(scenes)
+            parent = h["soundings/$i"]
+            @test read(attributes(parent)["sounding_id"]) == s.sounding_id
+            @test read(attributes(parent)["status"]) == string(s.status)
+            if s.status != :ready
+                @test isempty(keys(parent))
+                continue
+            end
+            fit = parent["a/1"]
+            @test read(attributes(fit)["sounding_id"]) == s.sounding_id
+            @test read(attributes(fit)["frame"]) == s.frame
+            @test read(attributes(fit)["footprint"]) == s.footprint
+            w = only(only(s.groups))
+            @test read(fit["detector_pixel"]) == w.pixel
+            @test read(fit["detector_flag"]) == w.flag
+            @test Bool.(read(fit["mask"])) == vec(isfinite.(w.noise))
+            @test all(isfinite,read(fit["state"]))
+            if walk
+                expected = only(only(serial[i]).fits)
+                @test read(fit["state"]) ≈ expected.state
+                @test Bool(read(attributes(fit)["previous_frame_prior"])) == expected.used_previous
+            end
+        end
+    end
+end
+
+@testset "Cached native ILS yields independent normalized scene responses" begin
+    matrix = [0.25 0.75; 0.6 0.4]
+    cached = Dict("response"=>I.NormalizedILS(matrix))
+    a = I.response(cached,2,2,Float64)
+    b = I.response(cached,2,2,Float32)
+    a[1,1] = 0.
+    @test matrix[1,1] == 0.25 && b == Float32.(matrix)
+    @test_throws DimensionMismatch I.response(cached,1,2,Float64)
+    @test_throws ArgumentError I.NormalizedILS(2matrix)
+end
+
+@testset "Streaming retrieval reuses the exact footprint response" begin
+    mktempdir() do dir
+        l1,met = joinpath(dir,"obs.h5"),joinpath(dir,"met.nc4")
+        ids = offline_l1(l1)
+        offline_met(met,ids;reduced=true)
+        job = write_run(dir,l1,met,[1,2],[1,2];workers=2)
+        window(s) = only(only(s.groups))
+        operators = Any[]
+        for T in (Float32,Float64)
+            run = I.Run(job.recipe,job.recipe_path,job.scene,job.output,I.CPU(),T)
+            baseline = prepare(run)
+            cached = I.SpectralScene[]
+            prepared_count = Ref(0)
+            function measure(f,stage)
+                stage === :prepare_instrument_operator && (prepared_count[] += 1)
+                return f()
+            end
+            I.visit_scenes(s -> push!(cached,s),run,run.scene;cache_instrument_response=true,measure)
+            @test prepared_count[] == 2
+            @test getfield.(cached,:sounding_id) == getfield.(baseline,:sounding_id)
+            a,b,c,d = window.(cached)
+            @test a.R === c.R && b.R === d.R && a.R !== b.R
+            @test a.R.matrix !== b.R.matrix && a.R.operator !== b.R.operator
+            @test a.detector_nm != b.detector_nm
+            @test a.tel_offset != c.tel_offset && a.abs_wl !== c.abs_wl && a.coefficients !== c.coefficients
+            @test !isfinite(c.noise[findfirst(==(808),c.pixel),1])
+            push!(operators,a.R.operator)
+            for (normal,streamed) in zip(window.(baseline),window.(cached))
+                @test streamed.R.matrix == normal.R
+                @test isequal(streamed.noise,normal.noise)
+                @test eltype(streamed.R.matrix) === T
+                @test I.backend_response(I.CPU(),streamed) === streamed.R.operator
+                @test I.design_response(I.CPU(),streamed) === streamed.R.operator
+                R = I.backend_response(I.CPU(),normal)
+                spectra = hcat(ones(T,length(normal.λ)),normal.λ,T.(sin.(normal.λ)))
+                reference = zeros(T,length(normal.d),size(spectra,2))
+                actual = similar(reference)
+                I.convolve_response!(reference,R,spectra)
+                I.convolve_response!(actual,streamed.R.operator,spectra)
+                @test isequal(reference,actual)
+            end
+            @test isequal(I.retrieve_batch(run.recipe,cached),I.retrieve_batch(run.recipe,baseline))
+            editable,_,other,_ = window.(baseline)
+            @test editable.R !== other.R
+            original = first(nonzeros(editable.R))
+            nonzeros(editable.R)[1] = original + T(0.25)
+            @test first(nonzeros(other.R)) === original
+            @test first(nonzeros(a.R.matrix)) === original
+            op = I.design_response(I.CPU(),editable)
+            y = zeros(T,length(editable.d),1)
+            x = ones(T,length(editable.λ),1)
+            @test I.convolve_response!(y,op,x) ≈ editable.R*x
+        end
+        @test eltype(operators[1].weights) === Float32
+        @test eltype(operators[2].weights) === Float64
+    end
+end
+
+const NativeExtension = Base.get_extension(I,:IMAPDOASInstrumentOperatorExt)
+
+function fixture_native_window(recipe,input,window,detector,band,atmosphere,geometry,metadata,::Type{T}) where T
+    NativeExtension.native_window_input(recipe,input,window,detector,band,atmosphere,geometry,metadata;precision=T)
+end
+
+@testset "Concrete native optics inputs" begin
+    mktempdir() do dir
+        l1,met = joinpath(dir,"obs.h5"),joinpath(dir,"met.nc4")
+        ids = offline_l1(l1)
+        offline_met(met,ids;reduced=true)
+        job = write_run(dir,l1,met,[1],[1];workers=1)
+        extension = NativeExtension
+        for T in (Float32,Float64)
+            run = I.Run(job.recipe,job.recipe_path,job.scene,job.output,I.CPU(),T)
+            extension.with_oco(run.scene) do orbit
+                atmosphere = run.scene.atmosphere
+                JET.@test_opt target_modules=(I,extension) skip_noncompileable_calls=false extension.native_band(orbit,1,1,1)
+                JET.@test_opt target_modules=(I,extension) skip_noncompileable_calls=false extension.native_profile(orbit,1,1;atmosphere)
+                obs = extension.native_coordinates(orbit,1,1)
+                cache = extension.native_detector_cache(T,Val(false))
+                window = only(run.recipe.windows)
+                metadata = extension.native_window_metadata(run.recipe,run.scene,window;typed_gas_maps=true)
+                raw = only(extension.native_windows(run.recipe,run.scene,orbit,obs,cache,(metadata,);precision=T))
+                @test eltype(I.response_input(raw).matrix) === T
+                @test !I.has_sample(raw,:spike_eof_score)
+
+                detector = cache[(1,window.id)]
+                band = extension.native_band(orbit,detector.number,1,1)
+                band_type = extension.NativeBand{eltype(band.flags)}
+                profile = extension.native_profile(orbit,1,1;band=detector.number,atmosphere)
+                atm = extension.normalize_native_atmosphere(extension.native_atmosphere(atmosphere,profile,obs))
+                geometry = extension.native_geometry(obs,run.scene.geometry)
+                score = collect(eachindex(band.radiance)) ./ 1000
+                missing_spike = convert(band_type,band)
+                present_spike = convert(band_type,merge(band,(;spike=score)))
+                args = (run.recipe,run.scene,window,detector,missing_spike,atm,geometry,metadata,T)
+                JET.test_opt(fixture_native_window,Tuple{map(Core.Typeof,args)...};
+                    target_modules=(I,extension),skip_noncompileable_calls=false)
+                absent = fixture_native_window(args...)
+                present = fixture_native_window(run.recipe,run.scene,window,detector,present_spike,atm,geometry,metadata,T)
+                @test typeof(absent) === typeof(raw) === typeof(present)
+                @test !I.has_sample(absent,:spike_eof_score)
+                @test I.sample(present,:spike_eof_score) == score[detector.pixels]
+            end
+            optical_depth = Ref{Any}(nothing)
+            function capture(f,stage)
+                stage === :layer_spectroscopy && (optical_depth[] = f)
+                return f()
+            end
+            I.visit_scenes(identity,run,run.scene;measure=capture,cache_instrument_response=true)
+            evaluate = optical_depth[]
+            @test evaluate !== nothing
+            @test (@inferred evaluate()) isa Matrix{T}
+            JET.@test_opt target_modules=(I,) skip_noncompileable_calls=false evaluate()
+        end
+    end
+end
+
+@testset "Archived OCO slant paths and solar zenith gate" begin
+    geometry = I.ArchivedOCOAirMass()
+    @test I.slant_air_mass(geometry,60.) ≈ 1.9942928525292494
+    @test I.slant_air_mass(geometry,80.) ≈ 5.5860358798512
+    @test I.slant_air_mass(I.PlaneParallelAirMass(),60.) ≈ 2.0
+    @test !I.within_solar_range(geometry,0.) && !I.within_solar_range(geometry,85.)
+    @test I.within_solar_range(geometry,prevfloat(85.))
+    mktempdir() do dir
+        l1,met = joinpath(dir,"obs.h5"),joinpath(dir,"met.nc4")
+        ids = offline_l1(l1)
+        offline_met(met,ids;reduced=true)
+        job = write_run(dir,l1,met,[1],[1,2])
+        path = joinpath(dir,"run.toml")
+        table = TOML.parsefile(path)
+        table["oco"]["geometry"] = "oco_v42_4"
+        open(io -> TOML.print(io,table),path,"w")
+        h5open(l1,"r+") do f
+            solar = f["SoundingGeometry/sounding_solar_zenith"]
+            solar[1,1],solar[2,1] = 80.,85.
+            close(solar)
+        end
+        original = prepare(job)
+        archive = prepare(read_run(path))
+        @test all(s -> s.status == :ready,original)
+        @test only(only(archive[1].groups)).sun == [I.slant_air_mass(geometry,80.)]
+        @test archive[2].status === :solar_zenith_limit
+    end
+end
+
+@testset "Early O₂ spatial-flag exception" begin
+    ext = Base.get_extension(I,:IMAPDOASInstrumentOperatorExt)
+    good = ext.native_pixel_eligible
+    @test good(0,101,2,:strict)
+    @test !good(2,100,1,:strict)
+    @test good(2,100,1,:early_o2_spatial)
+    @test !good(2,101,1,:early_o2_spatial)
+    @test !good(2,100,2,:early_o2_spatial)
+    @test !good(1,100,1,:early_o2_spatial)
+    @test !good(3,100,1,:early_o2_spatial)
+end
+
+@testset "Signed calibrated gas radiance survives the archived detector mask" begin
+    ext = Base.get_extension(I,:IMAPDOASInstrumentOperatorExt)
+    w = I.Window(:gas;range_nm=(1600.,1601.),continuum_degree=0)
+    r = I.RetrievalModel((w,))
+    λ = [1600.,1600.5,1601.]
+    detector = (;number=2,pixels=1:3,detector_nm=λ,wavelength=λ,fixed_detector_pixels=true,response=ones(3,3)/3)
+    band = (;radiance_scale=1.,radiance=[-0.01,0.,0.02],noise=[0.03,0.03,0.03],flags=[0,1,0],spike=nothing)
+    atm = (;p=[700.],t=[275.],edges=[100.,1000.],dry=[1e24],water_kg_m2=1.)
+    path = (;incident=1.,viewing=1.,solar=1.,telluric=1.)
+    function masked(policy)
+        input = I.oco_input(Dict("l1b"=>"unused-l1b.h5","met"=>"unused-met.h5",
+                                 "detector_quality"=>string(policy),"grid_step_nm"=>0.1), @__DIR__, r)
+        return ext.native_window(r,input,w,detector,band,atm,path)
+    end
+    @test masked(:oco_v42_4)["noise_sigma"] == [0.03,Inf,0.03]
+    @test masked(:strict)["noise_sigma"] == [Inf,Inf,0.03]
+end
+
+@testset "Native typed fields preserve dictionary access and Doppler factors" begin
+    ext = Base.get_extension(I,:IMAPDOASInstrumentOperatorExt)
+    fields = (; telluric_doppler_factor=0.999997,solar_doppler_factor=1.000023,spike_eof_score=nothing)
+    raw = ext.NativeWindowInput(fields,Dict("O2"=>[0.2095]),Dict("O2"=>[0.02]),
+        Dict("O2"=>"specified"),Dict("prior_mean/shift"=>0.13))
+    baseline = Dict{String,Any}(raw)
+    @test get(raw,"telluric_doppler_factor",nothing) === fields.telluric_doppler_factor
+    @test get(raw,"prior_vmr/O2",nothing) == [0.2095]
+    @test get(() -> error("unexpected fallback"),raw,"broadener_vmr/O2") == [0.02]
+    @test get(() -> :absent,raw,"spike_eof_score") === :absent
+    @test !haskey(raw,"spike_eof_score")
+    @test I.prepared_doppler_factors(raw,1) == I.prepared_doppler_factors(baseline,1)
+end
+
+@testset "HDF5 sparse and dense instrument responses" begin
+    mktempdir() do dir
+        h5open(joinpath(dir,"ils.h5"),"w") do file
+            A = [0.25 0.75; 0.6 0.4]
+            R = sparse(A)
+            file["sparse/response/colptr"] = R.colptr
+            file["sparse/response/rowval"] = R.rowval
+            file["sparse/response/nzval"] = R.nzval
+            file["dense/response"] = A
+            file["bad/response"] = vec(A)
+            count_open() = API.h5f_get_obj_count(file,API.H5F_OBJ_LOCAL | API.H5F_OBJ_ALL)
+            for T in (Float32,Float64), key in ("dense","sparse","bad")
+                parent = file[key]
+                try
+                    before = count_open()
+                    if key == "bad"
+                        @test_throws DimensionMismatch I.response(parent,2,2,T)
+                    else
+                        matrix = I.response(parent,2,2,T)
+                        @test matrix == T.(A)
+                        @test matrix isa (key == "dense" ? Matrix{T} : SparseMatrixCSC{T,Int})
+                    end
+                    @test count_open() <= before
+                finally
+                    close(parent)
+                end
+            end
+        end
+    end
+end
+
+@testset "Band-specific L1B radiance quality bits" begin
+    ext = Base.get_extension(I,:IMAPDOASInstrumentOperatorExt)
+    allbits = reduce(|,ext.RADIANCE_QUALITY_BITS)
+    @test iszero(ext.documented_radiance_bits(""))
+    @test ext.documented_radiance_bits("34: sco2 rad wrapped, 37: anything") == UInt64(1)<<34
+    @test !ext.native_quality_ok([1],UInt64(1)<<34,UInt64(0))
+    for band in 1:3, bit in (15+band,28+band,31+band)
+        flag = UInt64(1)<<bit
+        @test !ext.native_quality_ok([band],flag,allbits)
+        @test ext.native_quality_ok(setdiff(1:3,[band]),flag,allbits)
+        @test !ext.native_quality_ok(1:3,flag,allbits)
+    end
+    @test !ext.native_quality_ok([1],(UInt64(1)<<34)|1,allbits)
+    @test !ext.native_quality_ok([1],UInt64(1)<<58,allbits)
+    @test !ext.native_quality_ok([1],UInt64(1)<<19,allbits)
+    @test ext.native_quality_ok([1],UInt64(1)<<34,allbits)
+end
+
+@testset "Signed SpikeEOF protection preserves hard masks and missing diagnostics" begin
+    lo,hi = 769.,771.
+    base = Dict("recipe_version"=>1,"windows"=>Dict("a"=>Dict{String,Any}("range_nm"=>[lo,hi])))
+    raw = [-9.,6.,7.,9.,12.,15.,8.,NaN]
+    d = collect(range(lo,hi;length=length(raw)))
+    nominal = fill(0.002,length(d))
+    effective = copy(nominal)
+    effective[3:7] .*= 1e6
+    effective[5] = Inf
+    g = Dict{String,Any}("detector_nm"=>d,"wavelength_nm"=>d,"detector_pixel"=>collect(811:818),
+        "detector_flag"=>[0,0,0,0,0,0,2,0],"response"=>[Float64(j==k) for j in eachindex(d),k in eachindex(d)],
+        "radiance"=>[1.,1.,1.,1.,1.,NaN,1.,1.],"noise_sigma"=>effective,
+        "noise_sigma_nominal"=>nominal,"detector_usable"=>[1,1,1,1,0,1,1,1],"solar"=>ones(length(d)),
+        "spike_eof_score"=>raw)
+    build(fp=4,frame=1;is_fire=false) = only(only(I.prepare(I.Recipe(base),Dict("a"=>g);footprint=fp,frame,is_fire).groups))
+    @test vec(build().noise) == effective
+    policy = Dict("protected_pixels"=>[813,815,816,817], "footprints"=>Dict("2"=>[814]))
+    base["windows"]["a"]["spike_eof"] = policy
+    a = build()
+    @test vec(a.noise) == [0.002,0.002,0.002,2000.,Inf,Inf,2000.,0.002]
+    @test vec(a.spike.triggered) == [false,false,true,true,true,true,true,false]
+    @test vec(a.spike.inflated) == [false,false,false,true,false,false,true,false]
+    @test a.spike.protected == [false,false,true,false,true,true,true,false]
+    @test build(4,2).spike.protected == a.spike.protected
+    @test build(2).spike.protected == [false,false,false,true,false,false,false,false]
+    @test build(2).noise[3:4] == [2000.,0.002]
+    policy["fire_only"] = true
+    @test !any(build().spike.protected)
+    @test build().noise[3] == effective[3]
+    @test build(;is_fire=true).noise == a.noise
+    delete!(policy,"fire_only")
+    delete!(g,"noise_sigma_nominal")
+    @test_throws "requires noise_sigma_nominal and detector_usable" build()
+    delete!(g,"spike_eof_score")
+    @test !build().spike.available && all(isnan,build().spike.score)
+    @test vec(build().noise) == effective
+    policy["protected_pixels"] = [813,819]
+    @test_throws "outside its selected detector IDs" build()
+end
+
+@testset "Prepared fixed-map coverage at shift and Doppler extrema" begin
+    recipe = I.Recipe(Dict("recipe_version"=>1,
+        "windows"=>Dict("a"=>Dict("range_nm"=>[759.99,760.01],"states"=>["shift"],"fixed_gases"=>["O2"])),
+        "states"=>Dict("shift"=>Dict("kind"=>"shift","mean"=>0,"sigma"=>5,"lower"=>-15,"upper"=>25))))
+    fine = [759.90,759.97,760.04,760.11]
+    d = [759.98,760.0,760.02]
+    shift = (-0.015,0.025)
+    tel, sol = 1.000013,0.999966
+    support(factor) = collect(range((first(fine)+shift[1])/factor,(last(fine)+shift[2])/factor;length=4))
+    gasgrid, sungrid = support(tel),support(tel*sol)
+    g = Dict{String,Any}("wavelength_nm"=>fine,"detector_nm"=>d,"detector_pixel"=>[38,39,40],
+        "fixed_detector_pixels"=>UInt8(1), "response"=>[0.2 0.8 0 0; 0 0.5 0.5 0; 0 0 0.8 0.2],
+        "radiance"=>[0.2,0.6,0.3],"noise_sigma"=>[0.01,Inf,0.01],"pressure_hpa"=>[700.],
+        "optical_depth/O2"=>reshape([0.1,0.11,0.12,0.13],:,1),"solar"=>[0.9,1.0,0.8,1.0],
+        "absorption_wavelength_nm"=>gasgrid,"solar_wavelength_nm"=>sungrid,
+        "telluric_doppler_factor"=>tel,"solar_doppler_factor"=>sol)
+    build() = only(only(I.prepare(recipe,Dict("a"=>g)).groups))
+    @test build().pixel == [38,39,40]
+    for (key,grid,name) in (("absorption_wavelength_nm",gasgrid,"gas"),("solar_wavelength_nm",sungrid,"solar"))
+        for (i,amount) in ((1,0.001),(4,-0.001))
+            truncated = copy(grid)
+            truncated[i] += amount
+            g[key] = truncated
+            @test_throws "fixed detector $name grid" build()
+        end
+        g[key] = grid
+    end
+    g["detector_pixel"] = [38,38,40]
+    @test_throws "strictly increasing" build()
+    delete!(g,"detector_pixel")
+    @test_throws "requires detector_pixel" build()
+    g["detector_pixel"] = [38,39,40]
+    g["solar_wavelength_nm"] = fine
+    g["solar"] .= 1
+    g["absorption_wavelength_nm"] = fine
+    g["optical_depth/O2"] .= 0
+    @test build().pixel == [38,39,40]
+    delete!(g,"fixed_detector_pixels")
+    @test build().pixel == [39]
+end
+
+@testset "Archived native pressure integration" begin
+    mktempdir() do dir
+        l1,met = joinpath(dir,"obs.h5"),joinpath(dir,"met.nc4")
+        ids = offline_l1(l1)
+        offline_met(met,ids;reduced=true,surface_bands=3)
+        h5open(met,"r+") do h
+            h["Meteorology_vector_pressure_levels_met"][1:2,:,:] = repeat(reshape([1.5,2.635],2,1,1),1,size(ids)...)
+        end
+        write_run(dir,l1,met,[1],[1,7];atmosphere="oco_v42_4")
+        science = joinpath(dir,"science.toml")
+        recipe = TOML.parsefile(science)
+        recipe["spectroscopy"]["H2O"] = Dict("source"=>"hitran","file"=>"water.par","edition"=>"HITRAN2024")
+        write(joinpath(dir,"water.par")," 1" * read(joinpath(dir,"oxygen.par"),String)[3:end])
+        recipe["profiles"] = Dict("water"=>Dict("species"=>"H2O","oco_pressure_fractions"=>[[0.,0.8],[0.8,1.]],
+                                                 "prior"=>Dict("kind"=>"profile_gaussian","mean"=>[1.,1.],
+                                                               "covariance"=>[[0.01,0.],[0.,0.01]])))
+        recipe["windows"]["a"]["states"] = ["water"]
+        open(io -> TOML.print(io,recipe),science,"w")
+        run = read_run(joinpath(dir,"run.toml"))
+        scenes = prepare(run)
+        h5open(l1) do h
+            h5open(met) do m
+                for scene in scenes
+                    @test scene.status === :ready
+                    w = only(only(scene.groups))
+                    fp, frame = scene.footprint, scene.frame
+                    latitude = deg2rad(h["SoundingGeometry/sounding_latitude"][fp,frame])
+                    altitude = h["SoundingGeometry/sounding_altitude"][fp,frame]
+                    reverse_frame = size(ids,2) + 1 - frame
+                    p = m["Meteorology_vector_pressure_levels_met"][:,fp,reverse_frame]
+                    t = m["Meteorology_temperature_profile_met"][:,fp,reverse_frame]
+                    q = m["Meteorology_specific_humidity_profile_met"][:,fp,reverse_frame]
+                    surface = sum(m["FootprintMeteorology_footprint_surface_pressure_met"][:,fp,reverse_frame]) / 3
+                    half_levels = [0.01,2p[1],2(p[2]-p[1]),surface]
+                    wet_mole_fraction = 1.6068 .* q
+                    radius = 6378137 / (1.006803 - 0.006706sin(latitude)^2)
+                    normal_gravity = 9.780327 * (1 + 0.0053024sin(latitude)^2 - 0.0000058sin(2latitude)^2)
+                    expected_dry, expected_water = zeros(3), zeros(3)
+                    for i in 3:-1:1
+                        dz = 287.04t[i]*(1+0.608q[i]) * log(half_levels[i+1]/half_levels[i]) *
+                             ((radius+altitude)/radius)^2 / normal_gravity
+                        moles = dz * p[i] / (8.314472t[i])
+                        expected_dry[i] = moles * 6.0221415e19 * (1-wet_mole_fraction[i])
+                        expected_water[i] = moles * 6.0221415e19 * wet_mole_fraction[i]
+                        altitude += dz
+                    end
+                    @test w.pressure == p ./ 100
+                    @test w.dry ≈ expected_dry rtol=2e-15
+                    @test w.dry[2] < 0
+                    @test w.vmr["H2O"] ≈ expected_water ./ expected_dry rtol=2e-15
+                    @test w.archived_layers["water_layer1"] == [true,true,false]
+                    @test w.archived_layers["water_layer2"] == [false,false,true]
+                    @test only(w.sun) ≈ secd(h["SoundingGeometry/sounding_solar_zenith"][fp,frame])
+                end
+            end
+        end
+        h5open(run_retrieval(run)) do h
+            @test read(attributes(h)["oco_atmosphere"]) == "oco_v42_4"
+            @test TOML.parse(read(attributes(h)["oco_settings_toml"]))["atmosphere"] == "oco_v42_4"
+            source = TOML.parse(read(attributes(h)["native_fixed_inputs_toml"]))["gas_vmr"]["H2O"]
+            @test startswith(source["origin"],"oco_atmosphere:oco_v42_4:")
+            @test source["setting"]["wet_mole_fraction_per_specific_humidity"] == 1.6068
+        end
+    end
+end
+
+@testset "Exact native detector pixels and spectral support" begin
+    mktempdir() do dir
+        l1,met = joinpath(dir,"obs.h5"),joinpath(dir,"met.nc4")
+        ids = offline_l1(l1)
+        h5open(l1,"r+") do h
+            h["SoundingGeometry/sounding_qual_flag"][1,1] = UInt64(1)<<34
+            attributes(h["SoundingGeometry/sounding_qual_flag"])["Description"] = "34: sco2 rad wrapped"
+            raw = zeros(Int8,size(h["SoundingMeasurements/radiance_o2"]))
+            raw[789:790,:,:] .= 8
+            raw[800,:,:] .= 20
+            h["SpikeEOF/spike_eof_weighted_residual_o2"] = raw
+        end
+        offline_met(met,ids;reduced=false)
+        write_run(dir,l1,met,[1],[1,2])
+        run_path,science = joinpath(dir,"run.toml"),joinpath(dir,"science.toml")
+        config,recipe = TOML.parsefile(run_path),TOML.parsefile(science)
+        config["fire"] = Dict("sounding_ids"=>[ids[1,1]])
+        window = recipe["windows"]["a"]
+        window["range_nm"] = [769.75,770.20]
+        window["states"] = ["shift"]
+        window["spike_eof"] = Dict("protected_pixels"=>[789,800])
+        recipe["states"] = Dict("shift"=>Dict("kind"=>"shift","mean"=>0,"sigma"=>5,"lower"=>-20,"upper"=>12))
+        writetoml(path,data) = open(io -> TOML.print(io,data),path,"w")
+        writetoml(science,recipe)
+        filtered = prepare(read_run(run_path))
+        mapfile = joinpath(dir,"pixels.toml")
+        entry = Dict("range_nm"=>window["range_nm"], "pixels"=>[780,833], "footprints"=>Dict("2"=>[781,832]))
+        selection = Dict("windows"=>Dict("a"=>entry))
+        writetoml(mapfile,selection)
+        config["oco"]["detector_pixel_map"] = basename(mapfile)
+        writetoml(run_path,config)
+        @test_throws "both pixel_ranges" read_run(run_path)
+        delete!(config["oco"],"pixel_ranges")
+        for invalid in (0, -1, true, 1.5)
+            config["oco"]["workers"] = invalid
+            writetoml(run_path,config)
+            @test_throws "oco.workers" read_run(run_path)
+        end
+        config["oco"]["workers"] = 2
+        config["oco"]["window_grid_step_nm"] = Dict("a"=>-0.001)
+        writetoml(run_path,config)
+        @test_throws "positive and finite" read_run(run_path)
+        config["oco"]["window_grid_step_nm"]["a"] = 0.001
+        writetoml(run_path,config)
+        run = read_run(run_path)
+        scenes = prepare(run)
+        @test scenes[1].status == :ready && scenes[1].quality_flag == UInt64(1)<<34
+        @test [s.is_fire for s in scenes] == [true,false]
+        @test only(only(scenes[1].groups)).w.emission isa I.NoEmission
+        @test only(only(scenes[2].groups)).w.emission isa I.ApparentSIF
+        for (j,scene) in enumerate(scenes)
+            w = only(only(scene.groups))
+            nominal = only(only(filtered[j].groups)).pixel
+            expected = j == 1 ? (780:833) : (781:832)
+            @test maximum(diff(w.λ)) ≈ 0.001 rtol=0.002
+            @test maximum(diff(w.abs_wl)) <= 0.001 + 1e-10
+            @test w.pixel == expected
+            @test first(w.pixel) < first(nominal) && last(w.pixel) > last(nominal)
+            @test w.ref == sum(window["range_nm"])/2
+            @test !isfinite(w.noise[findfirst(==(800),w.pixel),1])
+            idx = findfirst(==(789),w.pixel)
+            @test w.spike.available && w.spike.score[idx,1] == 8
+            @test w.noise[idx,1] == w.spike.nominal[idx,1]
+            @test w.noise[idx+1,1] ≈ 1e6*w.spike.nominal[idx+1,1]
+            lo,hi = extrema(w.λ .+ w.ref)
+            @test (first(w.d)+w.ref) - lo >= 0.070
+            @test hi - (last(w.d)+w.ref) >= 0.070
+            @test first(w.abs_wl)+w.ref ≈ (lo-0.020)/only(w.tel) atol=2e-12
+            @test last(w.abs_wl)+w.ref ≈ (hi+0.012)/only(w.tel) atol=2e-12
+            @test first(w.solar_wl)+w.ref ≈ (lo-0.020)/only(w.sol) atol=2e-12
+            @test last(w.solar_wl)+w.ref ≈ (hi+0.012)/only(w.sol) atol=2e-12
+        end
+        h5open(run_retrieval(run)) do out
+            @test read(attributes(out["soundings/1"])["quality_flag"]) == UInt64(1)<<34
+            fit = out["soundings/1/a/1"]
+            @test read(fit["detector_pixel"]) == collect(780:833)
+            @test read(attributes(fit)["spike_eof_triggered_count"]) == 3
+            @test read(attributes(fit)["spike_eof_protected_triggered_count"]) == 2
+            @test read(attributes(fit)["spike_eof_protected_nominal_count"]) == 1
+            @test read(fit["spike_eof_score"])[10:11] == [8.,8.]
+            @test read(fit["spike_eof_protected"])[10:11] == [1,0]
+            @test read(fit["spike_eof_inflated"])[10:11] == [0,1]
+            @test read(fit["noise_sigma"])[10] == read(fit["noise_sigma_nominal"])[10]
+            @test read(attributes(out)["oco_requested_workers"]) == 2
+            @test read(attributes(out)["detector_pixel_map_sha256"]) == run.scene.detector_pixel_map_sha256
+            settings = TOML.parse(read(attributes(out)["oco_settings_toml"]))
+            @test settings["detector_pixel_map"]["windows"]["a"]["footprints"]["2"] == [781,832]
+            @test settings["window_grid_step_nm"]["a"] == 0.001
+        end
+        config["output"] = basename(mapfile)
+        writetoml(run_path,config)
+        @test_throws "overlaps an input" run_retrieval(read_run(run_path))
+        config["oco"]["detector_pixel_map"] = selection
+        writetoml(run_path,config)
+        @test read_run(run_path).scene.detector_pixels == run.scene.detector_pixels
+        config["oco"]["detector_pixel_map"] = basename(mapfile)
+        writetoml(run_path,config)
+        entry["range_nm"] = [758.,759.]
+        writetoml(mapfile,selection)
+        @test_throws "does not match" read_run(run_path)
+        delete!(entry,"range_nm")
+        entry["pixels"] = [1016,1020]
+        writetoml(mapfile,selection)
+        @test_throws "outside OCO band" prepare(read_run(run_path))
+        entry["pixels"] = [50,75]
+        writetoml(mapfile,selection)
+        @test_throws "do not overlap" prepare(read_run(run_path))
+        delete!(entry,"pixels")
+        writetoml(mapfile,selection)
+        @test_throws "lacks a pixel range" read_run(run_path)
+    end
+end
+
+@testset "File-bound sounding IDs, reduced dates and quality bits" begin
+    ext = Base.get_extension(I,:IMAPDOASInstrumentOperatorExt)
+    date = Int32[25071511 25071511; 0 25071511]
+    time = Int32[111101 111102; 105000 1_000_000]
+    data = Dict{String,Any}("date"=>date,"time"=>time)
+    expected = Int64[2025071511111101 2025071511111102;0 0]
+    @test (@inferred ext.native_met_ids(data)) == expected
+    @test (@inferred ext.native_met_ids(Dict{String,Any}("id"=>expected))) == expected
+    flags = [UInt64(1) << 50 UInt64(0)]
+    @test (@inferred ext.sounding_grid(UInt64,flags)) == flags
+    @test_throws InexactError ext.sounding_grid(UInt64,Int[-1 0])
+    @test_throws InexactError ext.sounding_grid(Int64,Float64[0.5 1.0])
+    @test_throws MethodError ext.sounding_grid(Int64,Union{Int32,Missing}[123 missing])
+end
+
+@testset "Native OCO TOML ingest and sounding-identified output" begin
+    mktempdir() do d
+        l1 = joinpath(d,"obs.h5")
+        ids = offline_l1(l1)
+        for (kind,reduced) in (("grouped",false),("reduced",true))
+            subdir = mkdir(joinpath(d,kind))
+            met = joinpath(subdir,"met.nc4")
+            offline_met(met,ids;reduced)
+            # Four threads would overlap a footprint across frames without the worker limit.
+            replay(subdir,l1,met,[1,2],reduced ? collect(1:8) : [1,3,8];walk=!reduced)
+        end
+        for (invalid,message) in ((:duplicate,"duplicate Met sounding ID"),(:absent,"absent from Met"))
+            subdir = mkdir(joinpath(d,string(invalid)))
+            met = joinpath(subdir,"met.nc4")
+            offline_met(met,ids;reduced=true,invalid)
+            @test_throws message prepare(write_run(subdir,l1,met,[1,2],[1]))
+            if invalid == :absent
+                # Only frame 2 / footprint 1 is absent. Frame 1 still replays.
+                retained = only(prepare(write_run(subdir,l1,met,[1],[1])))
+                @test retained.sounding_id == ids[1,1]
+                @test retained.status == :ready
+            end
+        end
+    end
+    if haskey(ENV,"IMAP_OCO_L1B") || haskey(ENV,"IMAP_OCO_MET")
+        @testset "OCO-2 58704a frames 5305 and 5306" begin
+            mktempdir() do dir
+                replay(dir,ENV["IMAP_OCO_L1B"],ENV["IMAP_OCO_MET"],[5305,5306],collect(1:8); heritage=true)
+            end
+        end
+    end
+end
+include("native_sequence_checkpoint.jl")
+end # module

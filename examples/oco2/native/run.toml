@@ -1,0 +1,13 @@
+run_version = 1
+recipe = "recipe.toml"
+output = "native_result.h5"
+
+[oco]
+l1b = "l1b.h5"
+met = "met.nc4"
+frames = [5305, 5306]
+footprints = [1, 2, 3, 4, 5, 6, 7, 8]
+grid_step_nm = 0.002
+
+[oco.gas_vmr]
+CO2 = 0.000420

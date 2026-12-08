@@ -1,0 +1,66 @@
+field	in_reduced_product	units_as_archived
+DOASCO2/co2_column_strong_band_apriori_idp	false	Molecules Meter^{-2}
+DOASCO2/co2_column_strong_band_idp	false	Molecules Meter^{-2}
+DOASCO2/co2_column_strong_band_uncert_idp	false	Molecules Meter^{-2}
+DOASCO2/co2_column_weak_band_apriori_idp	false	Molecules Meter^{-2}
+DOASCO2/co2_column_weak_band_idp	false	Molecules Meter^{-2}
+DOASCO2/co2_column_weak_band_uncert_idp	false	Molecules Meter^{-2}
+DOASCO2/co2_strong_band_processing_flag_idp	false	unspecified
+DOASCO2/co2_weak_band_processing_flag_idp	false	unspecified
+DOASCO2/continuum_level_radiance_co2_strong_band_idp	false	W cm^{-2} sr^{-1} (cm^{-1})^{-1}
+DOASCO2/continuum_level_radiance_co2_weak_band_idp	false	Ph sec^{-1} m^{-2} sr^{-1} um^{-1}
+DOASCO2/dry_air_column_apriori_idp	true	Molecules Meter^{-2}
+DOASCO2/iterations_co2_strong_band_idp	false	unspecified
+DOASCO2/iterations_co2_weak_band_idp	false	unspecified
+DOASCO2/measured_radiance_co2_strong_band_idp	false	Ph sec^{-1} m^{-2} sr^{-1} um^{-1}
+DOASCO2/measured_radiance_co2_weak_band_idp	false	Ph sec^{-1} m^{-2} sr^{-1} um^{-1}
+DOASCO2/measured_radiance_uncert_co2_strong_band_idp	false	Ph sec^{-1} m^{-2} sr^{-1} um^{-1}
+DOASCO2/measured_radiance_uncert_co2_weak_band_idp	false	Ph sec^{-1} m^{-2} sr^{-1} um^{-1}
+DOASCO2/modeled_radiance_co2_strong_band_idp	false	Ph sec^{-1} m^{-2} sr^{-1} um^{-1}
+DOASCO2/modeled_radiance_co2_weak_band_idp	false	Ph sec^{-1} m^{-2} sr^{-1} um^{-1}
+DOASCO2/residual_reduced_chi2_co2_strong_band_idp	false	unspecified
+DOASCO2/residual_reduced_chi2_co2_weak_band_idp	false	unspecified
+DOASCO2/residual_rms_co2_strong_band_idp	false	Ph sec^{-1} m^{-2} sr^{-1} um^{-1}
+DOASCO2/residual_rms_co2_weak_band_idp	false	Ph sec^{-1} m^{-2} sr^{-1} um^{-1}
+DOASCO2/wavenumber_co2_strong_band_idp	false	Wavenumber
+DOASCO2/wavenumber_co2_weak_band_idp	false	Wavenumber
+DOASCloudScreen/cloud_flag_idp	true	unspecified
+DOASCloudScreen/co2_ratio_idp	false	unspecified
+DOASCloudScreen/h2o_ratio_idp	false	unspecified
+DOASCloudScreen/h2o_ratio_uncert_idp	false	unspecified
+DOASCloudScreen/o2_ratio_idp	true	unspecified
+DOASFluorescence/continuum_level_radiance_757nm_idp	true	Ph sec^{-1} m^{-2} sr^{-1} um^{-1}
+DOASFluorescence/continuum_level_radiance_771nm_idp	true	Ph sec^{-1} m^{-2} sr^{-1} um^{-1}
+DOASFluorescence/fluorescence_757nm_processing_flag_idp	true	unspecified
+DOASFluorescence/fluorescence_771nm_processing_flag_idp	true	unspecified
+DOASFluorescence/fluorescence_offset_relative_757nm_corr_idp	false	unspecified
+DOASFluorescence/fluorescence_offset_relative_757nm_idp	true	unspecified
+DOASFluorescence/fluorescence_offset_relative_771nm_corr_idp	false	unspecified
+DOASFluorescence/fluorescence_offset_relative_771nm_idp	true	unspecified
+DOASFluorescence/fluorescence_qual_flag_idp	true	unspecified
+DOASFluorescence/fluorescence_radiance_757nm_corr_idp	false	Ph sec^{-1} m^{-2} sr^{-1} um^{-1}
+DOASFluorescence/fluorescence_radiance_757nm_idp	true	Ph sec^{-1} m^{-2} sr^{-1} um^{-1}
+DOASFluorescence/fluorescence_radiance_757nm_uncert_idp	true	Ph sec^{-1} m^{-2} sr^{-1} um^{-1}
+DOASFluorescence/fluorescence_radiance_771nm_corr_idp	false	Ph sec^{-1} m^{-2} sr^{-1} um^{-1}
+DOASFluorescence/fluorescence_radiance_771nm_idp	true	Ph sec^{-1} m^{-2} sr^{-1} um^{-1}
+DOASFluorescence/fluorescence_radiance_771nm_uncert_idp	true	Ph sec^{-1} m^{-2} sr^{-1} um^{-1}
+DOASFluorescence/igbp_index_idp	true	unspecified
+DOASFluorescence/iterations_fluorescence_757nm_idp	true	unspecified
+DOASFluorescence/iterations_fluorescence_771nm_idp	true	unspecified
+DOASFluorescence/local_daily_avg_cos_sza_idp	true	unspecified
+DOASFluorescence/maximum_signal_in_window_757nm_idp	true	Ph sec^{-1} m^{-2} sr^{-1} um^{-1}
+DOASFluorescence/maximum_signal_in_window_771nm_idp	true	Ph sec^{-1} m^{-2} sr^{-1} um^{-1}
+DOASFluorescence/measured_log_radiance_757nm_idp	false	log Ph sec^{-1} m^{-2} sr^{-1} um^{-1}
+DOASFluorescence/measured_log_radiance_771nm_idp	false	log Ph sec^{-1} m^{-2} sr^{-1} um^{-1}
+DOASFluorescence/measured_log_radiance_uncert_757nm_idp	false	log Ph sec^{-1} m^{-2} sr^{-1} um^{-1}
+DOASFluorescence/measured_log_radiance_uncert_771nm_idp	false	log Ph sec^{-1} m^{-2} sr^{-1} um^{-1}
+DOASFluorescence/modeled_log_radiance_757nm_idp	false	log Ph sec^{-1} m^{-2} sr^{-1} um^{-1}
+DOASFluorescence/modeled_log_radiance_771nm_idp	false	log Ph sec^{-1} m^{-2} sr^{-1} um^{-1}
+DOASFluorescence/residual_reduced_chi2_fluorescence_757nm_idp	true	unspecified
+DOASFluorescence/residual_reduced_chi2_fluorescence_771nm_idp	true	unspecified
+DOASFluorescence/residual_rms_fluorescence_757nm_idp	true	Ph sec^{-1} m^{-2} sr^{-1} um^{-1}
+DOASFluorescence/residual_rms_fluorescence_771nm_idp	true	Ph sec^{-1} m^{-2} sr^{-1} um^{-1}
+DOASFluorescence/state_vector_uncert_757nm_idp	false	unspecified
+DOASFluorescence/state_vector_uncert_771nm_idp	false	unspecified
+DOASFluorescence/wavenumber_757nm_idp	false	Wavenumber
+DOASFluorescence/wavenumber_771nm_idp	false	Wavenumber

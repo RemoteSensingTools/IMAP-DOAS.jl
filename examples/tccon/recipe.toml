@@ -1,0 +1,36 @@
+recipe_version = 1
+
+[solar]
+source = "toon"
+file = "solar_merged.108.gz"
+disk_fraction = 0.2608695652173913
+line_margin_cm1 = 90
+
+[solver]
+algorithm = "safeguarded_gauss_newton"
+max_iter = 30
+tolerance = 1e-5
+
+[states.co2]
+kind = "scale"
+species = "CO2"
+mean = 1.0
+sigma = 0.15
+lower = 0.65
+upper = 1.35
+
+[states.shift]
+kind = "shift"
+mean = 0.0
+sigma = 2.0
+lower = -5.0
+upper = 5.0
+step = 0.02
+
+[windows.park_falls]
+range_cm1 = [6215.0, 6225.0]
+path = "direct_sun"
+continuum = "pre_ils"
+continuum_degree = 2
+fixed_gases = ["H2O", "CH4"]
+states = ["co2", "shift"]

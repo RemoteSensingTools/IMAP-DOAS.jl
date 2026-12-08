@@ -1,0 +1,81 @@
+using Documenter
+using DocumenterVitepress
+using IMAPDOAS
+
+const DOCS = @__DIR__
+const REPOSITORY = dirname(DOCS)
+const MANUAL = joinpath(DOCS, "src")
+
+# Keep the guides beside the code they describe. Turn their repository-relative
+# links into site links, or show the checkout path for files outside the manual.
+const GUIDES = [
+    "AGENTS.md" => "repository.md",
+    "docs/scene.md" => "scene.md",
+    "docs/oco-sif-validation.md" => "oco-sif-validation.md",
+    "docs/red-window-study.md" => "red-windows.md",
+    "examples/gosat/README.md" => "gosat.md",
+    "examples/tccon/README.md" => "tccon.md",
+    "examples/oco2/native/README.md" => "native-oco.md",
+    "examples/oco2/native/effective_oxygen_pressure.md" => "reflecting-pressure.md",
+    "examples/oco2/native/oco3_grid.md" => "oco3-grid.md",
+    "examples/oco2/native/barren_support.md" => "barren-support.md",
+    "examples/oco2/native/grid_convergence.md" => "sif-grid.md",
+    "examples/oco2/native/mission_seasonal.md" => "seasonal-sif.md",
+    "examples/oco2/legacy/README.md" => "historical-oco.md",
+    "examples/oco2/legacy/four_window.md" => "oco-preprocessor.md",
+    "examples/oco2/legacy/gas_grid.md" => "gas-grid.md",
+    "examples/oco2/legacy/fine_absco_replay.md" => "fine-absco.md",
+    "examples/oco2/legacy/oxygen_grid.md" => "oxygen-grid.md",
+    "examples/oco2/legacy/ratio_validation.md" => "oco-screen-validation.md",
+    "examples/oco2/native/trace_gas/README.md" => "trace-gas.md",
+]
+
+function stage_guide!(dest, source, pages)
+    links = r"\[([^\[\]]+)\]\(([^()\s]+)\)"
+    page = replace(read(source, String), links => function (link)
+        label, target = match(links, link).captures
+        startswith(target, r"^([a-zA-Z][a-zA-Z0-9+.-]*:|#)") && return link
+        path, anchor = first(split(target, '#')), last(split(target, '#'; limit=2))
+        file = normpath(joinpath(dirname(source), path))
+        ispath(file) || error("Broken checkout link in $source: $target")
+        if haskey(pages, file)
+            suffix = occursin('#', target) ? "#" * anchor : ""
+            return "[$label]($(pages[file])$suffix)"
+        end
+        relative = relpath(file, REPOSITORY)
+        return strip(label, '`') == relative ? "`$relative`" : "$label (`$relative`)"
+    end)
+    write(dest, page)
+end
+
+DocMeta.setdocmeta!(IMAPDOAS, :DocTestSetup, :(using IMAPDOAS); recursive=true)
+
+mktempdir() do staging
+    src = joinpath(staging, "src")
+    cp(MANUAL, src)
+    pages = Dict(normpath(joinpath(MANUAL, f)) => f for f in readdir(MANUAL) if endswith(f, ".md"))
+    pages[joinpath(REPOSITORY, "README.md")] = "index.md"
+    for (path, name) in GUIDES
+        pages[joinpath(REPOSITORY, path)] = name
+    end
+    for (path, name) in GUIDES
+        stage_guide!(joinpath(src, name), joinpath(REPOSITORY, path), pages)
+    end
+    makedocs(;
+        root=DOCS, source=src, build="build",
+        sitename="IMAP-DOAS.jl", modules=[IMAPDOAS],
+        remotes=nothing, checkdocs=:exports, warnonly=false,
+        format=DocumenterVitepress.MarkdownVitepress(;
+            repo="", devbranch="main", deploy_decision=Documenter.DeployDecision(all_ok=false),
+            description="Gas and fluorescence retrievals from resolved absorption spectra.",
+        ),
+        pages=[
+            "Quickstart" => "index.md",
+            "Model" => ["retrieval.md", "recipes.md", "profiles.md", "transport.md", "absorbers.md", "operational-spectra.md", "priors.md"],
+            "Measured spectra" => ["native-oco.md", "historical-oco.md", "oco-preprocessor.md", "trace-gas.md", "gosat.md", "tccon.md"],
+            "Validation" => ["performance.md", "oco-screen-validation.md", "oco-sif-validation.md", "seasonal-sif.md", "reflecting-pressure.md", "oxygen-grid.md", "gas-grid.md", "fine-absco.md", "sif-grid.md", "oco3-grid.md", "barren-support.md", "red-windows.md"],
+            "Reference" => ["scene.md", "api.md"],
+            "Repository guide" => "repository.md",
+        ],
+    )
+end

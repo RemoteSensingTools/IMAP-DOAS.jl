@@ -1,0 +1,28 @@
+# Fixed, one-based OCO-3 channels inside the common science windows for
+# B11069 orbits 30537a and 30538a. Each interval is the intersection of
+# these two L1B dispersion calibrations for that footprint.
+[windows.w758]
+range_nm = [758.293, 759.169]
+
+[windows.w758.footprints]
+1 = [35, 84]
+2 = [34, 84]
+3 = [34, 84]
+4 = [34, 84]
+5 = [34, 84]
+6 = [34, 84]
+7 = [34, 84]
+8 = [34, 83]
+
+[windows.w770]
+range_nm = [769.55, 770.38]
+
+[windows.w770.footprints]
+1 = [773, 835]
+2 = [773, 835]
+3 = [773, 835]
+4 = [772, 835]
+5 = [772, 835]
+6 = [772, 835]
+7 = [772, 835]
+8 = [772, 835]

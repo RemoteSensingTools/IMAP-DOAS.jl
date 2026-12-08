@@ -1,0 +1,418 @@
+# Native OCO L1B radiances are photons s⁻¹ m⁻² sr⁻¹ µm⁻¹. Met specific humidity
+# is mass H₂O / mass moist air. The scene uses vertical molecules cm⁻² and
+# separate geometric air masses, so each atmospheric path is applied once.
+function native_atmosphere(::I.HydrostaticOCOAtmosphere, obs, coordinates)
+    p = Float64.(obs.pressure_hpa)
+    edges = Float64.(obs.pressure_edges_hpa)
+    t = Float64.(obs.temperature_k)
+    q = Float64.(obs.specific_humidity)
+    n = length(p)
+    n == length(t) == length(q) && length(edges) == n+1 ||
+        throw(DimensionMismatch("OCO meteorology profiles and layer edges"))
+    n > 0 && all(isfinite,edges) && first(edges) >= 0 && all(>(0),diff(edges)) &&
+        all(i -> edges[i] <= p[i] <= edges[i+1], eachindex(p)) &&
+        all(x -> isfinite(x) && 100 < x < 400, t) && all(x -> 0 <= x < 1, q) ||
+        throw(I.InvalidSounding(:invalid_meteorology))
+    layer_mass = I.hydrostatic_moist_mass.(diff(edges))       # kg moist air m⁻²
+    dry = I.dry_molecular_column.(layer_mass,q)
+    water_mass = q .* layer_mass
+    context = I.GasProfileContext(q,get(obs,:humidity_field,I.OCO_MET_HUMIDITY_FIELD);pressure_hpa=p)
+    water_dry = I.native_gas_estimate(I.NATIVE_WATER_INPUT,I.GasVMR("H2O"),context).value
+    full_level_pressure = get(obs,:oco_full_level_pressure_hpa,p)
+    return (; p, edges, t, dry, context, water_dry, full_level_pressure, water_wet=water_dry ./ (1 .+ water_dry),
+              water_kg_m2=sum(water_mass))
+end
+
+function native_atmosphere(::I.ArchivedOCOAtmosphere, obs, coordinates)
+    p, t, q = obs.pressure_hpa, obs.temperature_k, obs.specific_humidity
+    n = length(p)
+    latitude, altitude = coordinates.latitude, coordinates.altitude
+    water_factor = I.OCO_V42_4_WET_MOLE_FRACTION_FACTOR
+    isfinite(latitude) && abs(latitude) <= 90 && isfinite(altitude) && abs(altitude) < 1e5 ||
+        throw(I.InvalidSounding(:invalid_meteorology))
+    all(x -> 100 < x < 400,t) && all(x -> 0 <= x < inv(water_factor),q) ||
+        throw(I.InvalidSounding(:invalid_meteorology))
+
+    # CAtmosStateOCO.cpp reconstructs the interfaces from the Met centers.
+    # It applies the top integration cutoff after evaluating the recurrence.
+    edges = zeros(n+1)
+    for k in 1:n-1
+        edges[k+1] = 2p[k] - edges[k]
+    end
+    edges[1] = 0.0001
+    edges[end] = obs.surface_pressure_hpa
+    all(x -> isfinite(x) && x > 0,edges) || throw(I.InvalidSounding(:invalid_meteorology))
+
+    sin_lat_squared = sind(latitude)^2
+    gravity_surface = 9.780327 * (1 + 5.3024e-3 * sin_lat_squared - 5.8e-6 * sind(2latitude)^2)
+    earth_radius = 6378137.0 / (1.006803 - 0.006706 * sin_lat_squared)
+    dry, water = zeros(n), zeros(n)
+    water_wet = water_factor .* q
+    height = altitude
+    for k in n:-1:1
+        gravity = gravity_surface * (earth_radius / (earth_radius + height))^2
+        dz = (287.04 * t[k] * (1 + 0.608q[k]) / gravity) * log(edges[k+1] / edges[k])
+        height += dz
+        # Keep signed quadrature increments when a recursive interface reverses.
+        molecules = (100p[k] * 6.0221415e23 / (8.314472 * t[k] * 1e4)) * dz
+        dry[k] = (1 - water_wet[k]) * molecules
+        water[k] = water_wet[k] * molecules
+    end
+    all(isfinite,dry) && all(isfinite,water) && sum(dry)>0 && sum(water)>=0 ||
+        throw(I.InvalidSounding(:invalid_meteorology))
+    humidity_field = get(obs,:humidity_field,I.OCO_MET_HUMIDITY_FIELD)
+    context = I.GasProfileContext(q,humidity_field;pressure_hpa=p)
+    water_dry = water_wet ./ (1 .- water_wet)
+    water_kg_m2 = sum(water) * (1e4 * 0.01801528 / 6.0221415e23)
+    water_origin = I.archived_oco_water_origin(humidity_field)
+    return (; p,edges,t,dry,context,water_dry,water_wet,water_kg_m2,water_origin,full_level_pressure=p)
+end
+
+function native_geometry(obs,model)
+    s, v = obs.solar_zenith, obs.viewing_zenith
+    0 <= s < 90 && 0 <= v < 90 || throw(I.InvalidSounding(:invalid_geometry))
+    I.within_solar_range(model,s) || throw(I.InvalidSounding(:solar_zenith_limit))
+    context = I.OCOGeometryContext(obs.spacecraft_velocity,obs.solar_velocity)
+    earth, solar = I.SpacecraftLOSVelocity(), I.SolarRelativeVelocity()
+    spacecraft_m_s = I.estimate(I.NATIVE_GEOMETRY_INPUT,earth,context).value
+    solar_m_s = I.estimate(I.NATIVE_GEOMETRY_INPUT,solar,context).value
+    abs(spacecraft_m_s) <= 1e4 && abs(solar_m_s) <= 3.5e4 ||
+        throw(I.InvalidSounding(:invalid_velocity))
+    return (; incident=I.slant_air_mass(model,s), viewing=I.slant_air_mass(model,v), telluric=I.doppler_factor(earth,spacecraft_m_s),
+              solar=I.doppler_factor(solar,solar_m_s))
+end
+
+function native_band_number(window, read_band, bands)
+    lo, hi = window.range_nm
+    matches = filter(collect(bands)) do band
+        wave = read_band(band).wave_nm
+        first(wave) <= hi && lo <= last(wave)
+    end
+    length(matches) == 1 ||
+        throw(ArgumentError("window $(window.id) overlaps $(length(matches)) available OCO detector bands"))
+    return only(matches)
+end
+
+function native_detector(window, input, read_band, bands, footprint,precision;
+                         cache_instrument_response=false,measure=I.unmeasured)
+    lo,hi = window.range_nm
+    number = native_band_number(window,read_band,bands)
+    b = read_band(number)
+    mapped = get(input.detector_pixels, window.id, nothing)
+    candidates = if isnothing(mapped)
+        get(input.pixel_ranges, window.id, eachindex(b.wave_nm))
+    else
+        get(mapped,footprint) do
+            mapped[0]
+        end
+    end
+    checkbounds(Bool,b.wave_nm,candidates) || throw(ArgumentError("pixel range outside OCO band $number"))
+    pixels = isnothing(mapped) ? [i for i in candidates if lo <= b.wave_nm[i] <= hi] : collect(candidates)
+    if !isnothing(mapped) && !(b.wave_nm[first(pixels)] <= hi && lo <= b.wave_nm[last(pixels)])
+        throw(ArgumentError("fixed pixels for $(window.id) do not overlap the nominal wavelength interval"))
+    end
+    isempty(pixels) && throw(ArgumentError("window $(window.id) contains no native detector centers"))
+    detector_nm = Float64.(b.wave_nm[pixels])
+    delta = Float64.(b.delta_nm[:,pixels])
+    ils = Float64.(b.ils[:,pixels])
+    # Compact ILS conservatively integrates the symmetric support implied by
+    # each channel's measured offsets, even when the tabulated wings are asymmetric.
+    widths = max.(abs.(delta[1,:]), abs.(delta[end,:]))
+    step = I.grid_spacing(input,window)
+    isfinite(step) && step > 0 || throw(ArgumentError("native OCO grid_step_nm must be finite and positive"))
+    first_bin = floor(Int, minimum(detector_nm .- widths) / step) - 1
+    last_bin = ceil(Int, maximum(detector_nm .+ widths) / step) + 1
+    wavelength = collect(first_bin:last_bin) .* step
+    op = IO.prepare_compact_ils(wavelength, detector_nm, ils, delta)
+    normalized = I.NormalizedILS(precision.(I.response_matrix(op)))
+    response = if cache_instrument_response && window.instrument isa Union{I.PreparedResponse,I.MeasuredResponse}
+        measure(:prepare_instrument_operator) do
+            ref = sum(window.range_nm)/2
+            λ, d = precision.(wavelength .- ref), precision.(detector_nm .- ref)
+            ready = I.backend_response(I.CPU(),window.instrument,normalized.matrix,λ,d)
+            I.CachedNativeResponse(normalized.matrix,ready)
+        end
+    else
+        normalized
+    end
+    return (; number, pixels, fixed_detector_pixels=!isnothing(mapped), detector_nm, wavelength, response)
+end
+
+# The archived early-A-band SIF window used nominal noise on spatial-flagged pixels.
+native_pixel_eligible(flag,pixel,band,quality) =
+    iszero(flag) || (quality in (:early_o2_spatial,:oco_v42_4) && band == 1 && pixel <= 100 && flag == 2)
+
+# Fixed native fields keep their types through the scene reader. String paths
+# remain available to physical providers and to the dictionary adapter used by examples.
+struct NativeWindowInput{F,V,B,O} <: AbstractDict{String,Any}
+    fields::F
+    vmr::V
+    broadeners::B
+    origins::O
+    priors::Dict{String,Float64}
+end
+
+@inline function I.sample(g::NativeWindowInput,key::Symbol)
+    value = getproperty(g.fields,key)
+    isnothing(value) && throw(KeyError(key))
+    return value
+end
+@inline I.has_sample(g::NativeWindowInput,key::Symbol) = hasproperty(g.fields,key) && !isnothing(getproperty(g.fields,key))
+@inline function I.optional(g::NativeWindowInput,key::Symbol,default)
+    value = get(g.fields,key,nothing)
+    return isnothing(value) ? default : value
+end
+@inline I.quantity(g::NativeWindowInput,key::Symbol,default) = I.optional(g,key,default)
+
+function Base.getindex(g::NativeWindowInput,key::AbstractString)
+    name = Symbol(key)
+    hasproperty(g.fields,name) && return I.sample(g,name)
+    startswith(key,"prior_vmr/") && return g.vmr[chopprefix(key,"prior_vmr/")]
+    startswith(key,"broadener_vmr/") && return g.broadeners[chopprefix(key,"broadener_vmr/")]
+    startswith(key,"prior_vmr_origin/") && return g.origins[chopprefix(key,"prior_vmr_origin/")]
+    return g.priors[key]
+end
+function Base.haskey(g::NativeWindowInput,key::AbstractString)
+    name = Symbol(key)
+    hasproperty(g.fields,name) && return I.has_sample(g,name)
+    startswith(key,"prior_vmr/") && return haskey(g.vmr,chopprefix(key,"prior_vmr/"))
+    startswith(key,"broadener_vmr/") && return haskey(g.broadeners,chopprefix(key,"broadener_vmr/"))
+    startswith(key,"prior_vmr_origin/") && return haskey(g.origins,chopprefix(key,"prior_vmr_origin/"))
+    return haskey(g.priors,key)
+end
+
+Base.get(g::NativeWindowInput,key::AbstractString,default) = haskey(g,key) ? g[key] : default
+Base.get(default::Union{Function,Type},g::NativeWindowInput,key::AbstractString) = haskey(g,key) ? g[key] : default()
+
+native_input_entries(g::NativeWindowInput) = Iterators.flatten((
+    (String(k)=>v for (k,v) in pairs(g.fields) if !isnothing(v)),
+    ("prior_vmr/"*k=>v for (k,v) in g.vmr),
+    ("broadener_vmr/"*k=>v for (k,v) in g.broadeners),
+    ("prior_vmr_origin/"*k=>v for (k,v) in g.origins),g.priors))
+Base.iterate(g::NativeWindowInput,state...) = iterate(native_input_entries(g),state...)
+Base.length(g::NativeWindowInput) = count(!isnothing,values(g.fields)) + length(g.vmr) + length(g.broadeners) + length(g.origins) + length(g.priors)
+function I.grid(g::NativeWindowInput,key::Symbol; min_length=2)
+    values = copy(I.sample(g,key)::Vector{Float64})
+    return I.checked_grid(values,key,min_length)
+end
+I.scene_vmr_origin(g::NativeWindowInput,gas) = get(g.origins,gas,nothing)
+I.scene_prior_field(g::NativeWindowInput,key) = g.priors[key]
+I.scene_prior_field(g::NativeWindowInput,key,default) = get(g.priors,key,default)
+I.response_input(g::NativeWindowInput) = g.fields.response
+I.prepared_vmr(g::NativeWindowInput,gas) = g.vmr[gas]
+I.has_prepared_vmr(g::NativeWindowInput,gas) = haskey(g.vmr,gas)
+I.scene_broadener(g::NativeWindowInput,gas) = get(g.broadeners,gas,nothing)
+I.window_spectroscopy(g::NativeWindowInput,sources,gas) = sources.spectroscopy[gas]
+
+function I.use_float32_layer_depth(::I.CPU,::Type{Float32},
+        provider::Union{I.AA.AbscoLUT,I.AA.InterpolationModel,I.AA.LineByLineModel},::NativeWindowInput)
+    return provider.architecture isa I.AA.CPU
+end
+function I.prepared_doppler_factors(g::NativeWindowInput,n)
+    earth = I.per_sounding(g.fields.telluric_doppler_factor,n,Float64)
+    solar = I.per_sounding(g.fields.solar_doppler_factor,n,Float64)
+    return earth, earth .* solar
+end
+
+native_window(args...;kwargs...) = Dict{String,Any}(native_window_input(args...;kwargs...))
+
+# Built-in OCO priors supply Float64 layer vectors and text provenance.
+# Custom providers can supply different arrays and structured provenance.
+const NativeBuiltinGasSource = Union{I.Specified,I.PhysicalEstimate{I.OCOMeteorology},
+    I.PhysicalEstimate{I.DefaultDryOxygen},I.PhysicalEstimate{I.PressureTableVMR}}
+
+native_builtin_binding(gas) = gas.binding.source isa NativeBuiltinGasSource &&
+    (isnothing(gas.parent) || gas.parent.binding.source isa NativeBuiltinGasSource)
+
+native_gas_maps(::Val{true}) =
+    (Dict{String,Vector{Float64}}(), Dict{String,Vector{Float64}}(), Dict{String,String}())
+native_gas_maps(::Val{false}) =
+    (Dict{String,AbstractVector}(), Dict{String,AbstractVector}(), Dict{String,Union{AbstractString,NamedTuple}}())
+
+pack_native_gas_maps(::Val{true}, maps) = maps
+pack_native_gas_maps(::Val{false}, maps) = map(I.concrete_values,maps)
+native_water_origin(::Val{true},atm) = atm.water_origin::String
+native_water_origin(::Val{false},atm) = atm.water_origin
+
+native_absorbers(window,states) = union(window.fixed_gases, String[s.species for s in states if !isempty(s.species)])
+
+"""Resolve this window’s fitted states and gas providers once. Profiles use each sounding’s meteorology."""
+function native_window_metadata(recipe,input,window;typed_gas_maps=false)
+    states = I.window_states(recipe,window)
+    gases = native_absorbers(window,states)
+    gas_bindings = Tuple(map(gases) do species
+        provider = recipe.spectroscopy[species]
+        target = I.GasVMR(species)
+        binding = I.native_gas_input(input.gas_vmr,target)
+        isotope = provider isa I.HitranLines ? I.isotope_for_id(species) : nothing
+        parent = if isnothing(isotope)
+            nothing
+        else
+            parent_target = I.GasVMR(I.gas_id(isotope.gas))
+            (;target=parent_target, binding=I.native_gas_input(input.gas_vmr,parent_target))
+        end
+        (;species,provider,target,binding,parent)
+    end)
+    reflectors = filter(s -> s.kind isa I.ReflectorPressure,states)
+    gas_storage = Val(typed_gas_maps && all(native_builtin_binding,gas_bindings))
+    return (;states,reflectors,gas_bindings,gas_storage)
+end
+
+const NativeOptionalWindowFields = @NamedTuple{
+    oco_atmosphere::Union{Nothing,String},
+    oco_full_level_pressure_hpa::Union{Nothing,Vector{Float64}},
+    spike_eof_score::Union{Nothing,Vector{Float64}},
+    near_surface_specific_humidity::Union{Nothing,Float64}}
+native_optional_fields(::Val{true},fields) = NativeOptionalWindowFields(fields)
+native_optional_fields(::Val{false},fields) = NamedTuple{fieldnames(NativeOptionalWindowFields)}(fields)
+
+function native_window_input(recipe,input,window,detector,band,atm,geometry;precision=Float64)
+    return native_window_input(recipe,input,window,detector,band,atm,geometry,
+                               native_window_metadata(recipe,input,window);precision)
+end
+
+function native_window_input(recipe,input,window,detector,band,atm,geometry,metadata;precision=Float64)
+    (;states,reflectors,gas_bindings,gas_storage) = metadata
+    scale = Float64(band.radiance_scale)
+    isfinite(scale) && scale > 0 || throw(I.InvalidSounding(:invalid_continuum))
+    pixels = detector.pixels
+    flags = band.flags[pixels]
+    radiance = Float64.(band.radiance[pixels]) ./ scale
+    noise = Float64.(band.noise[pixels]) ./ scale
+    # Dark gas-band channels can have negative calibrated radiance after background subtraction.
+    signed = input.detector_quality === :oco_v42_4 && detector.number in (2,3) && window.fit_space isa I.RadianceSpace
+    for i in eachindex(noise)
+        if !native_pixel_eligible(flags[i],pixels[i],detector.number,input.detector_quality) ||
+                !isfinite(radiance[i]) || (!signed && radiance[i] <= 0) || !(0 < noise[i] < Inf)
+            noise[i] = Inf
+        end
+    end
+    # The telluric rest grid spans all permitted detector calibrations; the
+    # solar source additionally pads for solar-specific Doppler and stretch.
+    λ = detector.wavelength
+    first_gas,last_gas = I.spectral_support(λ,window,states,s->s.upper,(geometry.telluric,),precision)
+    count = ceil(Int, (last_gas-first_gas) / I.grid_spacing(input,window)) + 1
+    gas_grid = collect(range(first_gas,last_gas; length=count))
+    gas_storage isa Val{true} && (gas_grid = gas_grid::Vector{Float64})
+    vmr, broadeners, origins = native_gas_maps(gas_storage)
+    priors = Dict{String,Float64}()
+    archived = input.atmosphere isa I.ArchivedOCOAtmosphere
+    full_level_pressure = any(state -> state.kind isa I.ArchivedOCOSubcolumn,states) ? atm.full_level_pressure : nothing
+    humidity = nothing
+    map(gas_bindings) do gas
+        (;species,provider,target,binding,parent) = gas
+        background = I.native_gas_estimate(binding,target,atm.context)
+        archived_water = species == "H2O" && archived
+        fraction = archived_water ? atm.water_dry : background.value
+        vmr[species] = fraction
+        origins[species] = archived_water ? native_water_origin(gas_storage,atm) : background.origin
+        if provider isa I.AbscoTable
+            broadeners[species] = atm.water_wet
+        elseif provider isa I.HitranLines
+            # The isotopologue uses its parent molecule for self broadening.
+            bulk = isnothing(parent) ? fraction :
+                I.native_gas_estimate(parent.binding,parent.target,atm.context).value
+            broadeners[species] = bulk ./ (1 .+ atm.water_dry)
+        end
+        return nothing
+    end
+    for state in reflectors
+        sampled = native_reflector_prior!(priors,state,atm)
+        isnothing(sampled) || (humidity = sampled)
+    end
+    fields = (; wavelength_nm=λ,detector_nm=detector.detector_nm,detector_pixel=pixels,detector_flag=flags,
+        native_band=detector.number,fixed_detector_pixels=detector.fixed_detector_pixels,response=detector.response,
+        radiance,noise_sigma=noise,radiance_scale_photons=scale,absorption_wavelength_nm=gas_grid,
+        pressure_hpa=atm.p,temperature_k=atm.t,pressure_edges_hpa=atm.edges,dry_air_column=atm.dry,
+        surface_pressure_hpa=last(atm.edges),incident_airmass=geometry.incident,viewing_airmass=geometry.viewing,
+        telluric_doppler_factor=geometry.telluric,solar_doppler_factor=geometry.solar,
+        h2o_anchor_kg_m2=atm.water_kg_m2*(geometry.incident+geometry.viewing),noise_sigma_nominal=copy(noise),
+        detector_usable=isfinite.(noise))
+    optional = native_optional_fields(gas_storage,(
+        archived ? I.atmosphere_name(input.atmosphere) : nothing,
+        full_level_pressure, isnothing(band.spike) ? nothing : band.spike[pixels], humidity))
+    fields = merge(fields,optional)
+    gas_maps = pack_native_gas_maps(gas_storage,(vmr,broadeners,origins))
+    return NativeWindowInput(fields,gas_maps...,priors)
+end
+
+function native_reflector_prior!(priors,state::I.State{<:I.ReflectorPressure},atm)
+    surface = last(atm.edges)
+    upper = min(state.upper,I.reflector_limit(state.kind,surface))
+    upper > state.lower || throw(I.InvalidSounding(:incompatible_surface_pressure))
+    priors["prior_upper/$(state.id)"] = upper
+    if I.effective_oxygen_path(state.kind)
+        surface < upper < Inf && state.lower <= surface ||
+            throw(I.InvalidSounding(:incompatible_effective_oxygen_pressure))
+        priors["prior_mean/$(state.id)"] = surface
+        return last(atm.context.specific_humidity)
+    end
+    priors["prior_mean/$(state.id)"] = state.legacy_prior ? min(state.mean,upper) : upper
+    return nothing
+end
+
+const NativeDetector{R} = @NamedTuple{number::Int,pixels::Vector{Int},
+    fixed_detector_pixels::Bool,detector_nm::Vector{Float64},wavelength::Vector{Float64},response::R}
+const NativeResponseMatrix{T} = SparseMatrixCSC{T,Int}
+const EditableDetector{T} = NativeDetector{I.NormalizedILS{NativeResponseMatrix{T}}}
+const CachedDetector{T} = Union{EditableDetector{T},
+    NativeDetector{I.CachedNativeResponse{NativeResponseMatrix{T},NativeResponseMatrix{T}}},
+    NativeDetector{I.CachedNativeResponse{NativeResponseMatrix{T},CompactCPUResponse{T,Int}}}}
+
+native_detector_cache(::Type{T},::Val{false}) where T = Dict{Tuple{Int,String},EditableDetector{T}}()
+native_detector_cache(::Type{T},::Val{true}) where T = Dict{Tuple{Int,String},CachedDetector{T}}()
+
+const NativeAtmosphere = @NamedTuple{p::Vector{Float64},edges::Vector{Float64},
+    t::Vector{Float64},dry::Vector{Float64},context::I.GasProfileContext{Vector{Float64},Vector{Float64}},
+    water_dry::Vector{Float64},full_level_pressure::Vector{Float64},water_wet::Vector{Float64},
+    water_kg_m2::Float64,water_origin::Union{Nothing,String}}
+
+function normalize_native_atmosphere(a)
+    (;p,edges,t,dry,context,water_dry,full_level_pressure,water_wet,water_kg_m2) = a
+    NativeAtmosphere((p,edges,t,dry,context,water_dry,full_level_pressure,water_wet,water_kg_m2,
+                      get(a,:water_origin,nothing)))
+end
+
+function native_windows(recipe,input,orbit::NativeOCOOrbit,obs,cache,metadata;
+                        precision=Float64,cache_instrument_response=false,measure=I.unmeasured)
+    fp,frame = obs.footprint,obs.frame
+    F = eltype(orbit.variables.ils.flags)
+    sound_bands = Dict{Int,NativeBand{F}}()
+    atmospheres = Dict{Int,NativeAtmosphere}()
+    native_windows(recipe,input,obs,b->native_band(orbit,b,fp,frame),cache;
+        bands=native_bands(orbit),calibration_reader=b->native_calibration(orbit,b,fp),
+        observation_reader=b->native_profile(orbit,fp,frame;band=b,atmosphere=input.atmosphere),
+        precision,cache_instrument_response,measure,sound_bands,atmospheres,
+        build_atmosphere=normalize_native_atmosphere,metadata)
+end
+
+"""Build per-window inputs for one OCO sounding. The cache is local to this orbit/recipe."""
+function native_windows(recipe, input, obs, band_reader, cache; bands=1:3,
+                        calibration_reader=band_reader, observation_reader=(_ -> obs),precision=Float64,
+                        cache_instrument_response=false,measure=I.unmeasured,
+                        sound_bands=Dict{Int,Any}(),atmospheres=Dict{Int,NamedTuple}(),
+                        build_atmosphere=identity,
+                        metadata=map(w -> native_window_metadata(recipe,input,w),recipe.windows))
+    geometry = native_geometry(obs,input.geometry)
+    # A sounding can use several windows in one band. Read its radiance only once.
+    read_band(n) = get!(() -> band_reader(n), sound_bands, n)
+    return map(recipe.windows,metadata) do window,window_metadata
+        detector = get!(cache, (obs.footprint, window.id)) do
+            native_detector(window,input,calibration_reader,bands,obs.footprint,precision;
+                            cache_instrument_response,measure)
+        end
+        # The archive integrates one atmosphere using the Met band-mean surface pressure.
+        atmosphere_key = input.atmosphere isa I.ArchivedOCOAtmosphere ? 0 : detector.number
+        atm = get!(atmospheres,atmosphere_key) do
+            build_atmosphere(native_atmosphere(input.atmosphere,observation_reader(detector.number),obs))
+        end
+        input_window = native_window_input(recipe,input,window,detector,read_band(detector.number),atm,geometry,
+                                           window_metadata;precision)
+        builtin_solar = recipe.solar isa Union{I.PreparedSolar,I.ToonSolar,I.TabulatedSolar,I.SolarBands,I.SolarSplineBands}
+        if recipe.radiative_transfer isa I.NonScattering && builtin_solar &&
+                window.instrument isa Union{I.PreparedResponse,I.MeasuredResponse}
+            return input_window
+        end
+        return Dict{String,Any}(input_window)
+    end
+end
