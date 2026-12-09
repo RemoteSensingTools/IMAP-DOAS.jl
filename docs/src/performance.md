@@ -16,6 +16,19 @@ On one Xeon Platinum 8462Y+ core, the Float64 wider-SIF fit on frame 4256, footp
 
 The detector application allocated zero Julia heap bytes. A prepared forward evaluation allocated 496–544 bytes. Whole-run allocations have different owners. For example, a CO₂ subcolumn fit prepares its layer optics using the measured pressure, temperature and humidity, and source files and footprint calibration have a one-time cost. Stage times can overlap when workers run concurrently. Report wall time per attempted slot and the counts of prepared and converged fits.
 
+### Three-window production throughput
+
+One L40S processed **540,480 sounding slots in 18.76 minutes** across 12 complete OCO-2 granules from June, July and August. Each slot included the 757 nm, 771 nm and capped far-red retrievals. A warmed Julia process used Float32, 12 host threads, eight preparation workers, one BLAS thread, batches of 128, a 0.25 pm grid and batched layer sums. Timing included L1B and Met reads, spectroscopy, fitting, posteriors, scalar CDF-5 output and final GPU synchronization.
+
+| Acquisition mode | Full granules timed | Attempted slots | Slots/s |
+| --- | ---: | ---: | ---: |
+| Nadir | 4 | 254,544 | 486.8 |
+| Glint | 4 | 259,032 | 479.1 |
+| Transition | 2 | 14,928 | 427.7 |
+| Target | 2 | 11,976 | 437.3 |
+
+For 2015–2024, NASA lists 61,607 retrospective L1B science granules. Applying the mean IDP frame-by-footprint count in each mode gives 3.354 billion slots. Dividing the slots in each mode by its measured rate gives **80.7 days on one L40S** or **100.9 calendar days at 80% availability**. Using each mode's fastest or slowest measured granule gives 79.0–83.4 continuous days. The estimate assumes staged input, a persistent worker and the scalar three-window product. [V11r catalog](https://cmr.earthdata.nasa.gov/search/concepts/C2248652600-GES_DISC.html) and [V11.2r catalog](https://cmr.earthdata.nasa.gov/search/concepts/C3090438902-GES_DISC.html)
+
 ### Measured SIF throughput
 
 Orbit 58704a has 53,616 slots. These warmed native runs include I/O, spectroscopy, fitting, posteriors and output. The final-source CPU runs used the same eight physical cores and identical stored tables within each recipe. The L40S timings come from the earlier complete FP32 campaign.
