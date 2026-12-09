@@ -18,7 +18,7 @@ The detector application allocated zero Julia heap bytes. A prepared forward eva
 
 ### Three-window production throughput
 
-One L40S processed **540,480 sounding slots in 18.76 minutes** across 12 complete OCO-2 granules from June, July and August. Each slot included the 757 nm, 771 nm and capped far-red retrievals. A warmed Julia process used Float32, 12 host threads, eight preparation workers, one BLAS thread, batches of 128, a 0.25 pm grid and batched layer sums. Timing included L1B and Met reads, spectroscopy, fitting, posteriors, scalar CDF-5 output and final GPU synchronization.
+The original single-worker configuration processed **540,480 sounding slots in 18.76 minutes** across 12 complete OCO-2 granules from June, July and August. Each slot included the 757 nm, 771 nm and capped far-red retrievals. A warmed Julia process used Float32, 12 host threads, eight preparation workers, one BLAS thread, batches of 128, a 0.25 pm grid and batched layer sums. Timing included L1B and Met reads, spectroscopy, fitting, posteriors, scalar CDF-5 output and final GPU synchronization.
 
 | Acquisition mode | Full granules timed | Attempted slots | Slots/s |
 | --- | ---: | ---: | ---: |
@@ -28,6 +28,12 @@ One L40S processed **540,480 sounding slots in 18.76 minutes** across 12 complet
 | Target | 2 | 11,976 | 437.3 |
 
 For 2015–2024, NASA lists 61,607 retrospective L1B science granules. Applying the mean IDP frame-by-footprint count in each mode gives 3.354 billion slots. Dividing the slots in each mode by its measured rate gives **80.7 days on one L40S** or **100.9 calendar days at 80% availability**. Using each mode's fastest or slowest measured granule gives 79.0–83.4 continuous days. The estimate assumes staged input, a persistent worker and the scalar three-window product. [V11r catalog](https://cmr.earthdata.nasa.gov/search/concepts/C2248652600-GES_DISC.html) and [V11.2r catalog](https://cmr.earthdata.nasa.gov/search/concepts/C3090438902-GES_DISC.html)
+
+### Shared-GPU production runs
+
+Four long-lived Julia processes sharing **one L40S and 48 physical host cores** processed the same 12 full granules in **4.31 min (2,092 slots/s)**. Each process used its own run, CUDA context and output file, 12 pinned physical cores, eight preparation workers and one BLAS thread. On 64 physical CPU cores, eight eight-core workers processed the same inputs in 11.12 min (810 slots/s). Applying the measured per-mode times and worker scheduling efficiency to the same 2015–2024 archive gives **18.6 continuous GPU days**, or 23.2 calendar days at 80% availability. These rates include the scalar CDF-5 product.
+
+This GPU measurement uses single-pass packing of ABSCO interpolation weights and views of the fixed and per-state optical depths. OptimalEstimationRetrievals.jl revision bb0eae6 distributes long QR jobs among the GPU multiprocessors. During backtracking, it factors the design and evaluates the conditional spectrum and cost together for each sounding still awaiting a decision. The detector response and the summation order within each sounding are preserved. On granule 58704a, the final revision took 75.93 s in a warmed single-worker run. Two earlier optimized repetitions took 69.49 and 72.92 s, compared with 109.23 s in the two baseline runs. Cumulative allocation dropped from 472 to 264 GB on the host and from 112 to 92 GB on the device. The largest SIF change in the two runs was 0.040 posterior σ, comparable with repeating the original GPU fit.
 
 ### Measured SIF throughput
 

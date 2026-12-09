@@ -232,7 +232,8 @@ function accumulate_layer_launch!(depths,lut::AA.AbscoLUT{F},entries,stencils) w
         append!(sounding,Iterators.repeated(k,length(gas.slots)))
         append!(stencil,Iterators.repeated(e,length(gas.slots)))
     end
-    corners = reduce(vcat,(gas.data for (_,gas,_) in entries))
+    # Pack all soundings in order. Pairwise concatenation recopies each prefix.
+    corners = vcat((gas.data for (_,gas,_) in entries)...)
     native = KA.allocate(backend,F,Int(last_node-first_node)+1,length(slot))
     AA.weighted_absco_node_sums!(native,lut,corners,first_node)
     columns = (device_copy(backend,sounding),device_copy(backend,slot),device_copy(backend,stencil))
@@ -289,10 +290,8 @@ function batched_layer_sums_unchecked(sums::AbstractVector{<:DeferredLayerSums},
     end
     free_device!(stencils.lengths)
     Adapt.adapt(FreeDeviceArrays(),stencil)
-    # The fixed and per-state depths are separate contiguous arrays downstream.
-    fixed, coefficients = depths[:,1,:], depths[:,2:end,:]
-    free_device!(depths)
-    return fixed, coefficients
+    # Both read-only views retain the batch storage, with wavelength contiguous.
+    return view(depths,:,1,:), view(depths,:,2:size(depths,2),:)
 end
 
 """Adaptor that frees every device array of a structure, such as a spectral stencil, through `Adapt`."""
