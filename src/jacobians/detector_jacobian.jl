@@ -61,7 +61,17 @@ function fine_weights!(::ReflectedDerivative,J,c)
     view(weights,1:1,:) .= one(eltype(weights))
 end
 
-@inline inverse_transmission(x) = ifelse(x > zero(x),inv(x),oftype(x,NaN))
+"""
+    offset_derivative!(G, term, position, scale)
+
+Add the derivative of the log-radiance offset with respect to the state of
+`term` at row `position` of `G`; `scale` is the inverse of the convolved beam plus relative SIF.
+Only the relative fluorescence offset enters the offset.
+"""
+offset_derivative!(G,::RadianceTerm,position,scale) = nothing
+offset_derivative!(G,::RelativeSIFTerm,position,scale) = (view(G,:,position,:) .+= scale; nothing)
+
+@inline inverse_offset_radiance(x) = ifelse(x > zero(x),inv(x),oftype(x,NaN))
 
 # Detector-space model derivatives of one window, written to its rows of G.
 function model_derivative!(G,::FoldedDerivative,J,θ,c)
@@ -81,7 +91,8 @@ end
 function model_derivative!(G,::ReflectedDerivative,J,θ,c)
     reflected = view(J.design.work.convolved,:,1,:)
     scale = J.work.scale
-    scale .= inverse_transmission.(offset_radiance(reflected,J.design.relative_sif_row,θ))
+    # d log(B + f) = (dB + df)/(B + f), with B already convolved.
+    scale .= inverse_offset_radiance.(offset_radiance(reflected,J.design.relative_sif_row,θ))
     for (m,position) in pairs(J.positions)
         view(G,:,position,:) .= view(J.work.convolved,:,m,:) .* scale
     end

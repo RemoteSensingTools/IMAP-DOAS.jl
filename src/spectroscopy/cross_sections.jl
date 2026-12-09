@@ -53,15 +53,10 @@ vacuum wavelength order. The caller applies slant geometry.
 """
 function optical_depth(model::AA.AbstractCrossSectionModel,wavelength_nm,pressure_hpa,temperature_k,gas_column_cm2;
                          broadener_vmr=nothing,absco_interpolation,nodes=nothing)
-    σ = optical_depth_sections(model,wavelength_nm,pressure_hpa,temperature_k,gas_column_cm2,broadener_vmr,absco_interpolation,nodes)
+    sections = layer_sections_in_wavenumber_order(model,wavelength_nm,pressure_hpa,temperature_k,
+                                                gas_column_cm2,broadener_vmr,absco_interpolation,nodes)
+    σ = wavelength_order(sections)
     return σ .* reshape(gas_column_cm2,1,:)
-end
-
-function optical_depth_sections(model,wavelength_nm,pressure_hpa,temperature_k,gas_column_cm2,broadener_vmr,
-                                absco_interpolation,nodes)
-    host = layer_sections_in_wavenumber_order(model,wavelength_nm,pressure_hpa,temperature_k,gas_column_cm2,
-                                             broadener_vmr,absco_interpolation,nodes)
-    return wavelength_order(host)
 end
 
 # Wavelength increases in the opposite direction to the wavenumber lookup.

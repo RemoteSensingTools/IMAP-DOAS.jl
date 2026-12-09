@@ -30,6 +30,41 @@ Read the fine-grid kernel in [radiance.jl](../src/forward_model/radiance.jl) wit
 2. Multiply solar irradiance by Beer–Lambert transmission along the incident and viewing legs. A direct-sun window sets the viewing leg to zero. Apparent SIF adds radiance at the sensor. Surface SIF first traverses the viewing leg.
 3. Integrate the fine-grid spectrum with the instrument line shape. Apply a detector-space continuum after that integration. The historical OCO likelihood takes the logarithm **after** convolving the reflected beam and adding the relative SIF offset.
 
+### Check one wavelength by hand
+
+Take a unit solar irradiance, a unit continuum, and a flat unit emission shape. Two layers of one gas contribute vertical depths 0.03 and 0.07 at the sampled terrestrial wavelength. The incident air mass is 2 and the viewing air mass is 1.
+
+| Quantity | Arithmetic at this wavelength | Where it enters |
+| --- | --- | --- |
+| Vertical optical depth | `τ = 0.03 + 0.07 = 0.10` | `optical_layers!` applies the gas state to the prepared layer sum |
+| Reflected radiance | `exp(-0.10 * (2 + 1)) ≈ 0.7408` | `radiance_basis!` writes the constant-continuum column |
+| SIF per unit amplitude | `1` for apparent SIF or `exp(-0.10 * 1) ≈ 0.9048` for surface SIF | The SIF column multiplies the spectral shape by its viewing-path transmission |
+| Reflected derivative per unit gas scale at unity | `-(2 + 1) * 0.10 * 0.7408 ≈ -0.2222` | `optical_depth_derivative` applies the chain rule to the reflected beam |
+
+For a surface SIF amplitude of 0.02 in these radiance units, this fine-grid sample contributes `0.7408 + 0.02 * 0.9048 ≈ 0.7589` before convolution. In the actual fit, `window_basis!` integrates each basis column over a channel's instrument response so the solver can fit its amplitude.
+
+The same calculation through the public model uses a flat spectrum and an identity detector response. Changing the gas scale in `simulate` changes both optical paths.
+
+```@example two_layers
+using IMAPDOAS, LinearAlgebra
+
+λ = collect(range(760.0, 761.0; length=9))
+n = length(λ)
+gas = State(:gas, GasScale(); species="O2")
+band = Window(:red; range_nm=extrema(λ), continuum_degree=0, emission=SurfaceSIF(), states=(:gas,))
+observation = Dict("wavelength_nm"=>λ, "detector_nm"=>λ, "response"=>Matrix(1.0I,n,n),
+    "radiance"=>ones(n), "noise_sigma"=>ones(n), "solar"=>ones(n),
+    "incident_airmass"=>2.0, "viewing_airmass"=>1.0, "pressure_hpa"=>[300.,800.],
+    "optical_depth/O2"=>hcat(fill(0.03,n), fill(0.07,n)))
+scene = prepare(RetrievalModel((band,gas)), Dict("red"=>observation))
+
+sif = 0.02
+predicted = simulate(scene, [1.0,sif], [1.0])
+by_hand = exp(-3 * 0.10) + sif * exp(-1 * 0.10)
+@assert all(y -> isapprox(y, by_hand), predicted)
+(; detector_radiance=first(predicted), by_hand)
+```
+
 The original OCO C++ implementation placed these operations in `CRefSpec::computeF_x_i` in `CRefSpec_OCO2.cpp`. Its `computeJacobian` evaluates gas weighting functions on the fine grid and integrates them with the same instrument line shape. The Julia implementation exposes those steps as reusable typed components. AtmosphericAbsorption provides the spectroscopy, InstrumentOperator provides measured instrument responses, and OptimalEstimationRetrievals handles the inversion.
 
 ## Differentiate and solve

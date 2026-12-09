@@ -1,3 +1,58 @@
+"""
+    optical_depth_derivative(g, s, d) -> (reflected, emitted)
+
+Radiance derivative of a state that changes the vertical optical depth by `g`
+per unit at the sample, on both the reflected path and the surface emission.
+Public for terms of new optical-depth states.
+"""
+@inline function optical_depth_derivative(g,s,d)
+    # A separate Met surface column is fixed as the reflected path changes.
+    g_surface = isnothing(s.surface_optical_depth) ? g : zero(g)
+    reflected = -d.path*g*s.reflected*d.P
+    emitted = (d.emission_weight*d.shape*d.emission_slope + d.line_weight*d.line*d.line_emission_slope)*g_surface
+    return reflected, emitted
+end
+# Optical depth per unit of a gas state at the sample: the window's scheme
+# applied to the prepared node coefficients, as to the optical depth itself.
+@inline gas_coefficient(J,s,d,column) = interpolant_value(s.interpolant,s.gas,node_column(J.coeff,column),s.ka,s.fa,d.b)
+@inline radiance_derivative(t::GasTerm,J,s,d) = optical_depth_derivative(gas_coefficient(J,s,d,t.column),s,d)
+@inline radiance_derivative(t::LogGasTerm,J,s,d) =
+    optical_depth_derivative(gas_coefficient(J,s,d,t.column)*exp(s.state[t.position,d.b]),s,d)
+@inline radiance_derivative(t::PressureTerm,J,s,d) = optical_depth_derivative(pressure_derivative(J,s,d.b,t.position),s,d)
+
+"""
+    wavelength_derivative(h, s, d) -> (reflected, emitted)
+
+Radiance derivative of a state that moves the observed wavelength by `h` nm
+per unit, through the telluric and solar wavelengths, the continuum and the
+emission.
+"""
+@inline function wavelength_derivative(h,s,d)
+    dλ_telluric = h/s.telluric_factor[d.j]
+    dλ_solar = h/s.solar_factor[d.j]*(one(h)+s.delta)
+
+    # Product rule for P × S × T. The two spectral slopes use different rest frames.
+    solar_term = d.solar_slope*dλ_solar*s.attenuation
+    absorption_term = d.path*d.τ_slope*dλ_telluric*s.reflected
+    continuum_term = s.reflected*d.dP*dλ_telluric/s.half_width
+    reflected = (solar_term - absorption_term)*d.P + continuum_term
+
+    # Wavelength changes both the intrinsic emission spectrum and its transmission.
+    sif_slope = d.shape_slope*d.emission + d.shape*d.emission_slope*d.τ_surface_slope
+    line_slope = d.line_offset_slope*d.line_emission + d.line*d.line_emission_slope*d.τ_surface_slope
+    emitted = (d.emission_weight*sif_slope + d.line_weight*line_slope)*dλ_telluric
+    return reflected, emitted
+end
+@inline radiance_derivative(::ShiftTerm,J,s,d) = wavelength_derivative(oftype(d.P,NANOMETERS_PER_PICOMETER),s,d)
+@inline radiance_derivative(t::CalibrationTerm,J,s,d) =
+    wavelength_derivative(oftype(d.P,NANOMETERS_PER_PICOMETER)*s.calibration_basis[d.i,t.calibration],s,d)
+@inline function radiance_derivative(t::SolarTerm,J,s,d)
+    v = solar_wavelength_delta_derivative(s.solar_state_kind,s.state[t.position,d.b])*(s.unstretched+s.grid_center_nm)
+    return d.solar_slope*v*s.attenuation*d.P, zero(d.P)
+end
+@inline radiance_derivative(::WidthTerm,J,s,d) =
+    (zero(d.P), d.line_weight*d.line_width_slope*oftype(d.P,NANOMETERS_PER_PICOMETER)*d.line_emission)
+
 # Storage of the contracted fine-grid derivatives. A detector-space continuum
 # multiplies the reflected beam after integration, so its reflected and
 # emission derivatives are convolved separately. Log radiance uses only the
@@ -30,9 +85,6 @@ end
 
 @inline surface_slope(scheme,::Nothing,grid,k,f,x,b,slope) = slope
 @inline surface_slope(scheme,depth,grid,k,f,x,b,slope) = interpolant_slope(scheme,grid,depth,k,f,x,b)
-# A prepared surface optical depth does not follow the fitted gas states.
-@inline surface_follows_state(::Nothing) = true
-@inline surface_follows_state(prepared) = false
 
 """
 Voigt profile of `potassium_profile` with its derivatives with respect to the
@@ -152,64 +204,6 @@ end
     return (; line_weight=z, line=z, line_offset_slope=z, line_width_slope=z, line_emission=z, line_emission_slope=z)
 end
 
-@inline radiance_derivative(::RelativeSIFTerm,J,s,d) = (zero(d.P),zero(d.P))
-
-"""
-    offset_derivative!(G, term, position, scale)
-
-Add the derivative of the log-radiance offset with respect to the state of
-`term` at row `position` of `G`; `scale` is the inverse reflected radiance.
-Only the relative fluorescence offset enters the offset.
-"""
-offset_derivative!(G,::RadianceTerm,position,scale) = nothing
-offset_derivative!(G,::RelativeSIFTerm,position,scale) = (view(G,:,position,:) .+= scale; nothing)
-
-"""
-    optical_depth_derivative(g, s, d) -> (reflected, emitted)
-
-Radiance derivative of a state that changes the vertical optical depth by `g`
-per unit at the sample, on both the reflected path and the surface emission.
-Public for terms of new optical-depth states.
-"""
-@inline function optical_depth_derivative(g,s,d)
-    g_surface = surface_follows_state(s.surface_optical_depth) ? g : zero(g)
-    reflected = -d.path*g*s.reflected*d.P
-    emitted = (d.emission_weight*d.shape*d.emission_slope + d.line_weight*d.line*d.line_emission_slope)*g_surface
-    return reflected, emitted
-end
-# Optical depth per unit of a gas state at the sample: the window's scheme
-# applied to the prepared node coefficients, as to the optical depth itself.
-@inline gas_coefficient(J,s,d,column) = interpolant_value(s.interpolant,s.gas,node_column(J.coeff,column),s.ka,s.fa,d.b)
-@inline radiance_derivative(t::GasTerm,J,s,d) = optical_depth_derivative(gas_coefficient(J,s,d,t.column),s,d)
-@inline radiance_derivative(t::LogGasTerm,J,s,d) =
-    optical_depth_derivative(gas_coefficient(J,s,d,t.column)*exp(s.state[t.position,d.b]),s,d)
-@inline radiance_derivative(t::PressureTerm,J,s,d) = optical_depth_derivative(pressure_derivative(J,s,d.b,t.position),s,d)
-
-"""
-    wavelength_derivative(h, s, d) -> (reflected, emitted)
-
-Radiance derivative of a state that moves the observed wavelength by `h` nm
-per unit, through the telluric and solar wavelengths, the continuum and the
-emission.
-"""
-@inline function wavelength_derivative(h,s,d)
-    u = h/s.telluric_factor[d.j]
-    v = h/s.solar_factor[d.j]*(one(h)+s.delta)
-    reflected = (d.solar_slope*v*s.attenuation - d.path*d.τ_slope*u*s.reflected)*d.P + s.reflected*d.dP*u/s.half_width
-    emitted = (d.emission_weight*(d.shape_slope*d.emission + d.shape*d.emission_slope*d.τ_surface_slope) +
-               d.line_weight*(d.line_offset_slope*d.line_emission + d.line*d.line_emission_slope*d.τ_surface_slope))*u
-    return reflected, emitted
-end
-@inline radiance_derivative(::ShiftTerm,J,s,d) = wavelength_derivative(oftype(d.P,NANOMETERS_PER_PICOMETER),s,d)
-@inline radiance_derivative(t::CalibrationTerm,J,s,d) =
-    wavelength_derivative(oftype(d.P,NANOMETERS_PER_PICOMETER)*s.calibration_basis[d.i,t.calibration],s,d)
-@inline function radiance_derivative(t::SolarTerm,J,s,d)
-    v = solar_wavelength_delta_derivative(s.solar_state_kind,s.state[t.position,d.b])*(s.unstretched+s.grid_center_nm)
-    return d.solar_slope*v*s.attenuation*d.P, zero(d.P)
-end
-@inline radiance_derivative(::WidthTerm,J,s,d) =
-    (zero(d.P), d.line_weight*d.line_width_slope*oftype(d.P,NANOMETERS_PER_PICOMETER)*d.line_emission)
-
 # Unrolled over the heterogeneous tuple of window terms.
 @inline store_terms!(::Tuple{},m,n,J,s,d) = nothing
 @inline function store_terms!(terms::Tuple,m,n,J,s,d)
@@ -233,3 +227,5 @@ derivative before the detector integrates the contracted columns.
     store_terms!(J.terms,1,length(J.terms),J,s,d)
     return nothing
 end
+
+@inline radiance_derivative(::RelativeSIFTerm,J,s,d) = (zero(d.P),zero(d.P))
