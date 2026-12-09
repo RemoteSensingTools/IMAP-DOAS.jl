@@ -50,6 +50,8 @@ For a new physical option, parse it once into a Julia type, dispatch where the p
 
 ## How to check a change
 
+Run `taplo check` from the repository root when editing a package, recipe or run TOML. CI runs the same syntax and duplicate-key checks. To format an edited file, use `taplo fmt path/to/file.toml`. This preserves the order of windows and states in the source. Generated Julia manifests are excluded. [Taplo CLI releases](https://github.com/tamasfe/taplo/releases)
+
 Run `julia --project=. -e 'using Pkg; Pkg.test()'` for the CPU suite, Aqua, JET, doctests, offline native-reader tests, the spectroscopy and measured-ILS provider checks and scientific replays. The default suite runs Float64 and one Float32 representative of each large retrieval family. Add the remaining Float32 repeats (analytic and retrieved Jacobians, profile modes, wavelength calibration, solar stretch, and the typed column, layer and EOF comparisons) with `Pkg.test(test_args=["extended"])`; `test/test_groups.jl` defines the groups. Run the extended group before a release or after a change to Float32 arithmetic on the host. For an L40S, instantiate `examples/cuda` and run `julia --project=examples/cuda test/cuda_fp32.jl`. The broader `test/cuda.jl` suite also exercises Float64 on hardware suited to that precision. Use the [OCO golden case](examples/oco2/README.md) when changing SIF or shift history, and the [MethaneSAT reference](examples/methanesat/README.md) when changing gas columns or averaging kernels. Compare detector masks and sounding IDs before comparing fitted values.
 
 To run only the spectroscopy and measured-ILS provider checks, run

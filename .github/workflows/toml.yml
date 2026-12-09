@@ -1,0 +1,26 @@
+name: Check TOML
+
+on:
+  push:
+    paths: ['**/*.toml', '.github/workflows/toml.yml']
+  pull_request:
+    paths: ['**/*.toml', '.github/workflows/toml.yml']
+
+permissions:
+  contents: read
+
+jobs:
+  taplo:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Check package, recipe and run files
+        env:
+          TAPLO_VERSION: 0.10.0
+          TAPLO_SHA256: 8fe196b894ccf9072f98d4e1013a180306e17d244830b03986ee5e8eabeb6156
+        run: |
+          curl -fsSL --retry 3 "https://github.com/tamasfe/taplo/releases/download/$TAPLO_VERSION/taplo-linux-x86_64.gz" -o "$RUNNER_TEMP/taplo.gz"
+          echo "$TAPLO_SHA256  $RUNNER_TEMP/taplo.gz" | sha256sum --check
+          gzip -dc "$RUNNER_TEMP/taplo.gz" > "$RUNNER_TEMP/taplo"
+          chmod +x "$RUNNER_TEMP/taplo"
+          "$RUNNER_TEMP/taplo" check

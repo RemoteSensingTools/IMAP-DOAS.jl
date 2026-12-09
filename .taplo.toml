@@ -1,0 +1,4 @@
+exclude = ["**/Manifest*.toml", "docs/build/**", "docs/node_modules/**"]
+
+[formatting]
+reorder_keys = false
