@@ -17,8 +17,7 @@ function profile_native(path)
     BLAS.set_num_threads(1)
     CUDA.allowscalar(false)
     mktempdir(mkpath(dirname(run.output))) do dir
-        warm = Run(run.recipe,run.recipe_path,run.scene,joinpath(dir,"warm.h5"),
-                   run.backend,run.precision,run.fire_sounding_ids)
+        warm = IMAPDOAS.rebuilt(run,(output=joinpath(dir,basename(run.output)),))
         run_retrieval(warm;measure=marked)
     end
     GC.gc()
