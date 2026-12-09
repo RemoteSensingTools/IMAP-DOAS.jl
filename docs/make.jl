@@ -11,6 +11,7 @@ const MANUAL = joinpath(DOCS, "src")
 const GUIDES = [
     "AGENTS.md" => "repository.md",
     "docs/scene.md" => "scene.md",
+    "docs/source-map.md" => "source-map.md",
     "docs/oco-sif-validation.md" => "oco-sif-validation.md",
     "docs/red-window-study.md" => "red-windows.md",
     "examples/gosat/README.md" => "gosat.md",
@@ -70,12 +71,13 @@ mktempdir() do staging
             description="Gas and fluorescence retrievals from resolved absorption spectra.",
         ),
         pages=[
-            "Quickstart" => "index.md",
-            "Model" => ["retrieval.md", "recipes.md", "profiles.md", "transport.md", "absorbers.md", "operational-spectra.md", "priors.md"],
+            "Get started" => ["index.md", "matlab.md"],
+            "Physics and retrieval" => ["retrieval.md", "absorbers.md", "profiles.md", "priors.md"],
+            "Configure a run" => ["recipes.md", "operational-spectra.md"],
+            "Build and extend" => ["source-map.md", "transport.md", "repository.md"],
             "Measured spectra" => ["native-oco.md", "historical-oco.md", "oco-preprocessor.md", "trace-gas.md", "gosat.md", "tccon.md"],
             "Validation" => ["performance.md", "oco-screen-validation.md", "oco-sif-validation.md", "seasonal-sif.md", "reflecting-pressure.md", "oxygen-grid.md", "gas-grid.md", "fine-absco.md", "sif-grid.md", "oco3-grid.md", "barren-support.md", "red-windows.md"],
             "Reference" => ["scene.md", "products.md", "api.md"],
-            "Repository guide" => "repository.md",
         ],
     )
 end

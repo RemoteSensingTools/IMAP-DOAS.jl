@@ -237,7 +237,7 @@ wavelength shift otherwise mapped to the neighboring pixel.
 
 Across 64 measured Float64 fits, CPU and NVIDIA L40S converged with identical
 iterations and masks. The largest CPU/GPU SIF difference was 4.34 × 10⁻⁸
-mW m⁻² sr⁻¹ nm⁻¹. The [native benchmark](../native/README.md#measure-native-processing-speed)
+mW m⁻² sr⁻¹ nm⁻¹. The [native benchmark](../native/README.md#Measure-native-processing-speed)
 can be used with either backend.
 
 ## Native 771 nm log-radiance example

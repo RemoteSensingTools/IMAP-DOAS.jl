@@ -229,6 +229,10 @@ OPENBLAS_NUM_THREADS=1 julia -t 8 --project=examples/oco2/native \
     examples/oco2/native/profile_pipeline.jl WARM.toml RUN.toml
 ```
 
+Use `--project=examples/cuda` for CUDA runs. The two run files must use the
+same backend and precision. Each retains its configured product format, batch
+size and layer-optics policy.
+
 The first time includes loading and compilation. The warmed result is the
 median of three complete, uninstrumented runs. A fourth run measures L1B/Met
 input, scene preparation, retrieval and sounding output. Layer spectroscopy,

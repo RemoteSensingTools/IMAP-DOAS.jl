@@ -208,7 +208,7 @@ I.scene_broadener(g::NativeWindowInput,gas) = get(g.broadeners,gas,nothing)
 I.window_spectroscopy(g::NativeWindowInput,sources,gas) = sources.spectroscopy[gas]
 
 function I.use_float32_layer_depth(::I.CPU,::Type{Float32},
-        provider::Union{I.AA.AbscoLUT,I.AA.InterpolationModel,I.AA.LineByLineModel},::NativeWindowInput)
+        provider::I.BuiltInCrossSectionModel,::NativeWindowInput)
     return provider.architecture isa I.AA.CPU
 end
 function I.prepared_doppler_factors(g::NativeWindowInput,n)

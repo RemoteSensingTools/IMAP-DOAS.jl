@@ -22,14 +22,17 @@ Run the [quickstart](docs/src/index.md) before changing code. It should report a
 
 ## Where a change belongs
 
+The [source map](docs/source-map.md) follows one sounding through the forward model and inversion.
+
 | To change | Start here |
 |---|---|
-| TOML syntax, defaults, state or window choices | [Recipe parser and types](src/recipe.jl) and [model assembly](src/model.jl) |
-| L1B fields, Met joins, calibration, or native units | [OCO reader](ext/oco_reader.jl) and [native window preparation](ext/oco_windows.jl) |
-| Array dimensions, units, instrument or spectroscopy bindings | [Scene contract](docs/scene.md), [scene preparation](src/scene.jl) and [providers](src/providers.jl) |
-| Modeled spectrum, continuum or SIF | [Forward model](src/forward.jl). Spectroscopy and Toon synthesis belong in AtmosphericAbsorption.jl, and ILS integration in InstrumentOperator.jl. |
-| Prior center, uncertainty, units, or physical source | [Prior rules](src/priors.jl) and [fixed physical inputs](src/physical_priors.jl). Follow a prepared estimate into [scene preparation](src/scene.jl), then inspect the recorded evidence in [the prior reader](src/prior_audit.jl). |
-| Inverse problem, priors across frames, or product fields | [Retrieval](src/retrieval.jl) and [HDF5 writer](src/run.jl). The numerical MAP solver belongs in OptimalEstimationRetrievals.jl. |
+| TOML or typed model choices | [Recipe parser](src/io/read_recipe.jl), [window and state types](src/model/components.jl), [model assembly](src/model/assembly.jl) |
+| L1B fields, Met joins, calibration, or native units | [OCO reader](ext/oco/reader.jl), [native window preparation](ext/oco/windows.jl) |
+| Array dimensions, units, or input bindings | [Scene contract](docs/scene.md), [window preparation](src/model/prepare_window.jl), [providers](src/model/providers.jl) |
+| Spectroscopy and vertical optical depth | [Cross sections](src/spectroscopy/cross_sections.jl), [window optics](src/spectroscopy/window_optics.jl) |
+| Radiance, continuum, SIF, or derivatives | [Fine-grid radiance](src/forward_model/radiance.jl), [detector integration](src/forward_model/window_design.jl), [radiance derivatives](src/jacobians/radiance_derivatives.jl) |
+| Prior center, uncertainty, or physical source | [Prior rules](src/model/priors.jl), [fixed physical inputs](src/model/physical_priors.jl), [prior audit](src/io/prior_audit.jl) |
+| Inverse problem or product fields | [Retrieval](src/retrieval/fit.jl), [product writers](src/io/writers). The numerical MAP solver belongs in OptimalEstimationRetrievals.jl. |
 
 For a change to priors, run the bundled case first. Check the state’s units, base center, effective center and initial value before investigating the numerical solver. Run the focused checks from the package root. They exercise physical inputs, sequence history and the HDF5 audit.
 

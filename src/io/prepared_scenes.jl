@@ -1,0 +1,69 @@
+"""Read spectra and resolve their base priors. `retrieve_batch` applies sequence updates in acquisition order."""
+function prepare(recipe::Recipe,path::AbstractString; precision=Float64, backend=CPU(), spectroscopy=recipe.spectroscopy, fire_sounding_ids=Set{Int64}())
+    sources = prepare_sources(recipe, spectroscopy, backend)
+    function from_node(node)
+        id = Int64(quantity(node,"sounding_id",0))
+        flagged = fire_marker(node) || id in fire_sounding_ids
+        read_sounding(node,recipe,precision,Int(quantity(node,"frame",0)),Int(quantity(node,"footprint",0)),
+                      sources;sounding_id=id,is_fire=flagged)
+    end
+    h5open(path,"r") do f
+        if haskey(f,"soundings")
+            scenes = with_subgroup(f,"soundings") do soundings
+                map(sort!(collect(keys(soundings)))) do key
+                    with_subgroup(from_node,soundings,key)
+                end
+            end
+            if any(s -> s.sequence isa PreviousAccepted,recipe.states)
+                sort!(scenes; by=s -> (s.frame,s.footprint))
+            end
+            return scenes
+        end
+        [from_node(f)]
+    end
+end
+
+unmeasured(f,stage) = f()
+function visit_native_scenes end
+
+# With `chunk = (; size, fit)`, prepared scenes are fitted `size` at a time by
+# `fit(scenes)`, which returns their results in order; `f` receives each
+# `(scene, results)` in acquisition order. Otherwise `worker(footprint)` fits each scene.
+function visit_scenes(f, r::Run, path::AbstractString; worker=_ -> identity,measure=unmeasured,
+                      check_selection=no_selection_check,chunk=nothing)
+    scenes = measure(() -> prepare(r.recipe,path;precision=r.precision,backend=r.backend,fire_sounding_ids=r.fire_sounding_ids),:prepare_scene)
+    if isnothing(chunk)
+        foreach(f ∘ worker(0),scenes)
+    else
+        stream_chunks(push -> foreach(push,scenes),f,chunk)
+    end
+end
+
+no_selection_check(ids,frames,footprints) = nothing
+
+function visit_scenes(f, r, input::OCOInput; worker=_ -> identity,measure=unmeasured,
+                      check_selection=no_selection_check,cache_instrument_response=false,chunk=nothing)
+    applicable(visit_native_scenes,f,r,input) ||
+        throw(ArgumentError("load InstrumentOperator to read native OCO L1B and Met"))
+    visit_native_scenes(f,r,input;worker,measure,check_selection,cache_instrument_response,chunk)
+end
+
+# A run continuing a checkpoint checks its L1B selection as `run_retrieval` does.
+prepare(r::Run) = prepare_input(r,r.scene;check_selection=sequence_selection_check(r))
+prepare_input(r,path::AbstractString;check_selection=no_selection_check) =
+    prepare(r.recipe,path;precision=r.precision,backend=r.backend,fire_sounding_ids=r.fire_sounding_ids)
+function prepare_input(r,input::OCOInput;check_selection=no_selection_check)
+    scenes = SpectralScene[]
+    visit_scenes(s -> push!(scenes,s),r,input;check_selection)
+    # Ready and rejected soundings can have different window layouts. Keep their
+    # observed types so retrieving the collection specializes on those layouts.
+    isempty(scenes) && return scenes
+    variants = typeof.(unique(typeof,scenes))
+    return collect(Union{variants...},scenes)::Vector{<:SpectralScene}
+end
+
+"""Prepare selected native OCO spectra for inspection or paired-model studies."""
+function prepare(r::Recipe,input::OCOInput;precision=Float64,backend::Union{CPU,NVIDIA}=CPU(),fire_sounding_ids=())
+    precision in (Float32,Float64) || throw(ArgumentError("precision must be Float32 or Float64"))
+    return prepare_input((;recipe=r,precision,backend,fire_sounding_ids=checked_fire_ids(collect(fire_sounding_ids))),input)
+end

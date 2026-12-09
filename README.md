@@ -4,10 +4,11 @@ IMAP-DOAS fits gas absorption and solar-induced fluorescence to measured spectra
 
 Build a model in Julia by composing typed windows, states and spectroscopy, or load the same model from TOML. The [executable quickstart](docs/src/index.md) fits a CO₂ column both ways.
 
-**[Get started](docs/src/index.md)** with a bundled two-layer CO₂ retrieval. Contributors should then read the [contributor guide](AGENTS.md), which shows where to change the model and how to verify a result.
+**[Get started](docs/src/index.md)** with a bundled two-layer CO₂ retrieval. The [source map](docs/source-map.md) follows one sounding through the model. The [contributor guide](AGENTS.md) explains how to verify a change.
 
 | I want to… | Start here |
 |---|---|
+| Inspect a fit in MATLAB | [MATLAB walkthrough](docs/src/matlab.md) |
 | Process native OCO L1B and meteorology | [Three-band OCO run](examples/oco2/native/README.md) |
 | Run the historical OCO preprocessor and compare with official IDP | [Four-window recipe and timings](examples/oco2/legacy/four_window.md) · [Full-orbit validation](examples/oco2/legacy/ratio_validation.md) |
 | Reproduce a mechanistic SIF or gas retrieval | [OCO-2 golden spectra](examples/oco2/README.md) · [MethaneSAT gas columns](examples/methanesat/README.md) |

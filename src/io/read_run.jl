@@ -1,0 +1,214 @@
+function fire_ids(table)
+    fields(table, ("sounding_ids",), "fire")
+    return checked_fire_ids(required(table,"sounding_ids","fire"))
+end
+"""Native OCO L1B/Met inputs, detector sampling and optional one-based subsets."""
+struct OCOInput
+    l1b::String
+    met::String
+    frames::Union{Nothing,Vector{Int}}
+    footprints::Union{Nothing,Vector{Int}}
+    grid_step_nm::Float64
+    pixel_ranges::Dict{String,UnitRange{Int}}
+    gas_vmr::Dict{String,NativeGasInput}
+    detector_pixels::Dict{String,Dict{Int,UnitRange{Int}}}
+    detector_pixel_map_path::Union{String,Nothing}
+    detector_pixel_map_sha256::Union{String,Nothing}
+    detector_quality::Symbol
+    geometry::Union{PlaneParallelAirMass,ArchivedOCOAirMass}
+    atmosphere::Union{HydrostaticOCOAtmosphere,ArchivedOCOAtmosphere}
+    workers::Union{Int,Nothing}
+    window_grid_step_nm::Dict{String,Float64}
+    continue_from::Union{String,Nothing}
+
+    function OCOInput(l1b,met,frames,footprints,step,ranges,vmr,pixels,path,digest,quality,
+                      geometry=PlaneParallelAirMass(), atmosphere=HydrostaticOCOAtmosphere(), workers=nothing, window_steps=Dict{String,Float64}(), continue_from=nothing)
+        inputs = vmr isa Dict{String,NativeGasInput} ? vmr :
+            Dict{String,NativeGasInput}(gas => value isa FixedInput ? value : Float64(value)
+                                       for (gas,value) in vmr)
+        isnothing(workers) || (workers isa Int && workers > 0) ||
+            throw(ArgumentError("oco.workers must be a positive integer"))
+        return new(l1b,met,frames,footprints,step,ranges,inputs,pixels,path,digest,quality,geometry,atmosphere,workers,window_steps,continue_from)
+    end
+end
+
+OCOInput(l1b,met,frames,footprints,step,ranges,vmr,pixels,path,digest) =
+    OCOInput(l1b,met,frames,footprints,step,ranges,vmr,pixels,path,digest,:strict)
+OCOInput(l1b,met,frames,footprints,step,ranges,vmr) =
+    OCOInput(l1b,met,frames,footprints,step,ranges,vmr,Dict{String,Dict{Int,UnitRange{Int}}}(),nothing,nothing)
+
+function detector_range(bounds, name)
+    bounds isa AbstractVector && length(bounds) == 2 && all(x -> x isa Int,bounds) &&
+        1 <= bounds[1] <= bounds[2] || throw(ArgumentError("$name requires an inclusive one-based [first,last] pixel range"))
+    return bounds[1]:bounds[2]
+end
+
+function detector_pixel_map(source, directory, recipe, ranges, footprints)
+    pixels = Dict{String,Dict{Int,UnitRange{Int}}}()
+    isnothing(source) && return pixels, nothing, nothing
+    path = source isa String ? normpath(joinpath(directory,source)) : nothing
+    contents = isnothing(path) ? nothing : read(path,String)
+    data = isnothing(contents) ? source : TOML.parse(contents)
+    fields(data, ("windows",), "detector_pixel_map")
+    windows = required(data, "windows", "detector_pixel_map")
+    fields(windows, [w.id for w in recipe.windows], "detector_pixel_map.windows")
+    isempty(windows) && throw(ArgumentError("detector_pixel_map.windows is empty"))
+    for (id, entry) in windows
+        name = "detector_pixel_map.windows.$id"
+        haskey(ranges,id) && throw(ArgumentError("both pixel_ranges and a fixed detector map supplied for $id"))
+        fields(entry, ("range_nm","pixels","footprints"), name)
+        if haskey(entry,"range_nm")
+            declared = interval(entry["range_nm"], "$name.range_nm")
+            nominal = only(w.range_nm for w in recipe.windows if w.id == id)
+            all(isapprox.(declared,nominal;rtol=0,atol=1e-9)) ||
+                throw(ArgumentError("$name.range_nm does not match the science recipe"))
+        end
+        selected = Dict{Int,UnitRange{Int}}()
+        # Footprint zero denotes the default range. Native footprint IDs start at one.
+        haskey(entry,"pixels") && (selected[0] = detector_range(entry["pixels"], "$name.pixels"))
+        overrides = get(entry,"footprints",Dict())
+        overrides isa AbstractDict || throw(ArgumentError("$name.footprints must be a table"))
+        for (key,bounds) in overrides
+            fp = tryparse(Int,key)
+            !isnothing(fp) && 1 <= fp <= 8 && key == string(fp) ||
+                throw(ArgumentError("$name.footprints requires OCO footprint IDs 1 through 8"))
+            selected[fp] = detector_range(bounds, "$name.footprints.$key")
+        end
+        required_footprints = isnothing(footprints) ? (1:8) : footprints
+        haskey(selected,0) || all(fp -> haskey(selected,fp),required_footprints) ||
+            throw(ArgumentError("$name lacks a pixel range for a requested footprint"))
+        pixels[id] = selected
+    end
+    return pixels, path, isnothing(contents) ? nothing : bytes2hex(sha256(contents))
+end
+
+function native_indices(table, key)
+    haskey(table,key) || return nothing
+    values = table[key]
+    values isa AbstractVector && !isempty(values) && all(x -> x isa Int && x > 0,values) &&
+        allunique(values) || throw(ArgumentError("oco.$key requires distinct positive integer indices"))
+    return sort(values)
+end
+
+function parse_native_gas_input(gas, value, directory=pwd())
+    path = "oco.gas_vmr.$gas"
+    water = uppercase(gas) == "H2O"
+    if value isa AbstractDict
+        source = required(value,"source",path)
+        if source in ("specified","constant")
+            fields(value,("source","value","unit"),path)
+            water && throw(ArgumentError("native H2O comes from Met specific humidity"))
+            fraction = required(value,"value",path)
+            valid_dry_fraction(fraction) || throw(ArgumentError("$path requires a dry-air mole fraction"))
+            unit = prior_string(value,"unit",path)
+            isnothing(unit) || unit == "1" || throw(ArgumentError("$path.unit must be 1"))
+            return FixedInput(Specified(Float64(fraction);unit))
+        end
+        if source == "physical_estimate"
+            if water
+                fields(value,("source","provider"),path)
+                get(value,"provider","oco_meteorology") == "oco_meteorology" ||
+                    throw(ArgumentError("$path requires the oco_meteorology provider"))
+                return NATIVE_WATER_INPUT
+            end
+            provider = prior_string(value,"provider",path)
+            provider in (nothing,"oco_meteorology","oco_geometry") &&
+                throw(ArgumentError("$path requires a custom dry mole-fraction provider"))
+            return FixedInput(parse_value_source(value,path,directory))
+        end
+        throw(ArgumentError("unknown $path.source: $source"))
+    end
+    water && throw(ArgumentError("native H2O comes from Met specific humidity"))
+    valid_dry_fraction(value) || throw(ArgumentError("$path requires a dry-air mole fraction"))
+    return Float64(value)
+end
+
+function checked_grid_spacing(value, key)
+    value isa Real && !(value isa Bool) && isfinite(value) && value > 0 ||
+        throw(ArgumentError("$key must be positive and finite"))
+    return Float64(value)
+end
+
+grid_spacing(input::OCOInput,window) = get(input.window_grid_step_nm,window.id,input.grid_step_nm)
+
+function oco_input(table, directory, recipe)
+    fields(table, ("l1b","met","frames","footprints","grid_step_nm","pixel_ranges","detector_pixel_map","gas_vmr","detector_quality","geometry","atmosphere","workers","window_grid_step_nm","continue_from"), "oco")
+    path(key) = normpath(joinpath(directory,required(table,key,"oco")))
+    step = checked_grid_spacing(get(table,"grid_step_nm",0.002),"oco.grid_step_nm")
+    # Window names are checked against the recipe by `check_input_windows`.
+    steps = window_table(table,"window_grid_step_nm")
+    window_steps = Dict{String,Float64}(k => checked_grid_spacing(v,"oco.window_grid_step_nm.$k") for (k,v) in steps)
+    ranges = Dict{String,UnitRange{Int}}()
+    for (win, bounds) in window_table(table,"pixel_ranges")
+        ranges[win] = detector_range(bounds,"oco.pixel_ranges.$win")
+    end
+    vmr = Dict{String,NativeGasInput}("O2"=>NATIVE_OXYGEN_INPUT)
+    configured_vmr = get(table,"gas_vmr",Dict())
+    configured_vmr isa AbstractDict || throw(ArgumentError("oco.gas_vmr must be a table"))
+    ids = Set{String}()
+    for (name,value) in configured_vmr
+        gas = gas_id(name)
+        gas in ids && throw(ArgumentError("duplicate oco.gas_vmr binding for $gas"))
+        push!(ids,gas)
+        vmr[gas] = parse_native_gas_input(gas,value,abspath(directory))
+    end
+    footprints = native_indices(table,"footprints")
+    pixels,map_path,map_hash = detector_pixel_map(get(table,"detector_pixel_map",nothing),directory,recipe,ranges,footprints)
+    quality = get(table,"detector_quality","strict")
+    quality in ("strict","early_o2_spatial","oco_v42_4") || throw(ArgumentError("unknown oco.detector_quality: $quality"))
+    geometry = choice(Dict("plane_parallel"=>PlaneParallelAirMass(), "oco_v42_4"=>ArchivedOCOAirMass()),
+                      get(table,"geometry","plane_parallel"),"oco.geometry")
+    atmosphere = choice(Dict("hydrostatic"=>HydrostaticOCOAtmosphere(), "oco_v42_4"=>ArchivedOCOAtmosphere()),
+                        get(table,"atmosphere","hydrostatic"),"oco.atmosphere")
+    predecessor = prior_string(table,"continue_from","oco")
+    continue_from = isnothing(predecessor) ? nothing : normpath(joinpath(directory,predecessor))
+    input = OCOInput(path("l1b"),path("met"),native_indices(table,"frames"),footprints,
+                     step,ranges,vmr,pixels,map_path,map_hash,Symbol(quality),geometry,atmosphere,get(table,"workers",nothing),window_steps,continue_from)
+    return check_input_windows(recipe,input)
+end
+
+function window_table(table,key)
+    entries = get(table,key,Dict())
+    entries isa AbstractDict || throw(ArgumentError("oco.$key must be a table"))
+    return entries
+end
+
+"""
+    check_input_windows(model, input)
+
+The one model-dependent check of an input's window names, called by run files
+and by `Run(model; scene)`: every window named by a native OCO input's
+`pixel_ranges`, detector pixel map and `window_grid_step_nm` belongs to
+`model`. Scene files carry their own windows. Returns `input`.
+"""
+check_input_windows(model,input) = input
+function check_input_windows(model,input::OCOInput)
+    windows = [w.id for w in model.windows]
+    for (key,named) in (("pixel_ranges",keys(input.pixel_ranges)),("detector_pixel_map",keys(input.detector_pixels)),
+                        ("window_grid_step_nm",keys(input.window_grid_step_nm)))
+        unknown = sort!(collect(setdiff(named,windows)))
+        isempty(unknown) || throw(ArgumentError("oco.$key names a window outside this model: $(join(unknown,", "))"))
+    end
+    return input
+end
+
+"""Read a run file. Paths are relative to the TOML containing the path."""
+function read_run(path)
+    table = fields(parsefile(path), ("run_version", "recipe", "scene", "oco", "output", "backend", "precision", "fire",
+        "layer_optics", "sounding_batch_size", "float32_table_nodes", "product"), "run")
+    get(table, "run_version", nothing) === 1 || throw(ArgumentError("expected run_version = 1"))
+    directory = dirname(abspath(path))
+    resolve(key) = normpath(joinpath(directory, required(table, key, "run")))
+    recipe_path = resolve("recipe")
+    backend = choice(BACKENDS, get(table, "backend", "cpu"), "run.backend")
+    precision = choice(PRECISIONS, get(table, "precision", "Float64"), "run.precision")
+    layer_optics = choice(LAYER_OPTICS, get(table,"layer_optics","full_layers"),"run.layer_optics")
+    xor(haskey(table,"scene"),haskey(table,"oco")) || throw(ArgumentError("supply exactly one of scene or [oco]"))
+    recipe = read_recipe(recipe_path)
+    input = haskey(table,"oco") ? oco_input(table["oco"],directory,recipe) : resolve("scene")
+    ids = haskey(table,"fire") ? fire_ids(table["fire"]) : Set{Int64}()
+    batch = checked_sounding_batch_size(get(table,"sounding_batch_size",default_sounding_batch_size(backend)))
+    nodes = choice(FLOAT32_TABLE_NODE_POLICIES, get(table,"float32_table_nodes","warn"),"run.float32_table_nodes")
+    product = haskey(table,"product") ? product_output(table["product"]) : SoundingGroupsHDF5()
+    return Run(recipe, recipe_path, input, resolve("output"), backend, precision, ids, layer_optics, batch, nodes, product)
+end

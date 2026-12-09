@@ -1,0 +1,381 @@
+function is_archived_oco_atmosphere(g)
+    atmosphere = quantity(g,:oco_atmosphere,nothing)
+    return atmosphere isa AbstractString && atmosphere == "oco_v42_4"
+end
+# File fields are dynamically typed. Establish the host array's shape and
+# element type here so layer, detector and Doppler calculations specialize.
+scene_vector(::Type{T}, x) where T = Vector{T}(vec(x))::Vector{T}
+scene_vector(::Type{T}, x::Number) where T = T[x]
+scene_matrix(::Type{T}, x) where T = convert(Matrix{T}, x)::Matrix{T}
+
+function grid(g,k; min_length=2)
+    return checked_grid(Vector{Float64}(sample(g,k))::Vector{Float64},k,min_length)
+end
+
+function checked_grid(v::Vector{Float64},k,min_length)
+    length(v)>=min_length && all(isfinite,v) && all(diff(v).>0) || throw(ArgumentError("$k must increase strictly"))
+    return v
+end
+
+function check_response_normalization(a)
+    all(isapprox.(vec(sum(a;dims=2)),1;atol=2e-4)) ||
+        throw(ArgumentError("instrument response does not preserve a constant spectrum"))
+    return a
+end
+
+# Validate each native footprint's unit response once.
+struct NormalizedILS{M<:AbstractMatrix}
+    matrix::M
+    NormalizedILS(matrix::M) where {M<:AbstractMatrix} = new{M}(check_response_normalization(matrix))
+end
+
+# This response and its backend operator are read-only during a streaming run.
+# The scene and design continue to own their sounding-specific arrays.
+struct CachedNativeResponse{M<:AbstractMatrix,O}
+    matrix::M
+    operator::O
+end
+function bycolumn(x, n, ::Type{T}) where T
+    ndims(x) in (1,2) && size(x,1)==n || throw(DimensionMismatch("spectra must be detector × sounding"))
+    size(x,2)>0 || throw(ArgumentError("expected at least one observation"))
+    return scene_matrix(T, reshape(x,n,size(x,2)))
+end
+function per_sounding(v, n, ::Type{T}) where T
+    x = v isa Number ? fill(convert(T,v)::T,n) : scene_vector(T,v)
+    length(x)==n || throw(DimensionMismatch("expected $n geometry values"))
+    all(isfinite,x) || throw(ArgumentError("nonfinite sounding geometry"))
+    return x
+end
+
+# Direct sunlight traverses only the incident leg of the same Beer–Lambert path.
+view_airmass(::ReflectedSun, g, b, T) = per_sounding(quantity(g,:viewing_airmass, 1), b, T)
+function view_airmass(::DirectSun, g, b, T)
+    view = per_sounding(quantity(g,:viewing_airmass, 0), b, T)
+    all(iszero, view) || throw(ArgumentError("direct_sun requires zero viewing air mass"))
+    return view
+end
+
+"""Rounding allowance, in units of eps of the support bounds, of `check_spectral_support`."""
+const SPECTRAL_SUPPORT_ULPS = 16
+
+"""
+    check_spectral_support(grid, required, name; fixed=true, reach=(0, 0))
+
+Require `grid` to span the `required` wavelength interval and, beyond it,
+`reach = (left, right)` further nodes that an interpolation scheme reads for
+samples at the interval ends (`stencil_reach`), so no sample uses held end values.
+"""
+function check_spectral_support(grid, required, name; fixed=true, reach=(0,0))
+    lo,hi = required
+    tol = SPECTRAL_SUPPORT_ULPS*eps(maximum(abs,required))
+    label = fixed ? "fixed detector $name grid" : "$name grid"
+    first(grid) <= lo + tol && last(grid) >= hi - tol || throw(ArgumentError(
+        "$label $(extrema(grid)) must span $lo to $hi nm for ILS, wavelength calibration and Doppler"))
+    # The bracket of `lo` reads `left` nodes below it; that of `hi` reads `right - 1` above its upper node.
+    left, right = reach
+    searchsortedlast(grid,lo+tol) > left && searchsortedfirst(grid,hi-tol) + right - 1 <= length(grid) ||
+        throw(ArgumentError("$label needs $left nodes below $lo nm and $(right-1) beyond $hi nm for the spectral interpolation"))
+    return nothing
+end
+
+"""
+Smallest node spacing of an interpolation grid relative to its mean spacing.
+Bessel tangents divide node differences by the spacing, so near-duplicate
+nodes would amplify rounding of the node values into the interpolant.
+"""
+const MIN_RELATIVE_NODE_SPACING = 1e-3
+
+"""Centered interpolation grid `c`, checked to increase with no near-duplicate nodes in its precision."""
+function checked_interpolation_grid(c,name)
+    all(i -> c[i-1] < c[i],2:length(c)) || throw(ArgumentError("$name must increase strictly in $(eltype(c)) precision"))
+    length(c) > 1 || return c
+    mean_spacing = (last(c)-first(c))/(length(c)-1)
+    minimum(diff(c)) >= MIN_RELATIVE_NODE_SPACING*mean_spacing ||
+        throw(ArgumentError("$name has near-duplicate nodes, closer than $MIN_RELATIVE_NODE_SPACING of its mean spacing"))
+    return c
+end
+
+# Emission shape nodes and values: a typed table keeps its own grid, a flat
+# shape is one on the fine grid, and file-backed scenes read `sif_shape`.
+# `shape_samples` returns them as supplied (typed tables in Float64, scene
+# files in their stored precision); `emission_table` in the working precision.
+shape_samples(shape::TabulatedShape,λ,g) = shape.wavelength_nm,shape.values
+shape_samples(::FlatShape,λ,g) = λ,ones(length(λ))
+shape_samples(::Nothing,λ,g) = λ,optional(g,:sif_shape,ones(length(λ)))
+emission_table(samples,::Type{T}) where T = first(samples),scene_vector(T,last(samples))
+tabulated_shape(shape) = false
+tabulated_shape(::TabulatedShape) = true
+
+"""
+    check_shape_normalization(plane, wavelength_nm, values, window, scheme)
+
+The one SIF-shape normalization rule for typed tables and scene-file samples:
+interpolated with `scheme`, the template equals one at `window.reference_nm`,
+so the fitted amplitude is the SIF at the reporting wavelength. A constant
+unit template satisfies it everywhere; windows without emission skip it.
+The samples are checked as supplied, so the tolerance follows their stored
+precision rather than the working precision.
+"""
+check_shape_normalization(::NoEmission,wavelength_nm,values,window,scheme) = nothing
+function check_shape_normalization(plane,wavelength_nm,values,window,scheme)
+    all(isone,values) && return nothing
+    rtol = max(SIF_SHAPE_NORMALIZATION_RTOL,SIF_SHAPE_NORMALIZATION_ULPS*eps(float(eltype(values))))
+    first(wavelength_nm) <= window.reference_nm <= last(wavelength_nm) || throw(ArgumentError(
+        "$(window.id) SIF shape samples do not cover reference_nm = $(window.reference_nm); a non-flat shape " *
+        "normalized outside the fine grid needs a typed TabulatedShape"))
+    value = shape_at(wavelength_nm,Vector{Float64}(vec(values)),window.reference_nm,scheme)
+    isapprox(value,1;rtol) || throw(ArgumentError(
+        "$(window.id) SIF shape is $value at reference_nm = $(window.reference_nm) under $(interpolation_name(scheme)) " *
+        "interpolation; it must be normalized to one there"))
+    return nothing
+end
+check_line_sampling(::Nothing, λ, detector, telluric, window, states, priors, T) = nothing
+function check_line_sampling(line::PotassiumLine, λ, detector, telluric, window, states, priors, T)
+    lo, hi = detector_calibration_bounds_nm(λ,window,states,s->priors[s.id].upper,T)
+    width_state = findfirst(s -> s.kind isa PotassiumWidth,states)
+    min_lorentz = isnothing(width_state) ? line.lorentz_hwhm_nm : states[width_state].lower * 0.001
+    for factor in telluric
+        center = line.center_nm * factor
+        first(detector) <= center-hi <= center-lo <= last(detector) ||
+            throw(ArgumentError("no detector coverage at the shifted potassium line over the allowed Doppler and calibration range"))
+        first_cell = clamp(searchsortedlast(λ,center-hi),1,length(λ)-1)
+        last_cell = clamp(searchsortedlast(λ,center-lo),first_cell,length(λ)-1)
+        max_spacing = max(line.gaussian_hwhm_nm,min_lorentz) * factor + 4eps(center)
+        all(k -> λ[k+1]-λ[k] <= max_spacing,first_cell:last_cell) ||
+            throw(ArgumentError("use a finer spectral grid to resolve the potassium line profile"))
+    end
+end
+
+function spike_weights!(noise, y, g, w, d, selected, pixel, flags, footprint, is_fire)
+    available = has_sample(g,:spike_eof_score)
+    policy = w.spike_eof
+    !available && isnothing(policy) && return nothing
+    isempty(pixel) && throw(ArgumentError("SpikeEOF diagnostics require detector_pixel"))
+    n,b = size(noise)
+    # Scores, nominal sigmas and hard eligibility are all on the uncut detector grid.
+    function channels(values,key,FT)
+        x = bycolumn(values,length(d),FT)[selected,:]
+        size(x) == (n,b) || throw(DimensionMismatch("$key must match radiance"))
+        return x
+    end
+    score = available ? channels(sample(g,:spike_eof_score),:spike_eof_score,Float64) : fill(NaN,n,b)
+    has_nominal = has_sample(g,:noise_sigma_nominal)
+    has_usable = has_sample(g,:detector_usable)
+    if available && !isnothing(policy) && !(has_nominal && has_usable)
+        throw(ArgumentError("SpikeEOF reweighting requires noise_sigma_nominal and detector_usable"))
+    end
+    nominal = has_nominal ? channels(sample(g,:noise_sigma_nominal),:noise_sigma_nominal,eltype(noise)) : fill(eltype(noise)(NaN),n,b)
+    usable = has_usable ? channels(sample(g,:detector_usable),:detector_usable,Bool) : isfinite.(noise) .& (noise .> 0)
+    protected = falses(n)
+    if !isnothing(policy) && (!policy.fire_only || is_fire)
+        ids = get(policy.pixels,footprint) do
+            get(policy.pixels,0,())
+        end
+        issubset(ids,pixel) || throw(ArgumentError("protected pixels for $(w.id) are outside its selected detector IDs"))
+        protected .= in.(pixel,Ref(ids))
+    end
+    triggered = isfinite.(score) .& (score .> 6)
+    inflated = falses(n,b)
+    retained = falses(n,b)
+    for j in 1:b, i in 1:n
+        safe = usable[i,j] && isfinite(y[i,j]) && y[i,j] > 0 &&
+               isfinite(noise[i,j]) && noise[i,j] > 0 && isfinite(nominal[i,j]) && nominal[i,j] > 0
+        if available && !isnothing(policy) && !safe
+            noise[i,j] = Inf
+        elseif triggered[i,j] && safe
+            large = nominal[i,j] * 1e6
+            if !isnothing(policy)
+                if protected[i] && (isempty(flags) || iszero(flags[i]))
+                    # Only reverse the known SpikeEOF inflation. Preserve independently inflated weights.
+                    if isapprox(noise[i,j],large;rtol=1e-5)
+                        noise[i,j] = nominal[i,j]
+                    end
+                else
+                    noise[i,j] = max(noise[i,j],large)
+                end
+            end
+            inflated[i,j] = noise[i,j] >= large*(1-1e-5)
+            retained[i,j] = protected[i] && (isempty(flags) || iszero(flags[i])) &&
+                isapprox(noise[i,j],nominal[i,j];rtol=1e-5)
+        end
+    end
+    return (; score, nominal, usable, protected, triggered, inflated, retained, available)
+end
+
+prepare_window_transport(model::NonScattering, raw, window, context) = model
+prepare_window_transport(model, raw, window, context) =
+    PreparedTransport(model,prepare_transport(model,raw,window,context))
+"""
+    read_window(observation, window, states, T, sources; frame, footprint, sounding_id, is_fire)
+
+Bind one observed window to its typed model. The observation can be an HDF5
+group or an in-memory field map. Prepare detector and rest-frame grids,
+vertical optical depths, solar and emission samples, and priors for the
+forward design. Wavelength grids are centered in Float64 before conversion
+to `T`. The returned air masses remain separate from the vertical depths.
+"""
+function read_window(g,w,states,::Type{T},sources; frame=0, footprint=0, sounding_id=0, is_fire=false) where T
+    λ = grid(g,:wavelength_nm)
+    marker = quantity(g,:fixed_detector_pixels,false)
+    marker isa Integer && marker in (0,1) || throw(ArgumentError("fixed_detector_pixels must be Boolean or 0/1"))
+    d = grid(g,:detector_nm; min_length=Bool(marker) ? 1 : 2)
+    mapped = optional(g,:detector_pixel,nothing)
+    Bool(marker) && isnothing(mapped) && throw(ArgumentError("fixed detector selection requires detector_pixel"))
+    if Bool(marker) || (w.fit_space isa LogRadianceSpace && !isnothing(mapped))
+        mapped isa AbstractVector{<:Integer} && length(mapped) == length(d) &&
+            first(mapped) > 0 && all(i -> mapped[i-1] < mapped[i],2:length(mapped)) ||
+            throw(ArgumentError("$(w.id) detector_pixel must be positive and strictly increasing, one ID per detector"))
+    end
+    sel = if Bool(marker)
+        first(d) <= w.range_nm[2] && w.range_nm[1] <= last(d) ||
+            throw(ArgumentError("fixed pixels for $(w.id) do not overlap the nominal wavelength interval"))
+        first(λ) <= first(d) && last(d) <= last(λ) ||
+            throw(ArgumentError("fine wavelength grid does not cover fixed detector centers"))
+        if w.instrument isa MeasuredResponse && has_sample(g,:ils_delta_nm)
+            delta = sample(g,:ils_delta_nm)
+            size(delta,2) == length(d) || throw(DimensionMismatch("ILS offsets must match the fixed detectors"))
+            widths = max.(abs.(delta[1,:]),abs.(delta[end,:]))
+            check_spectral_support(λ,(minimum(d.-widths),maximum(d.+widths)),"measured ILS")
+        end
+        eachindex(d)
+    else
+        findall(x->w.range_nm[1]<=x<=w.range_nm[2],d)
+    end
+    isempty(sel) && throw(ArgumentError("windows.$(w.id).range_nm contains no detectors"))
+    measure = sources.measure
+    R = measure(:instrument_response) do
+        if g isa AbstractDict && length(sel) == length(d)
+            cached = optional(g,:response,nothing)
+            if cached isa CachedNativeResponse && eltype(cached.matrix) === T
+                size(cached.matrix) == (length(d),length(λ)) ||
+                    throw(DimensionMismatch("response must be detector × wavelength"))
+                return cached
+            end
+        end
+        matrix = instrument_response(w.instrument,g,λ,d,T)
+        return length(sel)==length(d) ? matrix : matrix[sel,:]
+    end
+    y = bycolumn(sample(g,:radiance),length(d),T)[sel,:]
+    noise = bycolumn(sample(g,:noise_sigma),length(d),T)[sel,:]
+    size(y)==size(noise) || throw(DimensionMismatch("radiance and noise_sigma differ"))
+    b = size(y,2)
+    abs_wl = has_sample(g,:absorption_wavelength_nm) ? grid(g,:absorption_wavelength_nm) : λ
+    pressure = scene_vector(Float64,optional(g,:pressure_hpa,Float64[]))
+    all(x -> isfinite(x) && x > 0, pressure) || throw(ArgumentError("pressure_hpa must contain positive finite layer pressures"))
+    (; gases, τ, archived_layers, archived_gases, subcolumns, deferred, inputs) =
+        prepare_window_optics(T,g,w,states,sources,abs_wl,pressure,b)
+    transport = prepare_window_transport(sources.radiative_transfer,g,w,
+        (; states, wavelength_nm=λ, absorption_wavelength_nm=abs_wl, pressure_hpa=pressure,
+           optical_depth=τ, precision=T, backend=sources.backend, soundings=b,
+           frame, footprint, sounding_id, is_fire))
+    pstate = findfirst(s->s.kind isa ReflectorPressure,states)
+    !isnothing(pstate) && is_archived_oco_atmosphere(g) &&
+        throw(ArgumentError("oco_v42_4 atmosphere is incompatible with a fitted reflecting boundary"))
+    fixed,coefficients,pressure_depth,curvature,edges = if deferred
+        sums = measure(() -> deferred_layer_sums(T,w,states,gases,inputs,archived_layers,archived_gases,pressure,abs_wl,
+                                                 sources.absco_interpolation;sounding_id,frame,footprint),:layer_inputs)
+        sums,sums,zeros(T,length(abs_wl),0),zeros(T,length(abs_wl),0),T[]
+    else
+        assemble_layer_depth(T,g,w,states,gases,τ,subcolumns,archived_layers,archived_gases,pressure,abs_wl,pstate)
+    end
+    surface_pressure = Float64(quantity(g,:surface_pressure_hpa,NaN))
+    surface_optical_depth = nothing
+    if !isnothing(pstate) && effective_oxygen_path(states[pstate].kind)
+        state = states[pstate]
+        upper = quantity(g,"prior_upper/$(state.id)",NaN)
+        mean = quantity(g,"prior_mean/$(state.id)",NaN)
+        expected = min(state.upper,reflector_limit(state.kind,surface_pressure))
+        surface_pressure==last(sample(g,:pressure_edges_hpa)) && surface_pressure==mean && upper==expected ||
+            throw(ArgumentError("effective O₂ path pressure needs the physical surface edge, a Met-centered prior and the declared upper bound"))
+        last(edges) < T(upper) < Inf ||
+            throw(InvalidSounding(:incompatible_effective_oxygen_pressure))
+        model = window_provider(sources,g,"O2",abs_wl,w.id)
+        slab = measure(:layer_spectroscopy) do
+            effective_oxygen_slab(model,abs_wl,surface_pressure,upper,last(sample(g,:temperature_k)),
+                                  quantity(g,:near_surface_specific_humidity,NaN),last(prepared_vmr(g,"O2"));
+                                  sources.absco_interpolation,nodes=spectral_nodes(sources,model))
+        end
+        surface_line = !isnothing(w.potassium) && w.potassium.plane isa SurfaceSIF
+        if w.emission isa SurfaceSIF || surface_line
+            # A source at ground level sees the full physical Met column on
+            # the viewing path, even when the fitted O₂ reflector is elsewhere.
+            surface_optical_depth = fixed .+ vec(sum(pressure_depth;dims=2))
+        end
+        edges = [edges; T(upper)]
+        pressure_depth = hcat(pressure_depth,T.(slab))
+        curvature = hcat(curvature,zeros(T,length(slab)))
+    end
+    ref = sum(w.range_nm)/2
+    centered(x) = T.(x .- ref)
+    # Interpolation grids must stay strictly increasing in the working
+    # precision, where a repeated node would have no slope.
+    interpolation_grid(x,name) = checked_interpolation_grid(centered(x),name)
+    # File-backed scenes and the typed interface agree on unit amplitude at
+    # the reporting wavelength. A typed table keeps its own terrestrial grid.
+    samples = shape_samples(w.sif_shape,λ,g)
+    emission_wl,emission = emission_table(samples,T)
+    length(emission)==length(emission_wl) && all(isfinite,emission) || throw(ArgumentError("invalid sif_shape samples"))
+    if w.fit_space isa LogRadianceSpace && w.emission isa ApparentSIF
+        all(isone,emission) || throw(ArgumentError("$(w.id) log_radiance requires a flat unit sif_shape"))
+    elseif isnothing(w.sif_shape) && has_sample(g,:sif_shape) && !(w.emission isa NoEmission)
+        r = quantity(g,:sif_reference_nm,NaN)
+        r ≈ w.reference_nm || throw(ArgumentError("sif_reference_nm must equal windows.$(w.id).reference_nm"))
+    end
+    # Typed tables and scene-file samples obey one rule: unit amplitude at the
+    # recipe reporting wavelength under the recipe's interpolation scheme.
+    check_shape_normalization(w.emission,samples...,w,sources.interpolant)
+    sun = per_sounding(quantity(g,:incident_airmass, 1), b, T)
+    view = view_airmass(w.path, g, b, T)
+    all(>=(0),sun) && all(>=(0),view) || throw(ArgumentError("negative optical path air mass"))
+    all(>(0),sun .+ view) || throw(ArgumentError("total optical air mass must be positive"))
+    # Compute the translation in double precision before converting centered wavelengths.
+    tel, sol = prepared_doppler_factors(g,b)
+    all(>(0),tel) && all(>(0),sol) || throw(ArgumentError("nonpositive Doppler factor"))
+    dry = scene_vector(Float64,optional(g,:dry_air_column,Float64[]))
+    vmr = Dict{String,Vector{Float64}}(gas=>scene_vector(Float64,prepared_vmr(g,gas)) for gas in gases if has_prepared_vmr(g,gas))
+    if !isempty(vmr)
+        length(dry) == length(pressure) && all(isfinite,dry) && sum(dry)>0 ||
+            throw(ArgumentError("dry_air_column must give finite layer columns with positive total"))
+        (is_archived_oco_atmosphere(g) || all(>=(0),dry)) ||
+            throw(ArgumentError("negative dry-air layer weights require oco_atmosphere = \"oco_v42_4\""))
+        all(v -> length(v)==length(dry) && all(x -> isfinite(x) && x >= 0, v),values(vmr)) ||
+            throw(ArgumentError("prior_vmr must contain finite mole fractions by layer"))
+    end
+    context = PreparedPriorContext(g,pressure,dry,vmr,sources.spectroscopy,coefficients,states,Int(frame),Int(footprint),Int64(sounding_id))
+    priors = Dict{String,ResolvedPrior}(s.id=>resolve_state_prior(s,context) for s in states
+                                       if emission_state_enabled(s,w.emission,!isnothing(w.potassium)))
+    calibrated = any(s -> s.kind isa WavelengthCalibration,states)
+    if calibrated
+        detector_calibration_bounds_nm(λ,w,states,s->priors[s.id].upper,T)
+    end
+    if tabulated_shape(w.sif_shape) && !(w.emission isa NoEmission) && !all(==(first(emission)),emission)
+        bounds = spectral_support(λ,w,states,s->priors[s.id].upper,tel,T)
+        check_spectral_support(emission_wl,bounds,"SIF shape";fixed=false,reach=stencil_reach(sources.interpolant))
+    end
+    check_line_sampling(w.potassium,λ,d[sel],tel,w,states,priors,T)
+    solar_wl, solar = measure(() -> solar_table(sources.solar, g, w, λ, states, priors, sol, T; sources.interpolant), :solar_spectrum)
+    check_centered_solar_grid(sources.solar,centered(solar_wl))
+    centered_solar_wl = interpolation_grid(solar_wl,"$(w.id) solar wavelength grid")
+    if Bool(marker) || calibrated
+        # Flat or unused inputs have no spectral edge dependence.
+        if spectrally_varies(solar)
+            check_spectral_support(solar_wl, solar_spectral_support(λ,w,states,priors,sol,T), "solar";
+                                   fixed=Bool(marker), reach=stencil_reach(sources.interpolant))
+        end
+        if layer_depth_varies(fixed,coefficients,pressure_depth,curvature)
+            check_spectral_support(abs_wl, spectral_support(λ,w,states,s->priors[s.id].upper,tel,T), "gas";
+                                   fixed=Bool(marker), reach=stencil_reach(sources.interpolant))
+        end
+    end
+    pixel = isnothing(mapped) ? Int[] : scene_vector(Int,mapped[sel])
+    detector_ids = isempty(pixel) ? sel : pixel
+    flag = has_sample(g,:detector_flag) ? scene_vector(Int,sample(g,:detector_flag)[sel]) : Int[]
+    spike = spike_weights!(noise,y,g,w,d,sel,pixel,flag,footprint,is_fire)
+    native_band = Int(quantity(g,:native_band,0))::Int
+    radiance_scale = Float64(quantity(g,:radiance_scale_photons,NaN))::Float64
+    (;w,states,transport,interpolant=sources.interpolant,ref,pixel,detector_ids,detector_nm=d[sel],flag,spike,native_band,radiance_scale,λ=centered(λ),d=centered(d[sel]),solar_wl=centered_solar_wl,abs_wl=interpolation_grid(abs_wl,"$(w.id) absorption wavelength grid"),
+      solar,emission,emission_wl=interpolation_grid(emission_wl,"$(w.id) emission shape grid"),R,y,noise,pressure,dry,vmr,priors,archived_layers,water_anchor=Float64(quantity(g,:h2o_anchor_kg_m2,1)),
+      surface_pressure_hpa=surface_pressure,surface_optical_depth,
+      fixed,coefficients,pressure_depth,curvature,edges,sun,view,tel=T.(tel),sol=T.(sol),
+      tel_offset=T.(ref .* (1 .- tel)),sol_offset=T.(ref .* (1 .- sol)))
+end

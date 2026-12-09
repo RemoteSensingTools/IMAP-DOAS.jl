@@ -72,10 +72,41 @@ function read_oco_l1b(path::AbstractString)
             grid(g("latitude"), Float32), grid(g("longitude"), Float32), vertex_latitude, vertex_longitude,
             grid(g("altitude"), Float32), grid(g("solar_zenith"), Float32), grid(g("solar_azimuth"), Float32),
             grid(g("zenith"), Float32), grid(g("azimuth"), Float32), grid(g("land_fraction"), Float32),
-            grid(g("land_water_indicator"), Int8), grid(g("operation_mode"), String),
+            grid(g("land_water_indicator"), Int8), read_operation_mode(f, n, path, absent),
             orbit_number(stored(OCO_ORBIT_DATASET, (), (1,))), n, absent)
     end
 end
+
+"""
+Read one acquisition-mode code per sounding. Some NetCDF conversions store
+each code as a leading character axis. If an entry in that representation
+cannot be decoded, use the verified granule mode from `Metadata/OperationMode`.
+"""
+function read_operation_mode(file, sounding_shape, path, absent)
+    dataset = "SoundingGeometry/sounding_operation_mode"
+    if !haskey(file,dataset)
+        push!(absent,dataset)
+        return nothing
+    end
+    raw = read(file[dataset]::Dataset)
+    size(raw) == sounding_shape && return l1b_values(String,raw)
+    raw isa AbstractArray{<:AbstractString,3} && size(raw)[2:3] == sounding_shape ||
+        throw(ArgumentError("$path: $dataset has shape $(size(raw)); expected $sounding_shape or a leading character axis"))
+    unpad(code) = rstrip(code, (' ', '\0'))
+    modes = map(CartesianIndices(sounding_shape)) do index
+        String(unpad(join(view(raw,:,Tuple(index)...))))
+    end
+    all(in(OCO_OPERATION_MODES),modes) && return modes
+    header_path = "Metadata/OperationMode"
+    haskey(file,header_path) ||
+        throw(ArgumentError("$path: undecodable $dataset entries and no $header_path"))
+    header = read(file[header_path]::Dataset)
+    granule_mode = unpad(header isa AbstractString ? header : join(header))
+    granule_mode in OCO_OPERATION_MODES ||
+        throw(ArgumentError("$path: invalid $header_path code $(repr(granule_mode))"))
+    return map(mode -> mode in OCO_OPERATION_MODES ? mode : String(granule_mode),modes)
+end
+
 orbit_number(::Nothing) = nothing
 orbit_number(x::Integer) = Int64(x)
 orbit_number(x::AbstractVector{<:Integer}) = Int64(only(x))

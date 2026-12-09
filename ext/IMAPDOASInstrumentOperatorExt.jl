@@ -74,8 +74,8 @@ end
 @inline I.convolve_response!(out,response::EditableMeasuredResponse,spectra) =
     I.convolve_response!(out,response.operator,spectra)
 
-include("oco_reader.jl")
-include("oco_windows.jl")
+include("oco/reader.jl")
+include("oco/windows.jl")
 
 # L1B SoundingGeometry/sounding_qual_flag uses zero-based positions. Only these
 # unambiguous radiance-calibration, maximum-signal and wrapping bits are local

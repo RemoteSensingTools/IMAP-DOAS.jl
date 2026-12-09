@@ -1,0 +1,45 @@
+# Follow one sounding through the code
+
+An IMAP-DOAS fit starts with a typed model and an observation. Preparation puts the observation on the model's grids. The forward calculation predicts what the detectors measure. The inversion returns the fitted state and its covariance. Start with the [quickstart](src/index.md) to run a two-layer example.
+
+| What to read or change | Where to start |
+| --- | --- |
+| Physical choices and typed constructors | [Window and state components](../src/model/components.jl), [model assembly](../src/model/assembly.jl) |
+| TOML, prepared scenes, and native OCO L1B/Met | [Input and output](../src/io), [OCO file reader](../ext/oco/reader.jl) |
+| Solar spectra and gas cross sections | [Spectroscopy](../src/spectroscopy), [file-backed sources](../src/io/spectroscopy_sources.jl) |
+| Generic interpolation and polynomial bases | [Numerical utilities](../src/numerics) |
+| Model spectrum and detector integration | [Fine-grid radiance](../src/forward_model/radiance.jl), [window design](../src/forward_model/window_design.jl) |
+| Derivatives with respect to the fitted state | [Fine-grid derivatives](../src/jacobians/radiance_derivatives.jl), [detector Jacobian](../src/jacobians/detector_jacobian.jl) |
+| Likelihood, fitted state, and fit acceptance | [Fit space](../src/retrieval/fit_space.jl), [retrieval](../src/retrieval/fit.jl), [batched fitting](../src/retrieval/batched_fit.jl) |
+| Continuum, column ratios, and model comparisons | [Diagnostics](../src/diagnostics) |
+| Product layout, metadata, and writing | [Product writers](../src/io/writers), [run orchestration](../src/io/run.jl) |
+
+## Prepare vertical optical depths
+
+A [window](src/recipes.md) defines a spectral interval, an optical path, and its fitted parameters. State IDs shared by different windows tie those parameters together in a joint fit. A run supplies observations and a compute backend. The [scene contract](scene.md) specifies the observation fields and their units.
+
+The native OCO reader matches spectra and meteorology by sounding ID and exposes observed windows through the same field access used for prepared or in-memory scenes. Follow [window preparation](../src/model/prepare_window.jl) to see where the instrument response, grids, and priors enter.
+
+[Cross-section evaluation](../src/spectroscopy/cross_sections.jl) asks AtmosphericAbsorption for cross sections at each layer pressure, temperature, and broadener abundance. It maps the provider's increasing wavenumber axis back to increasing vacuum wavelength. For each layer and species, cross section times molecular column gives the dimensionless vertical optical depth. [Window optics](../src/spectroscopy/window_optics.jl) prepares the layers used in each window. Fixed absorbers contribute to the background, and fitted gas states multiply the depths of their assigned layers or profile modes. The incident and viewing air masses enter later.
+
+## Predict detector radiance
+
+Read the fine-grid kernel in [radiance.jl](../src/forward_model/radiance.jl) with the [forward equation](src/retrieval.md) alongside it.
+
+1. Apply detector calibration, then evaluate absorption and irradiance at their respective terrestrial and solar rest wavelengths. Centering wavelength grids before converting to Float32 preserves small wavelength corrections.
+2. Multiply solar irradiance by Beer–Lambert transmission along the incident and viewing legs. A direct-sun window sets the viewing leg to zero. Apparent SIF adds radiance at the sensor. Surface SIF first traverses the viewing leg.
+3. Integrate the fine-grid spectrum with the instrument line shape. Apply a detector-space continuum after that integration. The historical OCO likelihood takes the logarithm **after** convolving the reflected beam and adding the relative SIF offset.
+
+The original OCO C++ implementation placed these operations in `CRefSpec::computeF_x_i` in `CRefSpec_OCO2.cpp`. Its `computeJacobian` evaluates gas weighting functions on the fine grid and integrates them with the same instrument line shape. The Julia implementation exposes those steps as reusable typed components. AtmosphericAbsorption provides the spectroscopy, InstrumentOperator provides measured instrument responses, and OptimalEstimationRetrievals handles the inversion.
+
+## Differentiate and solve
+
+At fixed nonlinear states, the detector model is affine in the linear coefficients. The Jacobian differentiates that model at fixed linear coefficients. For example, at fixed wavelengths and air masses, the derivative of the reflected beam with respect to a gas scale is the beam times minus the total air mass times the gas's vertical depth per unit scale. Calibration derivatives also include the wavelength dependence of both solar irradiance and optical depth.
+
+The [fine-grid derivative methods](../src/jacobians/radiance_derivatives.jl) share the forward pass's interpolation brackets and values. The [detector Jacobian](../src/jacobians/detector_jacobian.jl) integrates those derivatives and applies the product or chain rule for the selected fit space. For the historical log offset, that chain rule divides the derivative of the convolved beam plus offset by the same beam-plus-offset value. [Method selection](../src/jacobians/selection.jl) resolves whether all components support analytic differentiation before the solver starts.
+
+## Extend a component
+
+Follow the types first. Window and state policies are resolved during preparation, so the fine-grid kernels dispatch on concrete choices. KernelAbstractions supplies the CPU and CUDA launch and indexing macros. The scalar radiance and derivative methods are ordinary Julia. A batch stacks soundings along a trailing dimension and reuses the response and buffers where they are shared. See [CPU and GPU execution](src/performance.md) for the data layout and the consequences of changing arithmetic order.
+
+To add a state, start with its physical units, prior coordinate, and derivative. Read [state terms](../src/forward_model/state_terms.jl) for how the state maps into the forward and Jacobian kernels. To replace the non-scattering transport itself, follow the [transport interface](src/transport.md). File formats and provenance belong at the I/O boundary.

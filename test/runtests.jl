@@ -168,7 +168,7 @@ include("batched_layer_optics.jl")
 include("native_oco.jl")
 
 # Columnar products, each file in its own module (they define helpers and constants).
-for file in ("writers.jl", "writers_scenarios.jl", "writers_native.jl", "writers_continuum.jl")
+for file in ("writers.jl", "writers_scenarios.jl", "writers_native.jl", "writers_continuum.jl", "l1b_operation_mode.jl")
     @eval module $(Symbol(:Columnar_, first(splitext(file))))
         include($(joinpath(@__DIR__, file)))
     end

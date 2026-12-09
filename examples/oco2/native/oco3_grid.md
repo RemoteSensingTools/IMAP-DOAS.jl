@@ -5,7 +5,7 @@ September 25, 2024 OCO-3 orbits 30537a and 30538a. The 758 nm fit uses GGG2020
 H₂O and the 770 nm fit uses ABSCO O₂ with a fitted effective path pressure. Both fit
 apparent SIF and independent wavelength shifts with ±15 pm bounds and a
 zero-shift start. Both use the buffered tabulated solar input from the
-[earlier shift sensitivity replay](README.md#shared-oco-3-radiance-windows).
+[earlier shift sensitivity replay](README.md#Shared-OCO-3-radiance-windows).
 The [B11 detector map](oco3_b11_detector.toml) and strict detector quality
 selection stay fixed. Only the fine-grid sampling used for ILS integration
 and rest-wavelength gas calculations changes.

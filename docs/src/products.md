@@ -164,8 +164,9 @@ the geoid), `solar_zenith_angle`, `solar_azimuth_angle`,
 from local north, checked against the solar position), `land_fraction`
 (percent), `land_water_indicator` (`land`, `water`, `unused`,
 `mixed_land_water`) and `operation_mode` (the two-letter acquisition modes
-`OCO_OPERATION_MODES`; `GL` and `ND` are the ordinary science modes). The
-L1B orders the footprint vertices by instrument corner, so their handedness
+`OCO_OPERATION_MODES`; `GL` and `ND` are the ordinary science modes). For converted L1B files with a character
+axis, the writer decodes each sounding code and uses the validated granule
+code when the sounding entry is undecodable. The L1B orders the footprint vertices by instrument corner, so their handedness
 on the ground flips when the nadir-mode yaw passes −90° and the slit turns
 parallel to the ground track (a quarter of the footprints of orbit 58704a);
 the product reverses those to counterclockwise. `latitude` and `longitude`
@@ -179,7 +180,7 @@ of the main table names `time latitude longitude` as its `coordinates`, and
 and is listed in `l1b_missing_datasets`, and the global `orbit` is the L1B
 `StartOrbitNumber`. Scene files declare none of these variables. The L1B
 fields of another instrument are a new `L1BFields` type with its
-`l1b_columns` and `read_l1b` methods (`src/writers/l1b.jl`).
+`l1b_columns` and `read_l1b` methods (`src/io/writers/l1b.jl`).
 
 **Continuum.** Each window's fitted continuum at its reference without and
 with SIF (`<group>__continuum_{no_sif,with_sif}_{radiance,normalized}` and
@@ -210,7 +211,7 @@ SHA-256s. `write_catalog(format, path, entries)` writes the rows of many
 orbits as a table along `product` in any product format.
 
 **Derived products.** Column ratios and the IDP cloud screen are evaluated
-once per sounding (`sounding_products`, `src/sounding_products.jl`) in the
+once per sounding (`sounding_products`, `src/diagnostics/sounding_products.jl`) in the
 run's write loop and passed to whichever product the run writes; the
 columnar product holds the first measurement column, as it holds the first
 spectrum of a scene. `cloud_screen__category` stores one class per code
@@ -222,7 +223,7 @@ each code, where −2 stands for both the threshold edge and the solar zenith
 limit.
 
 **Adding content.** A new field is one `column(...)` entry in
-`fit_columns` or `sounding_columns` (`src/writers/columns.jl`): name, element
+`fit_columns` or `sounding_columns` (`src/io/writers/columns.jl`): name, element
 type, placement (`Scalar`, `OnStates`, `OnNonlinear`, `PackedStates`,
 `StateMatrix`, `OnWindows`, `OnPixels`, `OnColumns`, `ColumnKernels`, `OnVertices`), getter,
 units and long name, and the HDF5 path if the HDF5 product has it. Its

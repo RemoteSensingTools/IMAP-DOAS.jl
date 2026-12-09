@@ -1,0 +1,158 @@
+# `absco_interpolation` is the wavenumber interpolation of ABSCO tables onto
+# the absorption grid, the recipe's `Recipe.absco_interpolation`. Every
+# provider-level function requires it, so no lookup falls back silently to a
+# scheme the recipe did not select. `nodes` are the table's validated
+# `AA.SpectralNodes` from the run cache (`spectral_nodes`), or `nothing` to
+# derive them from the table.
+depth_from(model::AA.AbstractCrossSectionModel,g,id,λ,p; broadener=scene_broadener(g,id),
+           absco_interpolation,nodes=nothing) =
+    depth_from(layer_depth,model,g,id,λ,p;broadener,absco_interpolation,nodes)
+
+depth_from(evaluate,model::AA.AbstractCrossSectionModel,g,id,λ,p; broadener,
+           absco_interpolation,nodes=nothing) =
+    evaluate(model,λ,p,depth_inputs(model,g,id,λ;broadener)...;absco_interpolation,nodes)
+
+# Layer temperature, column, broadener and archive sign convention of one gas.
+# Table coverage is checked once per window by `check_table_coverage`.
+function depth_inputs(model,g,id,λ; broadener)
+    temperature = layer_profile(model,sample(g,:temperature_k))
+    broadener_profile = isnothing(broadener) ? nothing : layer_profile(model,broadener)
+    return temperature,gas_column(g,id),broadener_profile,is_archived_oco_atmosphere(g)
+end
+
+# Keep the column's native arithmetic precision when multiplying by sigma.
+function layer_depth(model,λ,p,temperature,column,broadener_profile,archived;
+                     absco_interpolation,nodes=nothing)
+    if archived
+        # The archive's recursive pressure interfaces give signed path weights.
+        depth = optical_depth(model,λ,p,temperature,abs.(column); broadener_vmr=broadener_profile,absco_interpolation,nodes)
+        for k in eachindex(column)
+            if column[k] < 0
+                @views depth[:,k] .*= -1
+            end
+        end
+        return depth
+    end
+    return optical_depth(model,λ,p,temperature,column; broadener_vmr=broadener_profile,absco_interpolation,nodes)
+end
+
+archived_water_broadener(model,p) = nothing
+# Use the dry lookup for ABSCO because water self broadening is already in p.
+archived_water_broadener(::AA.AbscoLUT,p) = zeros(length(p))
+archived_water_broadener(model::AA.LineByLineModel,p) = iszero(model.vmr) ? nothing : zeros(length(p))
+function archived_water_broadener(model::AA.InterpolationModel,p)
+    iszero(model.vmr) || throw(ArgumentError("archived OCO water needs a dry interpolation table"))
+    return nothing
+end
+
+function archived_depth_from(model::AA.AbstractCrossSectionModel,g,id,λ,p; absco_interpolation,nodes=nothing)
+    id == "H2O" || return depth_from(model,g,id,λ,p;absco_interpolation,nodes)
+    return depth_from(model,g,id,λ,p; broadener=archived_water_broadener(model,p),absco_interpolation,nodes)
+end
+
+supports_absco_subcolumns(::AbstractLayerOptics,backend,precision,transport,w,g,states) = false
+
+function supports_absco_subcolumns(::ArchivedAbscoSubcolumnOptics,::NVIDIA,::Type{Float32},
+                                   ::NonScattering,w,g,states)
+    return quantity(g,:native_band,0) != 0 && is_archived_oco_atmosphere(g) && isempty(w.fixed_gases) &&
+        all(s -> s.kind isa ArchivedOCOSubcolumn || (s.kind isa Shift && isempty(s.species)),states)
+end
+
+function archived_absco_subcolumns(lut,g,gas,λ,pressure,masks,nodes,scheme)
+    column = gas_column(g,gas)
+    weights = hcat((column .* mask for mask in masks)...)
+    broadener = gas == "H2O" ? archived_water_broadener(lut,pressure) : scene_broadener(g,gas)
+    isnothing(broadener) && length(lut.vmr)>1 &&
+        throw(ArgumentError("ABSCO with multiple broadener nodes requires a broadener_vmr profile"))
+    wet = isnothing(broadener) ? zeros(length(pressure)) : layer_profile(lut,broadener)
+    temperature = layer_profile(lut,sample(g,:temperature_k))
+    # The stencil is built against the full table, and its own node range is the band.
+    result = Array(AA.Crosssections.compute_absco_subcolumns(lut,reverse(nm_to_cm1.(λ)),
+        pressure,temperature,wet,weights;spectral_nodes=nodes,spectral_interpolation=scheme))
+    return reverse!(result;dims=1)
+end
+archived_depth_from(model,g,id,λ,p; absco_interpolation,nodes=nothing) =
+    depth_from(model,g,id,λ,p;absco_interpolation,nodes)
+
+use_float32_layer_depth(backend,precision,provider,g) = false
+
+function window_layer_depth(::Type{T},backend,provider,g,gas,λ,p,archived_gas,absco_interpolation,nodes) where T
+    if use_float32_layer_depth(backend,T,provider,g)
+        broadener = archived_gas && gas == "H2O" ? archived_water_broadener(provider,p) : scene_broadener(g,gas)
+        return depth_from(float32_layer_depth,provider,g,gas,λ,p;broadener,absco_interpolation,nodes)
+    end
+    depth = archived_gas ? archived_depth_from(provider,g,gas,λ,p;absco_interpolation,nodes) :
+                           depth_from(provider,g,gas,λ,p;absco_interpolation,nodes)
+    return depth_matrix(T,provider,depth)
+end
+
+function float32_layer_depth(model,λ,p,t,column,broadener,archived; absco_interpolation,nodes=nothing)
+    magnitude = archived ? abs.(column) : column
+    sections = layer_sections_in_wavenumber_order(model,λ,p,t,magnitude,broadener,absco_interpolation,nodes)
+    # Built-in lookups own these arrays. Reuse the buffer when conversion cannot
+    # round the cross sections ahead of the multiplication.
+    depth, σ = if model isa BuiltInCrossSectionModel && sections isa Matrix{Float32}
+        reverse!(sections;dims=1)
+        sections, sections
+    else
+        Matrix{Float32}(undef,size(sections)), wavelength_order(sections)
+    end
+    if archived
+        # Preserve multiplication in the promoted type and apply the archived sign before casting.
+        for k in eachindex(column)
+            if column[k] < 0
+                @views depth[:,k] .= (σ[:,k] .* magnitude[k]) .* -1
+            else
+                @views depth[:,k] .= σ[:,k] .* magnitude[k]
+            end
+        end
+    else
+        depth .= σ .* reshape(magnitude,1,:)
+    end
+    return depth
+end
+
+"""Pascal per hPa."""
+const PASCAL_PER_HECTOPASCAL = 100
+"""Standard gravity in m s⁻²."""
+const STANDARD_GRAVITY_M_S2 = 9.80665
+"""Avogadro constant in molecules mol⁻¹."""
+const AVOGADRO_PER_MOL = 6.02214076e23
+"""Molar mass of dry air in kg mol⁻¹."""
+const DRY_AIR_MOLAR_MASS_KG_MOL = 0.0289647
+"""cm² per m²."""
+const SQUARE_CM_PER_SQUARE_M = 1e4
+
+# Moist air mass per area (kg m⁻²) of a hydrostatic slab `width_hpa` thick,
+# and its dry molecular column (molecules cm⁻²) at specific humidity `q`.
+hydrostatic_moist_mass(width_hpa) = (PASCAL_PER_HECTOPASCAL / STANDARD_GRAVITY_M_S2) * width_hpa
+dry_molecular_column(moist_mass,q) =
+    (AVOGADRO_PER_MOL / (SQUARE_CM_PER_SQUARE_M * DRY_AIR_MOLAR_MASS_KG_MOL)) * (1-q) * moist_mass
+
+function effective_oxygen_slab(model::AA.AbscoLUT,λ,surface,upper,temperature,humidity,oxygen_vmr;
+                               absco_interpolation,nodes=nothing)
+    length(model.vmr)==1 && iszero(only(model.vmr)) ||
+        throw(ArgumentError("effective O₂ path pressure requires the zero-broadener ABSCO slice"))
+    0 < surface < upper < Inf && 0 <= humidity < 1 && 100 < temperature < 400 ||
+        throw(ArgumentError("effective O₂ path pressure needs finite surface pressure, temperature and humidity"))
+    p = eltype(model.p)(surface)
+    first(model.p) <= p <= last(model.p) ||
+        throw(InvalidSounding(:effective_oxygen_spectroscopy_outside_table))
+    right = searchsortedfirst(model.p,p)
+    left = model.p[right] == p ? right : right-1
+    t = eltype(model.T)(temperature)
+    all(i -> model.T[1,i] <= t <= model.T[end,i], (left,right)) ||
+        throw(InvalidSounding(:effective_oxygen_spectroscopy_outside_table))
+    column = dry_molecular_column(hydrostatic_moist_mass(upper-surface),humidity) * oxygen_vmr
+    slab = vec(optical_depth(model,λ,[surface],[temperature],[column];absco_interpolation,nodes))
+    return checked_oxygen_slab(slab)
+end
+
+# A higher-order ABSCO lookup can overshoot below zero next to a strong line
+# (see the recipe guide). The single effective slab has no other layers to
+# absorb that, so its sounding is rejected rather than fitted or aborted.
+function checked_oxygen_slab(slab)
+    all(isfinite,slab) || throw(ArgumentError("invalid effective O₂ path optical depth"))
+    all(>=(0),slab) || throw(InvalidSounding(:negative_effective_oxygen_optical_depth))
+    return slab
+end

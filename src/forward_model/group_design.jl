@@ -1,0 +1,103 @@
+function ordered_states(group::Tuple)
+    states = reduce((a,b) -> (a...,b...),map(w -> w.states,group);init=())
+    # State IDs deduplicate at runtime. Keep the possible concrete state types
+    # from the prepared windows even when the vector's length varies.
+    element = Union{map(typeof,states)...}
+    return unique!(s -> s.id,collect(element,states))
+end
+
+function ordered_states(group)
+    return unique!(s -> s.id,State[s for w in group for s in w.states])
+end
+
+"""
+    linear_terms(group)
+
+The generated linear coefficients of `group` in solver order: per window, the
+continuum polynomial orders, the linear emission amplitude, the potassium
+line area and the detector offsets. Each term has its `name`, the product
+label of its `kind` and the `window` that owns it.
+"""
+function linear_terms(group)
+    terms = @NamedTuple{name::String,kind::String,window::String}[]
+    for w in group
+        id = w.w.id
+        append!(terms,[(name="$id.P$k",kind="continuum_polynomial",window=id) for k in 0:w.w.degree])
+        linear_emission(w.w) && push!(terms,(name="$id.sif",kind="emission",window=id))
+        isnothing(w.w.potassium) || push!(terms,(name="$id.potassium_area",kind="potassium_area",window=id))
+        append!(terms,((name="$id.$(offset.id)",kind="detector_offset",window=id) for offset in w.w.detector_offsets))
+    end
+    return terms
+end
+
+function layout(group)
+    states = ordered_states(group)
+    linear = [term.name for term in linear_terms(group)]
+    any(s -> s.id in linear,states) && throw(ArgumentError("a state ID collides with a generated continuum or emission coefficient"))
+    linear,states
+end
+window_designs(group,states,backend,cols) =
+    window_designs(group,String[s.id for s in states],backend,cols)
+window_designs(group,ids::Vector{String},backend,cols) = map(w->window_design(w,ids,backend,cols),group)
+
+group_design(group,states,backend,cols;affine_offset=false) =
+    group_design(window_designs(group,states,backend,cols),group,backend;affine_offset)
+
+# Detector offsets depend only on the shared detector wavelengths of `group`.
+detector_offset_shapes(group,backend) = map(group) do w
+    isempty(w.w.detector_offsets) && return nothing
+    to_backend(backend,eltype(w.d)[shape_at(o.shape,d) for d in w.detector_nm, o in w.w.detector_offsets])
+end
+
+# Write one window's detector basis, detector offsets and affine offset to the
+# group design at row offset `r` and column offset `c`; return the next column.
+function write_block!(D,block,offset,design,θ,r,c,affine_offset)
+    n,p,_ = size(block)
+    @views D[r+1:r+n,c+1:c+p,:] .= block
+    if !isnothing(offset)
+        nterms = size(offset,2)
+        @views D[r+1:r+n,c+p+1:c+p+nterms,:] .= reshape(offset,n,nterms,1)
+        p += nterms
+    end
+    if affine_offset
+        affine_offset!(view(D,r+1:r+n,size(D,2),:),design,θ)
+    end
+    return c + p
+end
+
+function group_design(designs,group,backend;affine_offset=false)
+    offsets = detector_offset_shapes(group,backend)
+    function design!(D,θ)
+        fill!(D,0)
+        r,c = 0,0
+        for (design,offset) in zip(designs,offsets)
+            block = design(θ)
+            c = write_block!(D,block,offset,design,θ,r,c,affine_offset)
+            r += size(block,1)
+        end
+        D
+    end
+end
+
+"""Simulate physical radiance for a fit group. Coefficients use the order printed by inspect."""
+function simulate(scene::SpectralScene,coefficients,state;group=1,sounding=1)
+    windows = scene.groups[group]
+    linear,states = layout(windows)
+    length(coefficients)==length(linear) && length(state)==length(states) || throw(DimensionMismatch("state layout"))
+    T = eltype(first(windows).y)
+    p = length(linear)
+    D = zeros(T,sum(w->length(w.d),windows),p+1,1)
+    # Subtract the fitted origins in Float64 before rounding to the working precision.
+    fitted = T.(fitted_state(states,Float64.(state)))
+    group_design(windows,states,CPU(),sounding:sounding;affine_offset=true)(D,reshape(fitted,:,1))
+    modeled = @views D[:,1:p,1]*coefficients + D[:,end,1]
+    r = 0
+    for window in windows
+        n = length(window.d)
+        if window.w.fit_space isa LogRadianceSpace
+            @views modeled[r+1:r+n] .= exp.(modeled[r+1:r+n])
+        end
+        r += n
+    end
+    modeled
+end

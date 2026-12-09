@@ -30,6 +30,16 @@ end
     @test depth[:,2] == fill(-nextfloat(1f0),2)
     @test all(iszero,depth[:,3]) && !any(signbit,depth[:,3])
     @test depth !== IMAPDOAS.float32_layer_depth(model,wavelength,pressure,temperature,column,nothing,true;absco_interpolation=linear)
+
+    # A Float32 lookup can donate its buffer, including when wavelength order
+    # reverses a nonconstant spectrum and an archived path weight is negative.
+    lut = AA.AbscoLUT(2,-1,wavenumber,Float32[500],fill(280f0,1,1),Float32[0],
+        reshape(Float32[1,2],2,1,1,1);architecture=AA.CPU())
+    for (archive, weights) in ((false,[factor,2factor,-0.0]),(true,column))
+        reference = IMAPDOAS.layer_depth(lut,wavelength,pressure,temperature,weights,nothing,archive;absco_interpolation=linear)
+        result = IMAPDOAS.float32_layer_depth(lut,wavelength,pressure,temperature,weights,nothing,archive;absco_interpolation=linear)
+        @test reinterpret(UInt32,vec(result)) == reinterpret(UInt32,vec(Float32.(reference)))
+    end
 end
 
 @testset "ABSCO lookup stencils on the host" begin

@@ -4,7 +4,7 @@ For a quick CPU check, run `julia -t1 --project=. examples/spectroscopy/benchmar
 
 ## From one sounding to an orbit
 
-Use `examples/oco2/native/profile_pipeline.jl` with the production run TOML. Record the grid spacing, source hashes, backend, precision, CPU affinity, worker count, per-band usable pixels, solver iterations and convergence. Compare identical sounding IDs. For CUDA, synchronize before and after a timed region. A batch of columns sharing one instrument response is a separate experiment from processing a sequence of independent scenes.
+Use `examples/oco2/native/profile_pipeline.jl` with the production run TOML. The profiler changes the output path for temporary runs and uses the configured product format, layer optics and batch size. The reported output size includes the companion table when sampled spectra are written. Record the grid spacing, source hashes, backend, precision, CPU affinity, worker count, per-band usable pixels, solver iterations and convergence. Compare identical sounding IDs. For CUDA, synchronize before and after a timed region. A batch of columns sharing one instrument response is a separate experiment from processing a sequence of independent scenes.
 
 On one Xeon Platinum 8462Y+ core, the Float64 wider-SIF fit on frame 4256, footprint 1 of OCO-2 orbit 58704a used 20 forward evaluations in three iterations. The weak and strong CO₂ fits used 65 evaluations each in four iterations, including finite differences for the posterior. These native scenes used a 0.125 pm grid and measured ILS.
 
@@ -33,6 +33,26 @@ Against the original eight-core CPU Float64 reference, the wider L40S fit lost s
 The sampled 95th-percentile SIF difference was 0.000305 mW m⁻² sr⁻¹ nm⁻¹,
 or 0.00119 of the CPU posterior standard deviation. The solar atlas was identical.
 The GPU used Float32 O₂ and H₂O tables, and the CPU used their Float64 sources.
+
+### CPU layer-optics allocations
+
+The CPU Float32 layer-depth calculation reuses the cross-section matrix returned by a built-in Float32 provider. It applies the molecular column and archive sign before storing the optical depth. A wider-precision lookup still multiplies in the promoted precision and converts the result to Float32.
+
+On 1,024 slots of orbit 58704a with all three SIF windows, eight pinned Xeon Platinum 8462Y+ cores and hierarchical HDF5 output, median cumulative Julia heap allocations fell from 38.45 GB to 26.17 GB. The median of three warmed runs was 21.49 s before buffer reuse and 21.69 s with it. All datasets matched bit for bit. The package source hash in the file metadata records the changed implementation.
+
+### Writing the three SIF windows
+
+The same Float32 recipe fitted relative SIF near 757 and 771 nm and apparent SIF in a wider window. The CPU used full layer optics on frames 4210–4273. The L40S used batched layer sums on frames 4210–4337 with batches of up to 128 soundings. Both used eight host workers and a 0.25 pm integration grid. Within each backend, only the product settings changed. Times are medians of three warmed runs, including input, preparation, fit and output. Sizes use decimal MB.
+
+| Output | CPU, 512 slots | CPU size | L40S, 1,024 slots | L40S size |
+|:--|--:|--:|--:|--:|
+| HDF5 sounding groups | 11.61 s | 57.65 MB | 12.73 s | 115.28 MB |
+| CDF-5, all spectra | 8.48 s | 8.31 MB | 4.90 s | 15.45 MB |
+| CDF-5, scalar product | 8.51 s | 2.67 MB | 4.53 s | 4.18 MB |
+
+Set `[product]` with `format = "netcdf"` and `spectra = "all"` to write every retained detector spectrum in the columnar layout. Use `spectra = "none"` to omit per-pixel fields while retaining states and their uncertainties. See the [product schema](products.md) for the differences in encoded fields and the [MATLAB walkthrough](matlab.md) for reading a CDF-5 product.
+
+On a separate 32-slot CPU replay, the two writers agreed on sounding IDs, detector wavelengths, masks, modeled spectra, residuals, states and posterior uncertainties at the CDF-5 storage precision.
 
 ### Measured CO₂ throughput and convergence
 
@@ -68,7 +88,7 @@ With eight host threads on the L40S, 4,096 slots took 15.5–16.8 s instead of 2
 
 The analytic Jacobian replaces the 2q design evaluations of each finite-difference Jacobian by one pass that differentiates every state in the radiance kernel and convolves the contracted derivatives once. On the L40S, per batched solve, the wider SIF, the pair and the CO₂ bands needed 71–73, 138–146 and 314–325 design evaluations with finite differences, and 32–33, 36–38 and 42–51 design evaluations plus 8, 7 and 9 Jacobian evaluations analytically; each range spans linear and Catmull–Rom interpolation. In an earlier measurement with linear interpolation, the analytic Jacobian shortened the batched solves of the wider-SIF orbit from 41 to 32 s, but host preparation and writing limit that run: 4,096 slots took 17.0–17.5 s instead of 17.6–18.5 s. For 128 CO₂ slots, with ten states per band, batched solves took 137 instead of 289 ms each and the run 13.8–14.1 s instead of 16.1–16.5 s.
 
-Catmull–Rom interpolation costs no measurable wall time over linear interpolation. With the analytic Jacobian and the stopping rule described in the [retrieval guide](retrieval.md#interpreting-a-fit), on the L40S with eight host threads, 128 CO₂ slots took 13.0–13.3 s with either scheme (batched solves 94 ms each with linear and 88 ms with Catmull–Rom interpolation). 4,096 wider-SIF slots took 16.6–17.9 s with linear and 16.6–16.8 s with Catmull–Rom interpolation. The full wider-SIF orbit took 157.6 s with Catmull–Rom interpolation, including 40 s of batched designs and 26 s of batched solves; an earlier measurement with linear interpolation took 161.5 s.
+Catmull–Rom interpolation costs no measurable wall time over linear interpolation. With the analytic Jacobian and the stopping rule described in the [retrieval guide](retrieval.md#Interpreting-a-fit), on the L40S with eight host threads, 128 CO₂ slots took 13.0–13.3 s with either scheme (batched solves 94 ms each with linear and 88 ms with Catmull–Rom interpolation). 4,096 wider-SIF slots took 16.6–17.9 s with linear and 16.6–16.8 s with Catmull–Rom interpolation. The full wider-SIF orbit took 157.6 s with Catmull–Rom interpolation, including 40 s of batched designs and 26 s of batched solves; an earlier measurement with linear interpolation took 161.5 s.
 
 The Catmull–Rom ABSCO lookup (`absco_interpolation`, see the [recipe guide](recipes.md)) costs a few percent. Measured in one session on the L40S with eight host threads, both with Catmull–Rom `spectral_interpolation` and the analytic Jacobian: 128 CO₂ slots took 13.2–13.4 s with Catmull–Rom lookup and 13.3–13.6 s with linear lookup (batched designs 32 against 27 ms each); 4,096 wider-SIF slots took 16.2–17.1 s against 15.9–16.3 s (batched designs 169 against 136 ms); the full wider-SIF orbit took 164.3 s against 156.4 s. Most of the orbit difference is host preparation: building the four-node stencil from Float64 wavenumbers takes 1.85 instead of 1.10 ms per window, on eight threads. Host allocations grow by 3–6 % (17.1 against 16.6 GB for 128 CO₂ slots, 312 against 294 GB for the orbit). The device kernels contain no Float64 instructions with either lookup.
 
@@ -94,7 +114,7 @@ The default analytic Jacobian (`solver.jacobian`, see the [recipe guide](recipes
 | Fits not converged (CO₂ / pair / wider SIF) | 186 / 209 / 6 | 7 / 10 / 9 | 5 / 2 / 4 | 0 / 0 / 0 |
 | Mean iterations (CO₂ / pair / wider SIF) | 21.9 / 5.42 / 3.42 | 4.44 / 3.39 / 3.13 | 4.35 / 3.33 / 3.14 | 4.24 / 3.32 / 3.10 |
 
-These runs fitted 128 CO₂ slots (256 fits) and 1,024 slots of the pair (1,994 fits) and of the wider SIF (999 fits) of orbit 58704a. The device runs used Float64-node tables. All runs used the stopping rule described in the [retrieval guide](retrieval.md#interpreting-a-fit). The reference used finite differences and linear interpolation at the recipe steps and needed 4.36 / 3.62 / 3.10 iterations. It converged every CO₂ and wider-SIF fit; four pair fits reached `iteration_limit` in the 771 nm window, at shifts of 0.45–0.57 pm. No fit in any of these products was rejected as `invalid_model`. The table predates the current stopping rule (best-cost acceptance and the Newton-decrement test). With it, the fits not converged are 179 / 243 / 14 with finite differences, 9 / 12 / 10 analytically with linear and 8 / 8 / 7 with Catmull–Rom interpolation, and 0 / 0 / 0 on CPU Float64; the finite-difference reference itself ends 2 CO₂ and 43 pair fits `no_descent` at linear-interpolation kinks (see the [retrieval guide](retrieval.md#interpreting-a-fit)).
+These runs fitted 128 CO₂ slots (256 fits) and 1,024 slots of the pair (1,994 fits) and of the wider SIF (999 fits) of orbit 58704a. The device runs used Float64-node tables. All runs used the stopping rule described in the [retrieval guide](retrieval.md#Interpreting-a-fit). The reference used finite differences and linear interpolation at the recipe steps and needed 4.36 / 3.62 / 3.10 iterations. It converged every CO₂ and wider-SIF fit; four pair fits reached `iteration_limit` in the 771 nm window, at shifts of 0.45–0.57 pm. No fit in any of these products was rejected as `invalid_model`. The table predates the current stopping rule (best-cost acceptance and the Newton-decrement test). With it, the fits not converged are 179 / 243 / 14 with finite differences, 9 / 12 / 10 analytically with linear and 8 / 8 / 7 with Catmull–Rom interpolation, and 0 / 0 / 0 on CPU Float64; the finite-difference reference itself ends 2 CO₂ and 43 pair fits `no_descent` at linear-interpolation kinks (see the [retrieval guide](retrieval.md#Interpreting-a-fit)).
 
 The analytic Jacobian is the supported path in Float32. Finite differences of the Float32 model are a CPU Float64 reference only, and device products made with them must be excluded, converged fits included. A relative error ε_J of the difference columns moves the fixed point of the Gauss–Newton iteration by about ε_J √χ² posterior standard deviations, so convergence does not make the state agree with the reference. With the Float32 difference columns wrong by up to several percent (see above), the device converged 77 of 256 CO₂ fits (130 `no_descent`, 49 `iteration_limit`) and 1,751 of 1,994 pair fits; the converged pair fits differ from the reference by up to 0.11 σ and the others by up to 0.32 (Mahalanobis distance), against 0.012 (99th percentile) for the analytic Jacobian.
 

@@ -4,6 +4,8 @@ IMAP-DOAS retrieves gas abundances and solar-induced fluorescence from measured 
 
 ## Fit a CO₂ column
 
+If you prefer to run the fit from the shell and inspect it in MATLAB, see the [MATLAB walkthrough](matlab.md).
+
 Use Julia 1.12 and the adjacent `AtmosphericAbsorption.jl` and `OptimalEstimationRetrievals` (directory `OptimalEstimation`) checkouts described in the [repository guide](repository.md). From the IMAP-DOAS.jl checkout, install the project dependencies.
 
 ```sh
@@ -53,6 +55,8 @@ julia --project=. bin/imap-doas run examples/spectroscopy/run.toml
 The command writes `examples/spectroscopy/result.h5`. To keep multiple runs, give each run file its own `output` path. The [scene and result format](scene.md) describes the fitted state, uncertainties, residuals and convergence status.
 
 ## Extend the model
+
+The [source map](source-map.md) follows one sounding from observation to optical depth, detector radiance, Jacobian, and output.
 
 Each physical choice is a Julia type, and the code selects its behavior by dispatch. A new component adds a type and its methods, and no existing branch changes. Radiative transfer is the worked example. A new transport model subtypes `AbstractRadiativeTransfer` and implements `prepare_transport` and `transport_evaluator`. It then serves every window on CPU and GPU, as the [transport guide](transport.md) shows. Emission planes, continuum placements, fit spaces, priors and acceptance policies follow the same pattern.
 
