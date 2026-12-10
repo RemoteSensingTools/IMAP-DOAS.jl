@@ -49,9 +49,17 @@ solar_bounds_nm(::WavelengthAxis,lo,hi) = (lo,hi)
 solar_bounds_nm(::WavenumberAxis,lo,hi) = (nm_to_cm1(hi),nm_to_cm1(lo))
 # Spline samples at wavelengths in nm. A reciprocal round trip at a closed
 # endpoint can differ by one ulp, so wavenumbers are clamped to the spline grid.
-solar_spline_samples(::WavelengthAxis,s,wavelength,::Type{T}) where T = T.(s.(wavelength))
-solar_spline_samples(::WavenumberAxis,s,wavelength,::Type{T}) where T =
-    T.(s.(clamp.(nm_to_cm1.(wavelength),first(s.grid),last(s.grid))))
+solar_spline_coordinates(::WavelengthAxis,s,wavelength) = wavelength
+solar_spline_coordinates(::WavenumberAxis,s,wavelength) =
+    (clamp(nm_to_cm1(x),first(s.grid),last(s.grid)) for x in wavelength)
+
+function solar_spline_samples(axis,s,wavelength,::Type{T}) where T
+    coordinates = solar_spline_coordinates(axis,s,wavelength)
+    if isdefined(AA,:solar_transmittance!)
+        return AA.solar_transmittance!(Vector{T}(undef,length(wavelength)),s,coordinates)
+    end
+    return T[s(x) for x in coordinates]
+end
 
 """Load one or more disjoint AtmosphericAbsorption solar spline files for reuse across soundings."""
 struct SolarSplineBands{B} <: SolarSource
@@ -340,7 +348,7 @@ function solar_table(source::Union{ToonSpectrum,SolarSplineBands}, data, window,
         wavelengths
     else
         # Host Float64 nodes from the precision-independent support.
-        step = Float64(minimum(diff(wavelength)) / maximum(doppler))
+        step = Float64(minimum_grid_spacing(wavelength) / maximum(doppler))
         lower -= solar_padding_nodes(interpolant)*step
         upper += solar_padding_nodes(interpolant)*step
         count = ceil(Int, (upper - lower) / step) + 1

@@ -75,7 +75,7 @@ function check_layer_inputs(wavelength_nm,pressure_hpa,temperature_k,gas_column_
     n > 0 || throw(ArgumentError("spectroscopy needs at least one atmospheric layer"))
     n == length(temperature_k) == length(gas_column_cm2) || throw(DimensionMismatch("atmospheric layers"))
     !isempty(wavelength_nm) && all(x->isfinite(x) && x>0,wavelength_nm) &&
-        all(>(0),diff(wavelength_nm)) || throw(ArgumentError("wavelength_nm must be positive and increasing"))
+        all(i -> wavelength_nm[i] > wavelength_nm[i-1],firstindex(wavelength_nm)+1:lastindex(wavelength_nm)) || throw(ArgumentError("wavelength_nm must be positive and increasing"))
     all(x->isfinite(x) && x>0,pressure_hpa) && all(x->isfinite(x) && x>0,temperature_k) ||
         throw(ArgumentError("pressure_hpa and temperature_k must be positive"))
     all(x->isfinite(x) && x>=0,gas_column_cm2) || throw(ArgumentError("gas columns must be finite and nonnegative"))

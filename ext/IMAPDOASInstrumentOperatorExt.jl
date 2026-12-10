@@ -175,10 +175,10 @@ function I.visit_native_scenes(f, run, input::I.OCOInput; worker=_ -> identity,m
                 I.SpectralScene((),frame,fp,id,flag,err.reason,is_fire)
             end
         end
-        function prepare_record(r)
+        function prepare_record(r, prep_sources=sources)
             r isa I.SpectralScene && return r
             try
-                return I.read_sounding_windows(r.windows,recipe,run.precision,r.frame,r.fp,sources;
+                return I.read_sounding_windows(r.windows,recipe,run.precision,r.frame,r.fp,prep_sources;
                                        sounding_id=r.id,quality_flag=r.flag,is_fire=r.is_fire)
             catch err
                 err isa I.InvalidSounding || rethrow()
@@ -199,21 +199,29 @@ function I.visit_native_scenes(f, run, input::I.OCOInput; worker=_ -> identity,m
             workers = min(workers,length(footprints))
         end
         read_record(fp,frame) = measure(() -> read_inputs(fp,frame),:native_input)
-        prepare_timed(raw) = measure(() -> prepare_record(raw),:prepare_scene)
+        prepare_timed(raw, prep_sources=sources) = measure(() -> prepare_record(raw,prep_sources),:prepare_scene)
         if !isnothing(chunk)
             # Workers only prepare scenes. Frames of one footprint are fitted
             # together; this task writes every result in acquisition order.
+            # A queue slot is reused only after its prior task has delivered.
+            # The returned scene owns its corner weights, independently of scratch.
+            slots = if layer_optics isa I.BatchedLayerOptics && isdefined(I.AA,:AbscoCornerWorkspace)
+                [(; sources...,corner_workspace=I.AA.AbscoCornerWorkspace()) for _ in 1:workers]
+            else
+                fill(sources,workers)
+            end
             I.stream_chunks(f,chunk) do push
                 if workers == 1
                     for frame in frames, fp in footprints
-                        push(prepare_timed(read_record(fp,frame)))
+                        push(prepare_timed(read_record(fp,frame),only(slots)))
                     end
                 else
-                    function start_prepare((fp,frame))
+                    function start_prepare((i,(fp,frame)))
                         raw = read_record(fp,frame)
-                        return Threads.@spawn prepare_timed($raw)
+                        prep_sources = slots[mod1(i,workers)]
+                        return Threads.@spawn prepare_timed($raw,$prep_sources)
                     end
-                    deliver_in_order(push,start_prepare,Iterators.product(footprints,frames),workers)
+                    deliver_in_order(push,start_prepare,enumerate(Iterators.product(footprints,frames)),workers)
                 end
             end
         elseif workers == 1

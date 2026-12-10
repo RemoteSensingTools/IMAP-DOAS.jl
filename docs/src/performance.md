@@ -79,6 +79,27 @@ For the 2015–2024 inventory above, the same mode-weighted calculation gives
 A separate footprint run processed the 12 granules in 174.84 s and projected
 12.6 days. Inputs were staged and cold Julia compilation was excluded.
 
+### Solar and absorption preparation
+
+The CPU prepares the solar samples and ABSCO interpolation weights ahead of
+the batch fit. The tabulated solar spline and the Catmull–Rom ABSCO stencil
+can use the preceding spectral bracket for nearby queries. Each query retains
+its own Doppler-shifted coordinate and the same interpolation formula.
+
+When AtmosphericAbsorption provides `AbscoCornerWorkspace`, each native
+preparation slot reuses a host buffer for the Float64 accumulation of the
+thermodynamic corner weights. The prepared sounding owns its compact weights
+and stencils. The queue can therefore reuse the scratch while that sounding
+waits for fitting or for the product writer. The table values and weights
+transferred to the GPU retain the run precision.
+
+The matched 12-granule FP32 test on one L40S and four warm Julia workers
+went from 170.67 to 156.77 s, or 3,167 to 3,448 sounding slots/s. Cumulative
+host allocation across the four processes fell from 2.67 to 2.00 TB.
+Every data variable in the NetCDF products matched bitwise. Applying the
+mode-weighted archive calculation above gives **11.24 continuous days**
+(14.05 calendar days at 80% availability) with staged inputs.
+
 ### Measured SIF throughput
 
 Orbit 58704a has 53,616 slots. These warmed native runs include I/O, spectroscopy, fitting, posteriors and output. The final-source CPU runs used the same eight physical cores and identical stored tables within each recipe. The L40S timings come from the earlier complete FP32 campaign.

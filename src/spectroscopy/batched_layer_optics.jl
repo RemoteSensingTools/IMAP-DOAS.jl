@@ -141,7 +141,7 @@ each state of the gas first, then the layers no state claims, which enter the
 fixed optical depth unless the gas is fitted as archived subcolumns.
 """
 function deferred_layer_sums(::Type{T},w,states,gases,inputs,archived_layers,archived_gases,pressure,abs_wl,
-                             absco_interpolation;sounding_id=0,frame=0,footprint=0) where T
+                             absco_interpolation;sounding_id=0,frame=0,footprint=0,corner_workspace=nothing) where T
     wavenumbers = nm_to_cm1.(abs_wl)
     function layer_columns(gas)
         input = inputs[gas]
@@ -160,7 +160,7 @@ function deferred_layer_sums(::Type{T},w,states,gases,inputs,archived_layers,arc
     stencils = Dict(shared(g.input) => layer_sum_stencil(g.input.provider,g.input.nodes,wavenumbers,absco_interpolation)
                     for g in unique(g -> shared(g.input),used))
     # `stack` keeps a single state column a matrix.
-    entries = [layer_sum_gas(g.gas,g.input.provider,g.input,stack(g.columns),g.slots,stencils[shared(g.input)]) for g in used]
+    entries = [layer_sum_gas(g.gas,g.input.provider,g.input,stack(g.columns),g.slots,stencils[shared(g.input)],corner_workspace) for g in used]
     return DeferredLayerSums(entries,length(abs_wl),length(states),w.id,Int64(sounding_id),Int(frame),Int(footprint))
 end
 
@@ -168,8 +168,10 @@ end
 # in the node values and the lookup is multilinear in (p, T, broadener). Summing the layer
 # weights at each table corner first reduces every layer sum to one weighted sum
 # of table spectra, which is then interpolated to the sounding's grid.
-function layer_sum_gas(gas,lut::AA.AbscoLUT,input,weights,slots,stencil)
-    corners = AA.weighted_absco_corners(lut,input.pressure,input.temperature,input.broadener,weights)
+function layer_sum_gas(gas,lut::AA.AbscoLUT,input,weights,slots,stencil,workspace)
+    args = (lut,input.pressure,input.temperature,input.broadener,weights)
+    corners = isnothing(workspace) ? AA.weighted_absco_corners(args...) :
+              AA.weighted_absco_corners(args...;workspace)
     return LayerSumGas(gas,lut,corners,slots,stencil)
 end
 

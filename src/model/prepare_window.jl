@@ -13,7 +13,7 @@ function grid(g,k; min_length=2)
 end
 
 function checked_grid(v::Vector{Float64},k,min_length)
-    length(v)>=min_length && all(isfinite,v) && all(diff(v).>0) || throw(ArgumentError("$k must increase strictly"))
+    length(v)>=min_length && all(isfinite,v) && all(i -> v[i] > v[i-1],2:length(v)) || throw(ArgumentError("$k must increase strictly"))
     return v
 end
 
@@ -85,12 +85,15 @@ nodes would amplify rounding of the node values into the interpolant.
 """
 const MIN_RELATIVE_NODE_SPACING = 1e-3
 
+# Visit adjacent samples directly. These grids have at least two nodes here.
+minimum_grid_spacing(v) = minimum(i -> v[i+1]-v[i],firstindex(v):lastindex(v)-1)
+
 """Centered interpolation grid `c`, checked to increase with no near-duplicate nodes in its precision."""
 function checked_interpolation_grid(c,name)
     all(i -> c[i-1] < c[i],2:length(c)) || throw(ArgumentError("$name must increase strictly in $(eltype(c)) precision"))
     length(c) > 1 || return c
     mean_spacing = (last(c)-first(c))/(length(c)-1)
-    minimum(diff(c)) >= MIN_RELATIVE_NODE_SPACING*mean_spacing ||
+    minimum_grid_spacing(c) >= MIN_RELATIVE_NODE_SPACING*mean_spacing ||
         throw(ArgumentError("$name has near-duplicate nodes, closer than $MIN_RELATIVE_NODE_SPACING of its mean spacing"))
     return c
 end
@@ -273,7 +276,8 @@ function read_window(g,w,states,::Type{T},sources; frame=0, footprint=0, soundin
         throw(ArgumentError("oco_v42_4 atmosphere is incompatible with a fitted reflecting boundary"))
     fixed,coefficients,pressure_depth,curvature,edges = if deferred
         sums = measure(() -> deferred_layer_sums(T,w,states,gases,inputs,archived_layers,archived_gases,pressure,abs_wl,
-                                                 sources.absco_interpolation;sounding_id,frame,footprint),:layer_inputs)
+                                                 sources.absco_interpolation;sounding_id,frame,footprint,
+                                                 corner_workspace=get(sources,:corner_workspace,nothing)),:layer_inputs)
         sums,sums,zeros(T,length(abs_wl),0),zeros(T,length(abs_wl),0),T[]
     else
         assemble_layer_depth(T,g,w,states,gases,τ,subcolumns,archived_layers,archived_gases,pressure,abs_wl,pstate)
