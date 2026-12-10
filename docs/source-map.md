@@ -8,7 +8,7 @@ An IMAP-DOAS fit starts with a typed model and an observation. Preparation puts 
 | TOML, prepared scenes, and native OCO L1B/Met | [Input and output](../src/io), [OCO file reader](../ext/oco/reader.jl) |
 | Solar spectra and gas cross sections | [Spectroscopy](../src/spectroscopy), [file-backed sources](../src/io/spectroscopy_sources.jl) |
 | Generic interpolation and polynomial bases | [Numerical utilities](../src/numerics) |
-| Model spectrum and detector integration | [Fine-grid radiance](../src/forward_model/radiance.jl), [window design](../src/forward_model/window_design.jl) |
+| Model spectrum and detector integration | [Fine-grid radiance](../src/forward_model/radiance.jl), [window design](../src/forward_model/window_design.jl), [GPU footprint quadrature](../ext/footprint_response.jl) |
 | Derivatives with respect to the fitted state | [Fine-grid derivatives](../src/jacobians/radiance_derivatives.jl), [detector Jacobian](../src/jacobians/detector_jacobian.jl) |
 | Likelihood, fitted state, and fit acceptance | [Fit space](../src/retrieval/fit_space.jl), [retrieval](../src/retrieval/fit.jl), [batched fitting](../src/retrieval/batched_fit.jl) |
 | Continuum, column ratios, and model comparisons | [Diagnostics](../src/diagnostics) |

@@ -35,6 +35,50 @@ Four long-lived Julia processes sharing **one L40S and 48 physical host cores** 
 
 This GPU measurement uses single-pass packing of ABSCO interpolation weights and views of the fixed and per-state optical depths. OptimalEstimationRetrievals.jl revision bb0eae6 distributes long QR jobs among the GPU multiprocessors. During backtracking, it factors the design and evaluates the conditional spectrum and cost together for each sounding still awaiting a decision. The detector response and the summation order within each sounding are preserved. On granule 58704a, the final revision took 75.93 s in a warmed single-worker run. Two earlier optimized repetitions took 69.49 and 72.92 s, compared with 109.23 s in the two baseline runs. Cumulative allocation dropped from 472 to 264 GB on the host and from 112 to 92 GB on the device. The largest SIF change in the two runs was 0.040 posterior σ, comparable with repeating the original GPU fit.
 
+### Detector convolution on CUDA
+
+The native reader prepares a measured instrument line shape for each footprint and window.
+For detector pixel `i` and source column `j` (a spectrum, basis function or derivative),
+the sampled radiance is
+
+```math
+y_{ij} = \sum_{k=1}^{n_i} w_{ik}\,L_{s_i+k-1,\,j}.
+```
+
+Here `sᵢ` is the first fine-grid sample seen by detector `i`. The stored
+weights include the fine-grid quadrature and line-shape normalization. In an
+FP32 native batch with `backend = "cuda_footprint"` and contiguous supports,
+one CUDA warp evaluates this sum for one pixel and one source column.
+Eight warps share the same pixel's
+weights across columns. Atmospheres, wavelength shifts and detector noise
+masks remain per sounding. With OptimalEstimationRetrievals revision
+`e451b99` or a compatible descendant, line-search retries skip convolution
+for settled soundings. The Jacobian and the
+final posterior use the full set of columns.
+
+The fixed FP32 reduction changes rounding relative to cuSPARSE. Existing
+`backend = "cuda"` runs select cuSPARSE. FP64 and native responses with gaps
+use cuSPARSE automatically. Select `NVIDIA(footprint_convolution=true)` for
+the footprint kernel from Julia.
+The product attribute `footprint_convolution_enabled` records the backend
+preference. Eligibility is determined from the actual response in each batch.
+
+On the L40S, the three-window FP32 retrieval with four warmed workers completed
+the same 12 JJA granules (540,480 sounding slots) in 172.45 s with
+`cuda_footprint` and 261.76 s with `cuda`. Both configurations ran in the
+same four processes on 48 pinned CPU cores. This gives 3,134 versus 2,065
+slots/s, including scalar NetCDF output. Two independent footprint runs
+gave bit-identical values for all 230 output variables on every granule.
+Across the paired runs the 95th percentile absolute change in relative SIF
+was 0.000155, 0.000093 and 0.000104 percentage points at 757 nm, 771 nm and
+in the capped far-red window. Twelve additional window fits produced usable
+SIF and every formerly usable fit remained usable.
+
+For the 2015–2024 inventory above, the same mode-weighted calculation gives
+**12.3 continuous days on one L40S** (15.4 calendar days at 80% availability).
+A separate footprint run processed the 12 granules in 174.84 s and projected
+12.6 days. Inputs were staged and cold Julia compilation was excluded.
+
 ### Measured SIF throughput
 
 Orbit 58704a has 53,616 slots. These warmed native runs include I/O, spectroscopy, fitting, posteriors and output. The final-source CPU runs used the same eight physical cores and identical stored tables within each recipe. The L40S timings come from the earlier complete FP32 campaign.

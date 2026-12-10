@@ -75,7 +75,7 @@ const EMISSION_PLANES = Dict("none" => NoEmission(), "apparent" => ApparentSIF()
 const RESPONSE_SOURCES = Dict("prepared" => PreparedResponse(), "measured" => MeasuredResponse())
 const OPTICAL_PATHS = Dict("reflected_sun" => ReflectedSun(), "direct_sun" => DirectSun())
 const SOLVERS = Dict("safeguarded_gauss_newton" => OE.SafeguardedGaussNewton, "gauss_newton" => OE.GaussNewton)
-const BACKENDS = Dict("cpu" => CPU(), "cuda" => NVIDIA())
+const BACKENDS = Dict("cpu" => CPU(), "cuda" => NVIDIA(), "cuda_footprint" => NVIDIA(footprint_convolution=true))
 const PRECISIONS = Dict("Float32" => Float32, "Float64" => Float64)
 function parse_state(id, table, directory=pwd())
     path = "states.$id"

@@ -7,6 +7,7 @@ if abspath(PROGRAM_FILE) == @__FILE__
     CUDA.functional() || error("a CUDA device is required")
     CUDA.allowscalar(false)
     BLAS.set_num_threads(1)
+    include("footprint_response.jl")
     include("historical_sif.jl")
     include("width.jl")
     include("effective_surface_emission.jl")

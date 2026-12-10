@@ -1,7 +1,15 @@
 """Ordinary Julia array execution."""
 struct CPU end
-"""NVIDIA execution, provided by the CUDA extension."""
-struct NVIDIA end
+"""
+    NVIDIA(; footprint_convolution=false)
+
+Run on CUDA with cuSPARSE detector convolution. Set `footprint_convolution=true`
+to integrate the footprint's tabulated line shape directly in native FP32 batches.
+"""
+struct NVIDIA
+    footprint_convolution::Bool
+end
+NVIDIA(; footprint_convolution=false) = NVIDIA(footprint_convolution)
 
 abstract type StateKind end
 """Multiplicative scale on a gas prior profile."""

@@ -125,6 +125,9 @@ function record_run_metadata!(a,r)
     write_input_hashes(a,r)
     isempty(r.fire_sounding_ids) || (a["fire_sounding_ids"] = sort!(collect(r.fire_sounding_ids)))
     a["backend"] = string(nameof(typeof(r.backend)))
+    if r.backend isa NVIDIA
+        a["footprint_convolution_enabled"] = Int(r.backend.footprint_convolution)
+    end
     a["precision"] = string(r.precision)
     a["layer_optics_requested"] = layer_optics_name(r.layer_optics)
     a["nonlinear_jacobian_requested"] = jacobian_name(r.recipe.nonlinear_jacobian)

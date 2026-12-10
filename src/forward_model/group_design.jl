@@ -65,18 +65,31 @@ function write_block!(D,block,offset,design,θ,r,c,affine_offset)
     return c + p
 end
 
-function group_design(designs,group,backend;affine_offset=false)
-    offsets = detector_offset_shapes(group,backend)
-    function design!(D,θ)
-        fill!(D,0)
-        r,c = 0,0
-        for (design,offset) in zip(designs,offsets)
-            block = design(θ)
-            c = write_block!(D,block,offset,design,θ,r,c,affine_offset)
-            r += size(block,1)
-        end
-        D
+struct GroupDesign{D,O}
+    designs::D
+    offsets::O
+    affine_offset::Bool
+end
+
+group_design(designs,group,backend;affine_offset=false) =
+    GroupDesign(designs,detector_offset_shapes(group,backend),affine_offset)
+
+(group::GroupDesign)(D,θ) = write_group_design!(D,group,θ,nothing)
+
+# Earlier solver revisions call the two-argument design for every evaluation.
+if isdefined(OE,:batch_trial_design!)
+    OE.batch_trial_design!(group::GroupDesign,D,θ,trial) = write_group_design!(D,group,θ,trial)
+end
+
+function write_group_design!(D,group::GroupDesign,θ,trial)
+    fill!(D,0)
+    r,c = 0,0
+    for (design,offset) in zip(group.designs,group.offsets)
+        block = trial_window_basis!(design,θ,trial)
+        c = write_block!(D,block,offset,design,θ,r,c,group.affine_offset)
+        r += size(block,1)
     end
+    return D
 end
 
 """Simulate physical radiance for a fit group. Coefficients use the order printed by inspect."""

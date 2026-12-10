@@ -12,7 +12,7 @@
 # Editable scene responses are uploaded with the batch that uses them.
 shared_response!(cache,backend,w) = shared_response!(cache,backend,w,w.R)
 shared_response!(cache,backend,w,R) = design_response(backend,w)
-shared_response!(cache,backend,w,R::CachedNativeResponse) = get!(() -> design_response(backend,w),cache,R)
+shared_response!(cache,backend,w,R::CachedNativeResponse) = get!(() -> design_response(backend,w),cache,(backend,R))
 
 same_response(a,b) = a === b || a == b
 # The native reader caches one read-only response per footprint and window.

@@ -202,6 +202,7 @@ design_response(backend,w) = design_response(backend,w.w.instrument,w.R,w.λ,w.d
 design_response(backend,instrument,R,λ,d) = backend_response(backend,instrument,R,λ,d)
 
 convolve_response!(out,R,spectra) = mul!(out,R,spectra)
+convolve_response!(out,R,spectra,trial,nsources) = convolve_response!(out,R,spectra)
 
 function window_design(transport::PreparedTransport,w,ids,backend,cols)
     T = eltype(w.λ)
@@ -243,16 +244,20 @@ model_backend(x::Union{SubArray,Base.ReshapedArray}) = model_backend(parent(x))
 
 (w::WindowDesign)(θ) = window_basis!(w,θ,nothing)
 
+trial_window_basis!(w,θ,trial) = w(θ)
+trial_window_basis!(w::WindowDesign,θ,trial) = window_basis!(w,θ,nothing,trial)
+
 """
-    window_basis!(design, θ, jacobian)
+    window_basis!(design, θ, jacobian, trial=nothing)
 
 Evaluate a prepared window at nonlinear states `θ` (state × sounding).
 Assemble vertical optical depths, sample the high-resolution radiance
 basis, then apply the detector response. The result is indexed by detector,
 linear coefficient and sounding. With `jacobian = nothing`, evaluate only
-the forward basis. The design owns the scratch arrays in either case.
+the forward basis. During line search, `trial` lets the response skip
+convolution for settled soundings. The design owns the scratch arrays.
 """
-function window_basis!(w::WindowDesign,θ,jacobian)
+function window_basis!(w::WindowDesign,θ,jacobian,trial=nothing)
     a = w.arrays
     backend = model_backend(θ)
     work = w.work
@@ -269,7 +274,7 @@ function window_basis!(w::WindowDesign,θ,jacobian)
         a.calibration_basis,a.calibration_indices,
         w.grid_center_nm,w.half_width,w.plane,w.potassium,w.width_row,w.interpolant,jacobian;
         ndrange=(size(fine,1),size(fine,3)))
-    convolve_response!(work.convolved_matrix, a.R, work.fine_matrix)
+    convolve_response!(work.convolved_matrix,a.R,work.fine_matrix,trial,size(fine,2))
     detector_basis!(work,a.post,w.placement,w.fit_space)
 end
 
