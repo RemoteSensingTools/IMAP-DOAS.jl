@@ -86,11 +86,12 @@ struct Run{R,B,T,S,O<:AbstractLayerOptics,N<:TableNodePolicy,P<:ProductOutput}
     sounding_batch_size::Int
     float32_table_nodes::N
     product::P
+    detect_potassium_emission::Bool
     function Run(recipe::R, recipe_path, scene::S, output, backend::B, precision::Type{T}, ids, layer_optics::O,
                  sounding_batch_size, float32_table_nodes::N=WarnTableNodes(),
-                 product::P=SoundingGroupsHDF5()) where {R,B,T,S,O<:AbstractLayerOptics,N<:TableNodePolicy,P<:ProductOutput}
+                 product::P=SoundingGroupsHDF5(), detect_potassium_emission::Bool=false) where {R,B,T,S,O<:AbstractLayerOptics,N<:TableNodePolicy,P<:ProductOutput}
         return new{R,B,T,S,O,N,P}(recipe,recipe_path,scene,output,backend,precision,ids,layer_optics,
-                              checked_sounding_batch_size(sounding_batch_size),float32_table_nodes,product)
+                              checked_sounding_batch_size(sounding_batch_size),float32_table_nodes,product,detect_potassium_emission)
     end
 end
 

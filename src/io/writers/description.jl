@@ -322,7 +322,7 @@ function describe_product(r, o::ColumnarOutput)
     groups = first.(groups)
     fields = l1b_fields(r.scene)
     sounding = filter(c -> declared_content(o, c.content),
-                      vcat(sounding_columns(recipe, fields), l1b_columns(fields), fit_present_columns(groups)))
+                      vcat(sounding_columns(recipe, fields; detect_potassium_emission=r.detect_potassium_emission), l1b_columns(fields), fit_present_columns(groups)))
     main_content = main_table_content(o.spectra)
     main = table_description(COLUMNAR_ROW_DIMENSION, sounding, groups, main_content)
     add_coordinates!(fields, main.schema)

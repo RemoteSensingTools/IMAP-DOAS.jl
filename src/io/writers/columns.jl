@@ -476,7 +476,26 @@ any_screened_fit(v, key) = any_result(r -> any(f -> screened_flag(field_or_nothi
 screened_flag(::Nothing) = false
 screened_flag(x) = Bool(x)
 
-function sounding_columns(recipe, fields=NoL1BFields())
+function quick_potassium_columns()
+    get_value(key) = let field = Val(key)
+        v -> window_value(v.products.potassium,field)
+    end
+    value(key, T, units, name) =
+        column("potassium_quick_$key", T, Scalar(), get_value(key); units, long_name=name, path="potassium_quick/$key")
+    return AbstractColumn[
+        flag_column("detect_potassium_emission", v -> quick_potassium_flag(v.products.potassium);
+                    path="potassium_quick/detected", long_name="1 where the quick K I D1 screen found a weak or strong emission candidate"),
+        column("potassium_quick_status", UInt8, Scalar(), get_value(:status); units="1",
+               long_name="quick K I D1 emission screen outcome", path="potassium_quick/status",
+               encoding=Enumeration(("insufficient_data", "not_detected", "weak_candidate", "candidate"))),
+        value(:snr, Float32, "1", "signed potassium matched-filter score (area divided by local formal uncertainty)"),
+        value(:area, Float32, "fit radiance units nm", "signed apparent area of the K I D1 emission template"),
+        value(:area_sigma, Float32, "fit radiance units nm", "formal uncertainty of the K I D1 emission area"),
+        value(:lorentz_hwhm_nm, Float32, "nm", "intrinsic Lorentz half-width of the selected K I D1 template"),
+        value(:core_pixels, Int16, "1", "usable detector channels in the K I D1 line core")]
+end
+
+function sounding_columns(recipe, fields=NoL1BFields(); detect_potassium_emission=false)
     cols = sounding_columns_identifiers()
     append!(cols, AbstractColumn[
         column("quality_flag", UInt64, Scalar(), v -> v.scene.quality_flag; units="1",
@@ -485,6 +504,7 @@ function sounding_columns(recipe, fields=NoL1BFields())
         column("status", UInt8, Scalar(), v -> v.scene.status; units="1", encoding=Enumeration(SCENE_STATUS_MEANINGS),
                long_name="scene status: ready, or why the sounding was not fitted"),
         flag_column("is_fire", v -> v.scene.is_fire; long_name="1 where the sounding is labelled as a fire")])
+    detect_potassium_emission && append!(cols, quick_potassium_columns())
     if !isempty(recipe.detection)
         append!(cols, AbstractColumn[
             flag_column("potassium_candidate", v -> screened(v) ? any_screened_fit(v, Val(:potassium_candidate)) : nothing;

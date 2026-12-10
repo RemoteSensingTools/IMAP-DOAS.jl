@@ -143,6 +143,15 @@ function write_effective_oxygen_pressure(g,windows,fit)
 end
 
 function write_column_products(parent,recipe,products::SoundingProducts)
+    if !isnothing(products.potassium)
+        probe = products.potassium
+        for key in (:status, :snr, :area, :area_sigma, :lorentz_hwhm_nm, :core_pixels)
+            value = getproperty(probe,key)
+            parent["potassium_quick/$key"] = value isa Symbol ? String(value) : value
+        end
+        detected = quick_potassium_flag(probe)
+        isnothing(detected) || (parent["potassium_quick/detected"] = UInt8(detected))
+    end
     isempty(recipe.column_ratios) && return
     function store_product(path,values)
         isempty(values) && return

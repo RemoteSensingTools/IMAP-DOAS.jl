@@ -180,6 +180,42 @@ protected_pixels = [818, 819]
 
 A signed score above 6 multiplies the nominal standard deviation by 10⁶. Protected, otherwise usable pixels retain nominal noise. Nonpositive or nonfinite radiance, saturation and hard rejections remain unusable. Static flags prevent protection. Without this table, the retrieval uses the supplied noise unchanged. An empty protection list applies ordinary signed-score downweighting everywhere. Missing SpikeEOF diagnostics retain the supplied weights.
 
+### Quick potassium emission diagnostic
+
+Set this top-level key in the **run** TOML, before the first table.
+
+```toml
+detect_potassium_emission = true
+```
+
+The quick screen tests the fitted detector radiance residuals of reflected-sun
+windows for terrestrial K I D1 emission at 770.108 nm (vacuum). It uses the
+measured instrument response, telluric Doppler factor and fitted wavelength
+calibration of each sounding. It selects the first covering window with enough
+usable channels in fit-group order. The standard 771 nm SIF window covers the
+line. The diagnostic leaves the SIF fit and external fire label intact.
+
+The screen fits a signed apparent line area and a local linear baseline
+using the supplied detector noise. The area uncertainty increases when the
+local residual scatter exceeds that noise. It tries Lorentz half-widths of
+7.5, 15, 30 and 45 pm. Both candidate tiers require usable support on both
+sides of the line. A candidate needs a score of at least 5 and a score of at
+least 2 after dropping the pixel with the strongest positive contribution.
+A weak candidate needs scores of at least 2.5 and 1.5, respectively. The background fit
+must meet the recipe's solver acceptance criterion. The screen bypasses the
+global reduced χ² ceiling because real emission can raise that statistic.
+The score is conditional on the fitted background and is sensitive to solar
+and telluric model residuals. Weak candidates are useful for reviewing
+unusually high SIF or poor residuals. Part of a weak line can be absorbed by
+the SIF fit, and the two thresholds are nominal scores across the four
+templates. For shift-only native fits, the screen caches convolved templates
+by footprint at 0.5 pm intervals. It evaluates the exact profile for more
+general wavelength calibration and near screening cutoffs.
+
+Rejected scenes, scenes with multiple spectra in one row and scenes with
+insufficient usable data or spectral coverage receive an `insufficient_data`
+status. See the [product fields](products.md#Quick-potassium-screen).
+
 ### Potassium candidates and confirmed fires
 
 Place exact integer L1B sounding IDs from an external fire classification in the run TOML.

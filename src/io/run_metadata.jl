@@ -129,6 +129,18 @@ function record_run_metadata!(a,r)
         a["footprint_convolution_enabled"] = Int(r.backend.footprint_convolution)
     end
     a["precision"] = string(r.precision)
+    if r.detect_potassium_emission
+        a["potassium_quick_method"] = "K I D1 matched filter on detector residuals"
+        a["potassium_quick_center_nm"] = QUICK_POTASSIUM_CENTER_NM
+        a["potassium_quick_min_snr"] = QUICK_POTASSIUM_MIN_SNR
+        a["potassium_quick_gaussian_hwhm_nm"] = QUICK_POTASSIUM_GAUSSIAN_HWHM_NM
+        a["potassium_quick_lorentz_hwhm_nm"] = collect(QUICK_POTASSIUM_LORENTZ_HWHM_NM)
+        a["potassium_quick_half_window_nm"] = QUICK_POTASSIUM_HALF_WINDOW_NM
+        a["potassium_quick_min_core_pixels"] = QUICK_POTASSIUM_MIN_CORE_PIXELS
+        a["potassium_quick_leave_one_out_snr"] = QUICK_POTASSIUM_MIN_LEAVE_ONE_OUT_SNR
+        a["potassium_quick_weak_min_snr"] = QUICK_POTASSIUM_WEAK_MIN_SNR
+        a["potassium_quick_weak_leave_one_out_snr"] = QUICK_POTASSIUM_WEAK_MIN_LEAVE_ONE_OUT_SNR
+    end
     a["layer_optics_requested"] = layer_optics_name(r.layer_optics)
     a["nonlinear_jacobian_requested"] = jacobian_name(r.recipe.nonlinear_jacobian)
     a["nonlinear_jacobian"] = jacobian_name(nonlinear_jacobian(r.recipe))

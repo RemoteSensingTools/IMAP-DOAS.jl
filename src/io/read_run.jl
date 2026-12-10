@@ -195,7 +195,7 @@ end
 """Read a run file. Paths are relative to the TOML containing the path."""
 function read_run(path)
     table = fields(parsefile(path), ("run_version", "recipe", "scene", "oco", "output", "backend", "precision", "fire",
-        "layer_optics", "sounding_batch_size", "float32_table_nodes", "product"), "run")
+        "layer_optics", "sounding_batch_size", "float32_table_nodes", "product", "detect_potassium_emission"), "run")
     get(table, "run_version", nothing) === 1 || throw(ArgumentError("expected run_version = 1"))
     directory = dirname(abspath(path))
     resolve(key) = normpath(joinpath(directory, required(table, key, "run")))
@@ -210,5 +210,8 @@ function read_run(path)
     batch = checked_sounding_batch_size(get(table,"sounding_batch_size",default_sounding_batch_size(backend)))
     nodes = choice(FLOAT32_TABLE_NODE_POLICIES, get(table,"float32_table_nodes","warn"),"run.float32_table_nodes")
     product = haskey(table,"product") ? product_output(table["product"]) : SoundingGroupsHDF5()
-    return Run(recipe, recipe_path, input, resolve("output"), backend, precision, ids, layer_optics, batch, nodes, product)
+    detect_potassium = get(table, "detect_potassium_emission", false)
+    detect_potassium isa Bool || throw(ArgumentError("detect_potassium_emission must be a boolean"))
+    return Run(recipe, recipe_path, input, resolve("output"), backend, precision, ids, layer_optics, batch, nodes,
+               product, detect_potassium)
 end

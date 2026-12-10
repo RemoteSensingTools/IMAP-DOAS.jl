@@ -139,6 +139,24 @@ the exact schema and `schema_version` its layout version.
   stay in the core content. Prior correlations are in the recipe
   (`recipe_toml`). `omit = []` keeps the trace.
 
+### Quick potassium screen
+
+With the run option `detect_potassium_emission = true`, the main table
+writes one K I D1 diagnostic per sounding even with `spectra = "none"`.
+
+| Variable | Meaning |
+| --- | --- |
+| `detect_potassium_emission` | 1 for a weak or strong candidate, 0 for a screened nondetection, fill for insufficient data |
+| `potassium_quick_status` | 0 insufficient data, 1 not detected, 2 weak candidate, 3 candidate |
+| `potassium_quick_snr` | Signed matched-filter score (area divided by its local formal uncertainty) |
+| `potassium_quick_area`, `potassium_quick_area_sigma` | Apparent integrated line amplitude and formal uncertainty in fit radiance units × nm |
+| `potassium_quick_lorentz_hwhm_nm` | Intrinsic Lorentz half-width of the selected template |
+| `potassium_quick_core_pixels` | Number of usable detector channels in the line core |
+
+The HDF5 sounding product stores the same diagnostics under
+`soundings/<row>/potassium_quick`. The product carries the line center,
+template settings and screening threshold as run attributes.
+
 **Values that do not fit their declaration are errors.** A state the group
 does not declare, more pixels than a window's capacity, an integer out of
 range, an unknown status label or a second spectrum in one scene leave fill at

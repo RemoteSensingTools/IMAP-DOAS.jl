@@ -152,6 +152,7 @@ end
 include("potassium.jl")
 include("width.jl")
 include("potassium_detection.jl")
+include("quick_potassium.jl")
 @testset "Fitted intrinsic potassium linewidth" begin
     check_potassium_width(CPU())
     check_dense_covariance_potassium_offset()
@@ -168,7 +169,7 @@ include("batched_layer_optics.jl")
 include("native_oco.jl")
 
 # Columnar products, each file in its own module (they define helpers and constants).
-for file in ("writers.jl", "writers_scenarios.jl", "writers_native.jl", "writers_continuum.jl", "l1b_operation_mode.jl")
+for file in ("writers.jl", "writers_scenarios.jl", "writers_native.jl", "writers_quick_potassium.jl", "writers_continuum.jl", "l1b_operation_mode.jl")
     @eval module $(Symbol(:Columnar_, first(splitext(file))))
         include($(joinpath(@__DIR__, file)))
     end
