@@ -1,6 +1,6 @@
 # Effective O₂ reflecting pressure for the 770 nm radiance fit
 
-The ordinary `reflector_pressure` state integrates the physical O₂ column
+The ordinary `reflector_pressure` state integrates the fixed gas profiles
 down to the fitted reflecting boundary at or above the measured Met
 surface. The optional `effective_oxygen_path_pressure` state also permits
 an excess dry O₂ optical path at the surface. This reproduces the
@@ -31,12 +31,16 @@ The upper fit bound is the smaller of the configured absolute state
 upper bound and `maximum_pressure_factor × Met surface pressure`. With
 the recipe above the factor sets the bound, and the measured surface
 sets the prior center. The opt-in applies to a non-scattering window
-with O₂ as its sole absorber and a dry ABSCO table. The hydrostatic
-native reader supplies the specific humidity and temperature from its
+with fixed O₂ from an ABSCO table with a zero foreign-broadener node.
+It also accepts fixed H₂O in the [three-window SIF recipe](modern_sif_recipe.toml).
+The hydrostatic native reader supplies the specific humidity and temperature from its
 deepest active Met layer. The slab uses the ABSCO cross section at the
-measured surface pressure and that temperature. Its optical depth above
-the Met pressure is proportional to the pressure increment and the
-dry O₂ mass fraction. The integration applies the same reflected
+measured surface pressure and that temperature, with the foreign broadener
+set to zero. Its optical depth at pressures higher than Met is proportional
+to the pressure increment and the dry O₂ mass fraction. Fixed H₂O is
+integrated to the reflector within the physical atmosphere and stays at the
+full Met column for trial pressures higher than the surface pressure. The
+integration applies the same reflected
 incident and viewing air masses as the physical profile. A configured
 surface emitter, including a surface potassium line, uses the full physical
 Met gas column on the viewing leg. This holds whether the effective

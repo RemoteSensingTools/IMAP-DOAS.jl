@@ -1,0 +1,40 @@
+# Detector selections used in the OCO-2 11.2r three-window run.
+run_version = 1
+recipe = "modern_sif_recipe.toml"
+output = "modern_sif.nc"
+backend = "cuda_footprint"
+precision = "Float32"
+sounding_batch_size = 128
+layer_optics = "batched_layer_sums"
+float32_table_nodes = "error"
+detect_potassium_emission = true
+
+[product]
+format = "netcdf"
+compression = "none"
+spectra = "none"
+
+[oco]
+l1b = "l1b.h5"
+met = "met.nc4"
+frames = [5305, 5306]
+geometry = "oco_v42_4"
+atmosphere = "hydrostatic"
+detector_quality = "early_o2_spatial"
+grid_step_nm = 0.00025
+
+[oco.detector_pixel_map.windows.fluorescence_757nm]
+pixels = [38, 89]
+
+[oco.detector_pixel_map.windows.fluorescence_771nm]
+pixels = [780, 833]
+
+[oco.detector_pixel_map.windows.capped.footprints]
+1 = [894, 992]
+2 = [894, 993]
+3 = [895, 993]
+4 = [895, 993]
+5 = [895, 994]
+6 = [896, 994]
+7 = [896, 995]
+8 = [897, 995]

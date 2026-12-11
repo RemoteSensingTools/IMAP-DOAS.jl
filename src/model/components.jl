@@ -147,7 +147,14 @@ end
 abstract type ReflectorPressurePolicy end
 struct PhysicalReflectorPressure <: ReflectorPressurePolicy end
 
-"""Dry O₂ optical-path extension relative to the physical Met surface pressure."""
+"""
+    EffectiveOxygenPath(maximum_pressure_factor=1.3)
+
+Allow a reflecting-pressure state above the Met surface pressure as a dry O₂
+optical-path extension. Fixed H₂O contributes only within the physical
+atmosphere. The upper state bound may not exceed the given multiple of the Met
+surface pressure.
+"""
 struct EffectiveOxygenPath <: ReflectorPressurePolicy
     maximum_pressure_factor::Float64
     function EffectiveOxygenPath(factor=1.3)

@@ -93,6 +93,53 @@ import OptimalEstimationRetrievals as OE
     fitted = only(only(retrieve(recipe,prepare(recipe,Dict("test"=>input)))).fits)
     @test fitted.status === :converged
     @test fitted.state ≈ [c,sif,truth] atol=1e-4
+
+    @testset "Fixed water in a log-radiance reflector fit" begin
+        function broadening_table(nodes)
+            sections = [absorption(λtable[k],p,t)*(1+10vmr)
+                        for k in reverse(eachindex(λtable)), vmr in nodes,
+                            t in temperatures[:,1], p in pressures]
+            return AA.AbscoLUT(AA.resolve_molecule("O2"),-1,reverse(1e7 ./ λtable),
+                               pressures,temperatures,nodes,sections;architecture=AA.CPU())
+        end
+        wet_atlas = broadening_table([0.,0.03,0.06])
+        no_dry_atlas = broadening_table([0.03,0.06])
+        slab_for(lut) = IMAPDOAS.effective_oxygen_slab(lut,λ,surface,upper,layer_t[end],
+            humidity[end],oxygen_vmr;absco_interpolation=recipe.absco_interpolation)
+        @test slab_for(wet_atlas) ≈ slab rtol=1e-12
+        @test_throws ArgumentError slab_for(no_dry_atlas)
+
+        wet = Window(:wet;range_nm=extrema(λ),reference_nm=771.,continuum_degree=0,
+                     continuum=AfterILS(),fit_space=LogRadianceSpace(),emission=ApparentSIF(),
+                     states=(:pressure,:f),fixed_gases=("O2","H2O"))
+        fluorescence = State(:f,RelativeSIF())
+        wet_recipe = RetrievalModel((wet,state,fluorescence);spectroscopy=Dict("O2"=>wet_atlas),
+                                     algorithm=OE.SafeguardedGaussNewton(max_iter=30,tol=1e-7))
+        invalid = Window(:invalid;range_nm=extrema(λ),states=(:pressure,),fixed_gases=("O2","CO2"))
+        @test_throws ArgumentError RetrievalModel((invalid,state);spectroscopy=Dict("O2"=>atlas))
+        water_line = @. exp(-((λ-770.01)/0.022)^2)
+        water_depth = hcat(0.012 .* water_line,0.075 .* water_line)
+        broadener = [0.006,0.019]
+        wet_input = merge(input,Dict("optical_depth/H2O"=>water_depth,"broadener_vmr/O2"=>broadener))
+        function wet_radiance(p)
+            fraction = clamp.((p .- [200.,600.])./400.,0.,1.)
+            full_depth = sum(fraction[k]*oxygen_vmr*dry[k]*(1+10broadener[k]).*
+                             absorption.(λ,layer_p[k],layer_t[k]) for k in 1:2) .+
+                         water_depth*fraction .+ clamp((p-surface)/(upper-surface),0.,1.) .* slab
+            return c .* (response * (input["solar"] .* exp.(-2.4 .* full_depth)) .+ sif)
+        end
+        for p in (740.,surface,truth,upper)
+            synthetic = wet_radiance(p)
+            tested = merge(wet_input,Dict("radiance"=>synthetic))
+            prepared_wet = prepare(wet_recipe,Dict("wet"=>tested))
+            @test simulate(prepared_wet,[log(c)],[p,sif]) ≈ synthetic atol=2e-14
+            p in (740.,truth) || continue
+            wet_fit = only(only(retrieve(wet_recipe,prepared_wet)).fits)
+            @test wet_fit.status === :converged
+            @test wet_fit.state ≈ [log(c),p,sif] atol=1e-4
+        end
+    end
+
     scheme = recipe.absco_interpolation
     @test_throws IMAPDOAS.InvalidSounding IMAPDOAS.effective_oxygen_slab(atlas,λ,1250.,1450.,280.,0.01,oxygen_vmr;absco_interpolation=scheme)
     @test_throws IMAPDOAS.InvalidSounding IMAPDOAS.effective_oxygen_slab(atlas,λ,surface,upper,315.,0.01,oxygen_vmr;absco_interpolation=scheme)

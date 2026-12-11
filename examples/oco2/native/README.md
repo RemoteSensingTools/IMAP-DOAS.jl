@@ -42,6 +42,57 @@ the atmosphere mode in `oco_atmosphere` and `oco_settings_toml`. The default
 requires L1B latitude and altitude and cannot be combined with fitting a
 reflecting pressure boundary.
 
+### Three-window SIF with reflecting pressure
+
+The [modern SIF recipe](modern_sif_recipe.toml) fits three independent
+windows. The 757 nm window fits an H₂O scale. The near-770 nm window
+(reported at 771 nm) fits a reflecting pressure in hPa. It uses Met
+pressure, temperature and H₂O with a prescribed dry-air O₂ mole fraction
+of 0.2095. The 771.405 nm far-red window uses an O₂ scale and
+fixed Met H₂O. The [run template](modern_sif_run.toml) uses the OCO-2
+11.2r detector selections, Float32 on CUDA, and the residual potassium
+screen near 770 nm.
+
+Copy both TOMLs to a work directory. Set the L1B, matching Met, and output
+paths in the run file. In the recipe, point the solar files to saved Toon
+splines spanning the fine grids around 758 and 769.5–772.3 nm, including their
+Doppler and ILS margins. Set the O₂ and H₂O files to the corresponding
+[ABSCO tables](../../../docs/src/operational-spectra.md). The original
+multi-broadener O₂ table works if it includes a zero foreign-broadener
+node. Physical O₂ layers use Met broadening and the added O₂ path uses
+the dry node. For a different granule, change or omit `frames`.
+
+```sh
+julia --project=examples/cuda -e 'using Pkg; Pkg.instantiate()'
+julia --project=examples/cuda bin/imap-doas run "$WORK/modern_sif_run.toml"
+```
+
+For CPU, set `backend = "cpu"` and `layer_optics = "full_layers"` and use
+the same recipe. With CUDA, the GPU computes the layer cross sections and
+fits the sounding. The host assembles those cross sections into optical
+depths for the pressure fit, which needs each layer separately.
+
+The default Met-centered prior has a 300 hPa standard deviation. The fit
+may range from 100 hPa to 1.3 times the measured Met surface pressure.
+Both gas columns are integrated to the trial pressure within the physical
+atmosphere. At higher pressures, H₂O stays at its full physical column and
+only the dry O₂ path increases. This reproduces the OCO Retrieval convention
+for extra O₂ absorption without assuming water beneath the surface.
+For a physical cap at the Met surface, use `kind = "reflector_pressure"`
+and remove `maximum_pressure_factor`.
+
+Read the fitted value and standard error from the `reflector_pressure_771`
+state. The effective policy additionally reports
+`fluorescence_771nm__effective_oxygen_pressure_hpa` in the NetCDF product.
+The corresponding `surface_pressure_hpa` field still reports Met.
+If the surface pressure or near-surface temperature lies outside the O₂
+table, the native run marks the sounding
+`effective_oxygen_spectroscopy_outside_table`.
+
+This log-radiance NetCDF example uses the native IMAP-DOAS writer. Use
+the pre-ILS radiance recipe in the mission trial below for the historical
+Golden L2H adapter, which expects a dry near-770 nm fit.
+
 ## Results and checks
 
 The HDF5 output has one group per attempted sounding, carrying native sounding ID, frame, footprint, the L1B quality flag and processing status. A rejected sounding retains that record, including when a requested band lacks a valid continuum or atmospheric profile. Missing Met for a selected, otherwise usable sounding is an input-pair error. Each fit has its own convergence status and the usual state, covariance, residual and averaging kernel. A native fit also stores normalized radiance and noise, one-based detector pixels, static detector flags and the radiance scale for each window. Multiply normalized radiance or a fitted apparent additive radiance by its window's scale to recover native photons s⁻¹ m⁻² sr⁻¹ µm⁻¹. A `columns` entry corresponds to a retrieved gas-profile scale. An apparent SIF amplitude from this example precedes any Raman or radiometric correction.

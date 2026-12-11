@@ -305,6 +305,8 @@ function read_window(g,w,states,::Type{T},sources; frame=0, footprint=0, soundin
             # the viewing path, even when the fitted O₂ reflector is elsewhere.
             surface_optical_depth = fixed .+ vec(sum(pressure_depth;dims=2))
         end
+        # The extra layer extends only the O₂ path. Any fixed H₂O stays in
+        # the physical layers assembled above.
         edges = [edges; T(upper)]
         pressure_depth = hcat(pressure_depth,T.(slab))
         curvature = hcat(curvature,zeros(T,length(slab)))

@@ -131,8 +131,8 @@ dry_molecular_column(moist_mass,q) =
 
 function effective_oxygen_slab(model::AA.AbscoLUT,λ,surface,upper,temperature,humidity,oxygen_vmr;
                                absco_interpolation,nodes=nothing)
-    length(model.vmr)==1 && iszero(only(model.vmr)) ||
-        throw(ArgumentError("effective O₂ path pressure requires the zero-broadener ABSCO slice"))
+    any(iszero,model.vmr) ||
+        throw(ArgumentError("effective O₂ path pressure requires an ABSCO node at zero foreign broadener"))
     0 < surface < upper < Inf && 0 <= humidity < 1 && 100 < temperature < 400 ||
         throw(ArgumentError("effective O₂ path pressure needs finite surface pressure, temperature and humidity"))
     p = eltype(model.p)(surface)
@@ -144,7 +144,10 @@ function effective_oxygen_slab(model::AA.AbscoLUT,λ,surface,upper,temperature,h
     all(i -> model.T[1,i] <= t <= model.T[end,i], (left,right)) ||
         throw(InvalidSounding(:effective_oxygen_spectroscopy_outside_table))
     column = dry_molecular_column(hydrostatic_moist_mass(upper-surface),humidity) * oxygen_vmr
-    slab = vec(optical_depth(model,λ,[surface],[temperature],[column];absco_interpolation,nodes))
+    # The virtual layer uses dry O₂ spectroscopy even when the physical
+    # layers interpolate O₂ at their measured wet broadener fractions.
+    broadener_vmr = length(model.vmr)==1 ? nothing : [0.0]
+    slab = vec(optical_depth(model,λ,[surface],[temperature],[column];broadener_vmr,absco_interpolation,nodes))
     return checked_oxygen_slab(slab)
 end
 

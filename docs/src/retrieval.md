@@ -17,11 +17,16 @@ Here ``R_i`` integrates over the channel's ILS. The solar spectrum ``S`` is eval
 
 The emission template ``f`` is normalized to one at `reference_nm`. With `emission = "apparent"`, the amplitude is defined at the sensor and ``T_{\rm em}=1``. With `"surface"`, emitted photons traverse the viewing path and ``T_{\rm em}=\exp(-m_v\tau)``. The fitted amplitude is signed and uses the scene's radiance units. A direct solar measurement uses `path = "direct_sun"`, zero viewing air mass and `emission = "none"`.
 
-With `effective_oxygen_path_pressure`, reflected sunlight uses the fitted
-pressure on both legs. Surface SIF and surface potassium emission use
-the full physical Met column on the viewing leg at every fitted pressure.
-This is a gas-only attenuation model. Propagation through a real cloud or
-smoke plume requires a separate transport model.
+With a reflecting pressure, each gas contributes its optical depth from
+the top of the atmosphere through the fraction of the last layer above that
+boundary. Reflected sunlight uses this column on both legs. The
+`effective_oxygen_path_pressure` policy allows pressures higher than the
+Met surface pressure by adding optical depth from a dry O₂ slab. Fixed H₂O
+contributes only in the physical layers. Under this policy, surface SIF and
+surface potassium emission use the full physical Met column on the viewing
+leg at every fitted pressure. This is a gas-only attenuation model.
+Propagation through a real cloud or smoke plume requires a separate
+transport model.
 
 ## Selecting parameters
 
@@ -35,6 +40,7 @@ In science TOML, specify each window under `[windows.<name>]`, with vacuum bound
 | `solar_stretch` | Scale absolute vacuum wavelengths for the solar spectrum by a dimensionless factor. |
 | `residual_solar_velocity` | Fit an additional solar line-of-sight recession in m/s. |
 | `reflector_pressure` | Set the reflecting boundary in hPa. Integrate the fixed gas profiles from the top of the atmosphere through the partial layer at that pressure. |
+| `effective_oxygen_path_pressure` | Fit the same reflecting boundary with an optional dry O₂ path extension past the Met surface. |
 | `continuum_degree`, `continuum` | Fit a Legendre polynomial per window. `"pre_ils"` applies it to the fine-grid solar beam. `"post_ils"` multiplies the convolved beam at detector wavelengths. |
 
 The [prior guide](priors.md) shows how to select a Gaussian center and standard deviation in each state's fitted coordinates. At each trial of the nonlinear states, the solver fits the continuum and any additive SIF coefficients by weighted linear least squares. The likelihood uses radiance residuals and the supplied channel variances. A gas `log_scale` changes the gas parameterization while retaining the radiance likelihood.

@@ -84,7 +84,7 @@ function assemble_model(windows,states,algorithm,providers,solar,detection,snaps
             radiative_transfer isa NonScattering ||
                 throw(ArgumentError("$(w.id) effective O₂ path pressure requires non-scattering transport"))
             get(providers,"O2",nothing) isa Union{AbscoTable,AA.AbscoLUT} ||
-                throw(ArgumentError("$(w.id) effective O₂ path pressure requires dry O₂ ABSCO spectroscopy"))
+                throw(ArgumentError("$(w.id) effective O₂ path pressure requires O₂ ABSCO spectroscopy with a dry node"))
         end
         union!(species,w.fixed_gases)
         if haskey(detection,w.id)

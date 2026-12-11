@@ -71,7 +71,8 @@ Each `[states.ID]` declares a `kind`. Use the [prior guide](priors.md) to specif
 | `"solar_stretch"` | Multiplier of solar rest wavelength | `"1"` | Required positive bound | `1e-6` |
 | `"residual_solar_velocity"` | Additional solar-only recession | `"m/s"` | Required finite bound above `-c` | `299.792458` |
 | `"wavelength_calibration"` | One positive-order term in the detector wavelength correction | `"pm"` | Required finite bound | `0.05` |
-| `"reflector_pressure"` | Effective reflecting pressure with fixed gas profiles | `"hPa"` | `0` | `1.0` |
+| `"reflector_pressure"` | Reflecting pressure with fixed gas profiles, capped at the Met surface in native runs | `"hPa"` | `0` | `1.0` |
+| `"effective_oxygen_path_pressure"` | Reflecting pressure with fixed O₂ and optional fixed H₂O, allowing a dry O₂ path extension | `"hPa"` | `0` | `1.0` |
 
 Gas scales require `species`. The [absorber guide](absorbers.md) describes whole-molecule and isotope selections for `species`, `fixed_gases` and spectroscopy. The optional `pressure_hpa = [top, bottom]` defaults to `[0, inf]` and selects layer pressures in `(top, bottom]`. Other layers retain their prior amounts. A window may contain disjoint pressure groups for the same gas. List a gas under `fixed_gases` only when the window has no fitted state for it. Each window allows at most one shift and one reflecting pressure state. Reflecting pressure requires a reflected-sun window and fixed gas profiles.
 

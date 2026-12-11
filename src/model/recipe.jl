@@ -99,8 +99,8 @@ function validate_window_states(window, states)
     window.path isa DirectSun && any(s -> s.kind isa ReflectorPressure, states) &&
         throw(ArgumentError("$path.direct_sun has no reflecting boundary"))
     if any(s -> effective_oxygen_path(s.kind), states)
-        window.fixed_gases == ["O2"] ||
-            throw(ArgumentError("$path effective O₂ path pressure requires fixed O₂ as its only absorber"))
+        "O2" in window.fixed_gases && all(in(("O2","H2O")),window.fixed_gases) ||
+            throw(ArgumentError("$path effective O₂ path pressure requires fixed O₂ and allows fixed H₂O"))
     end
     isnothing(window.potassium) && any(s -> s.kind isa PotassiumWidth,states) &&
         throw(ArgumentError("$path needs a potassium line for its fitted width"))
