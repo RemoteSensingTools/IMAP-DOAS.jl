@@ -86,17 +86,40 @@ function window_layer_depth(::Type{T},backend,provider,g,gas,λ,p,archived_gas,a
     return depth_matrix(T,provider,depth)
 end
 
+"""
+    float32_depth_storage(ownership, sections) -> (depth, σ)
+
+The Float32 output matrix and the cross sections `σ` in increasing-wavelength
+order for `float32_layer_depth`. `sections` is wavenumber-ordered (rows
+reversed relative to wavelength). When the caller owns a Float32 matrix, it is
+reversed in place and serves as both: no conversion can round the cross
+sections before the multiplication. Otherwise the provider's matrix is only
+read through a reversed view and the depth is written to a new matrix.
+"""
+function float32_depth_storage(::CallerOwnsSections,sections::Matrix{Float32})
+    reverse!(sections;dims=1)
+    return sections, sections
+end
+float32_depth_storage(::SectionOwnership,sections) = Matrix{Float32}(undef,size(sections)), wavelength_order(sections)
+
+"""
+    float32_layer_depth(model, λ, p, t, column, broadener, archived; absco_interpolation, nodes)
+
+Vertical optical depth per wavelength and layer in Float32:
+
+    depth[i,k] = Float32(σ[i,k] · column[k])
+
+with `σ` the cross section (cm² per molecule) at wavelength `λ[i]` (nm) and
+layer `k`, and `column` the gas column of the layer (molecules cm⁻²). The
+product is formed in the promoted type of `σ` and `column` and rounded once.
+With `archived = true` the column carries the sign of the archived OCO path
+weight: the lookup uses its magnitude and the sign is applied before rounding.
+The result is always a matrix the caller owns (see `SectionOwnership`).
+"""
 function float32_layer_depth(model,λ,p,t,column,broadener,archived; absco_interpolation,nodes=nothing)
     magnitude = archived ? abs.(column) : column
     sections = layer_sections_in_wavenumber_order(model,λ,p,t,magnitude,broadener,absco_interpolation,nodes)
-    # Built-in lookups own these arrays. Reuse the buffer when conversion cannot
-    # round the cross sections ahead of the multiplication.
-    depth, σ = if model isa BuiltInCrossSectionModel && sections isa Matrix{Float32}
-        reverse!(sections;dims=1)
-        sections, sections
-    else
-        Matrix{Float32}(undef,size(sections)), wavelength_order(sections)
-    end
+    depth, σ = float32_depth_storage(section_ownership(model),sections)
     if archived
         # Preserve multiplication in the promoted type and apply the archived sign before casting.
         for k in eachindex(column)

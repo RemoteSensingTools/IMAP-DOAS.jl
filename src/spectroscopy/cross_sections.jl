@@ -1,5 +1,29 @@
 const BuiltInCrossSectionModel = Union{AA.AbscoLUT,AA.InterpolationModel,AA.LineByLineModel}
 
+"""
+    SectionOwnership
+
+Who may overwrite the cross-section matrix a provider returns from
+`cross_section_layers`. The Float32 layer-depth path multiplies the cross
+sections by the gas column in the provider's own matrix when it may, which
+saves one wavelength × layer allocation per gas and sounding. A provider that
+returns a matrix it keeps (a cache, a table) must never see it modified.
+
+A new provider is `ProviderOwnsSections` unless it declares otherwise with
+`section_ownership(::MyModel) = CallerOwnsSections()`, which promises a newly
+allocated matrix on every call.
+"""
+abstract type SectionOwnership end
+"""Every lookup allocates its result: the caller may overwrite it."""
+struct CallerOwnsSections <: SectionOwnership end
+"""The result may be shared with the provider: read only (the default)."""
+struct ProviderOwnsSections <: SectionOwnership end
+
+section_ownership(model) = ProviderOwnsSections()
+# AtmosphericAbsorption's profile lookups allocate their output per call
+# (checked for each model by "Float32 layer depth never modifies provider data").
+section_ownership(::BuiltInCrossSectionModel) = CallerOwnsSections()
+
 # Layer cross-sections on the ascending wavenumbers `ν`. `absco_interpolation`
 # applies to ABSCO tables only: interpolation tables are linear in ν and
 # line-by-line models are evaluated at `ν` directly.
@@ -67,7 +91,9 @@ function layer_sections_in_wavenumber_order(model,wavelength_nm,pressure_hpa,tem
     check_layer_inputs(wavelength_nm,pressure_hpa,temperature_k,gas_column_cm2,broadener_vmr)
     ν = reverse(nm_to_cm1.(wavelength_nm))
     σ = cross_section_layers(model,ν,pressure_hpa,temperature_k,broadener_vmr,absco_interpolation,nodes)
-    return reshape(σ isa Array ? σ : Array(σ),length(ν),length(pressure_hpa))
+    # A host array is returned as it is (possibly shared with the provider); a
+    # device array is copied to the host (`host_array`, src/retrieval/fit.jl).
+    return reshape(host_array(σ),length(ν),length(pressure_hpa))
 end
 
 function check_layer_inputs(wavelength_nm,pressure_hpa,temperature_k,gas_column_cm2,broadener_vmr)

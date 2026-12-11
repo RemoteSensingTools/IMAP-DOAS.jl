@@ -42,6 +42,62 @@ end
     end
 end
 
+# A provider that hands out the same cached Float32 matrix on every lookup.
+struct CachedSections <: IMAPDOAS.AA.AbstractCrossSectionModel
+    sections::Matrix{Float32}
+end
+IMAPDOAS.cross_section_layers(model::CachedSections,ν,p,t,broadener,absco_interpolation,nodes) = model.sections
+
+@testset "Float32 layer depth never modifies provider data" begin
+    AA = IMAPDOAS.AA
+    I = IMAPDOAS
+    linear = AA.LinearSpectralInterpolation()
+    bits(x) = reinterpret(UInt32,vec(x))
+    wavelength = [1612.,1612.4,1613.]
+    wavenumber = reverse(1e7 ./ wavelength)
+    pressure, temperature = [400.,700.], [250.,270.]
+    column = [1.5e20,-2.5e20]
+    function check(model,snapshot;scheme=linear)
+        before = deepcopy(snapshot(model))
+        for archived in (false,true)
+            weights = archived ? column : abs.(column)
+            reference = I.layer_depth(model,wavelength,pressure,temperature,weights,nothing,archived;absco_interpolation=scheme)
+            first_call = I.float32_layer_depth(model,wavelength,pressure,temperature,weights,nothing,archived;absco_interpolation=scheme)
+            @test first_call isa Matrix{Float32}
+            @test bits(first_call) == bits(Float32.(reference))
+            # The provider's data are unchanged, so a second lookup agrees.
+            @test isequal(snapshot(model),before)
+            second_call = I.float32_layer_depth(model,wavelength,pressure,temperature,weights,nothing,archived;absco_interpolation=scheme)
+            @test bits(second_call) == bits(first_call) && !Base.mightalias(first_call,second_call)
+            @test !Base.mightalias(first_call,snapshot(model))
+        end
+    end
+
+    # A custom provider keeps its matrix: the default ownership only reads it.
+    cached = CachedSections(Float32[1 4; 2 5; 3 6] .* 1f-21)
+    @test I.section_ownership(cached) isa I.ProviderOwnsSections
+    check(cached,m -> m.sections)
+    @test cached.sections == Float32[1 4; 2 5; 3 6] .* 1f-21
+
+    # Built-in lookups allocate per call, in Float32 (donated buffer) and Float64 (converted).
+    for T in (Float32,Float64)
+        cube = T[1e-21*(1+i+10j+100k) for i in 1:3, j in 1:2, k in 1:2]
+        table = AA.InterpolationModel(T.(wavenumber),T[300,800],T[240,280],cube,zero(T),AA.CPU())
+        @test I.section_ownership(table) isa I.CallerOwnsSections
+        check(table,m -> m.σ)
+        # Seven table nodes, so the Catmull–Rom stencil has a node beyond each bracket.
+        nodes = collect(range(first(wavenumber)-1,last(wavenumber)+1;length=7))
+        lut = AA.AbscoLUT(2,-1,nodes,T[300,800],T[240 240; 280 280],T[0],
+            T[1e-21*(1+sin(i)^2+10j+100k) for i in 1:7, _ in 1:1, j in 1:2, k in 1:2];architecture=AA.CPU())
+        check(lut,m -> m.σ)
+        check(lut,m -> m.σ;scheme=AA.CatmullRomSpectralInterpolation())
+    end
+    lines = I.load_spectroscopy(I.HitranLines(joinpath(@__DIR__,"..","examples","spectroscopy","co2_example.par"),"synthetic example"),
+                                "CO2",AA.CPU())
+    @test lines isa AA.LineByLineModel && I.section_ownership(lines) isa I.CallerOwnsSections
+    check(lines,m -> m.lines.S;scheme=nothing)
+end
+
 @testset "ABSCO lookup stencils on the host" begin
     AA = IMAPDOAS.AA
     linear, cr = AA.LinearSpectralInterpolation(), AA.CatmullRomSpectralInterpolation()
