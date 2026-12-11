@@ -929,6 +929,11 @@ end
                 replay(dir,ENV["IMAP_OCO_L1B"],ENV["IMAP_OCO_MET"],[5305,5306],collect(1:8); heritage=true)
             end
         end
+    else
+        # The granule is not distributed: the replay is reported as skipped, not silently left out.
+        @testset "OCO-2 58704a frames 5305 and 5306" begin
+            @test_skip haskey(ENV,"IMAP_OCO_L1B") && haskey(ENV,"IMAP_OCO_MET")
+        end
     end
 end
 include("native_sequence_checkpoint.jl")

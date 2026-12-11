@@ -179,4 +179,9 @@ if haskey(ENV,"IMAPDOAS_O2_ABSCO")
             @test τ[:,j] ≈ reverse(σ) .* column[j]
         end
     end
+else
+    # The ABSCO table is not distributed: the check is reported as skipped, not silently left out.
+    @testset "Native O₂ ABSCO on an A-band interval" begin
+        @test_skip haskey(ENV,"IMAPDOAS_O2_ABSCO")
+    end
 end

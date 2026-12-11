@@ -1,0 +1,88 @@
+name: CI
+
+# CPU tests and the manual on Julia 1.12. The CUDA suites (test/cuda.jl,
+# test/cuda_fp32.jl) need a GPU and are run by hand before a merge.
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+env:
+  # The package resolves these three by relative path ([sources] in
+  # Project.toml, test/Project.toml and docs/Project.toml), so each is checked
+  # out beside this repository at the commit the tests were last run against.
+  # Move a pin together with the matching [compat] bound.
+  ATMOSPHERIC_ABSORPTION_REF: 30c4458d67dd61581709fadf7f1e092808b84d1c # main, v0.2.1
+  OPTIMAL_ESTIMATION_REF: 9453259fe5169f7e5233e42554ff49abab5c7821 # main, v0.1.1
+  INSTRUMENT_OPERATOR_REF: a27e72b90809caf7bba73cd8659945ac240e8c3c # main, v0.1.4
+
+jobs:
+  test:
+    name: CPU tests (Julia 1.12)
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          path: IMAP-DOAS.jl
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: RemoteSensingTools/AtmosphericAbsorption.jl
+          ref: ${{ env.ATMOSPHERIC_ABSORPTION_REF }}
+          path: AtmosphericAbsorption.jl
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: RemoteSensingTools/OptimalEstimationRetrievals.jl
+          ref: ${{ env.OPTIMAL_ESTIMATION_REF }}
+          path: OptimalEstimation
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: RemoteSensingTools/InstrumentOperator.jl
+          ref: ${{ env.INSTRUMENT_OPERATOR_REF }}
+          path: InstrumentOperator.jl
+      - uses: julia-actions/setup-julia@da908477b5db94c10ffce8cfea9f2b3b9d5db687 # v3.0.3
+        with:
+          version: '1.12'
+      - uses: julia-actions/cache@9353db09a0f2bbbdec6f41791918c75d37391b36 # v3.5.0
+      - name: Test IMAPDOAS
+        working-directory: IMAP-DOAS.jl
+        # Measured inputs that are not distributed (MethaneSAT scenes, the OCO
+        # granule, the ABSCO table) are reported as skipped (broken) tests.
+        run: julia --color=yes --project=. -e 'using Pkg; Pkg.test()'
+      - name: Test RetrievalIO
+        working-directory: IMAP-DOAS.jl
+        run: julia --color=yes --project=lib/RetrievalIO -e 'using Pkg; Pkg.test()'
+
+  docs:
+    name: Manual
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          path: IMAP-DOAS.jl
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: RemoteSensingTools/AtmosphericAbsorption.jl
+          ref: ${{ env.ATMOSPHERIC_ABSORPTION_REF }}
+          path: AtmosphericAbsorption.jl
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: RemoteSensingTools/OptimalEstimationRetrievals.jl
+          ref: ${{ env.OPTIMAL_ESTIMATION_REF }}
+          path: OptimalEstimation
+      - uses: julia-actions/setup-julia@da908477b5db94c10ffce8cfea9f2b3b9d5db687 # v3.0.3
+        with:
+          version: '1.12'
+      - uses: julia-actions/cache@9353db09a0f2bbbdec6f41791918c75d37391b36 # v3.5.0
+      - name: Build the manual with its doctests and link checks
+        working-directory: IMAP-DOAS.jl
+        run: julia --color=yes --project=docs -e 'using Pkg; Pkg.instantiate(); include("docs/make.jl")'
