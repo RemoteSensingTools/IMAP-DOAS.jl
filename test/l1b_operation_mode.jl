@@ -16,11 +16,22 @@ using HDF5, IMAPDOAS, Test
         h5open(path,"r+") do file
             file["Metadata/OperationMode"] = reshape(["N","D"," "],3,1)
         end
-        @test IMAPDOAS.read_oco_l1b(path).operation_mode == ["ND" "ND" "ND"; "TG" "ND" "ND"]
+        substituted = IMAPDOAS.read_oco_l1b(path)
+        @test substituted.operation_mode == ["ND" "ND" "ND"; "TG" "ND" "ND"]
+        # Three entries ("NNN", "DDD", "") took the granule mode, and the product says so.
+        @test substituted.operation_mode_substitutions == 3
+        @test IMAPDOAS.l1b_attributes(substituted)["l1b_operation_mode_substituted_soundings"] == 3
         h5open(path,"r+") do file
             delete_object(file,dataset)
             file[dataset] = modes
         end
-        @test IMAPDOAS.read_oco_l1b(path).operation_mode == modes
+        direct = IMAPDOAS.read_oco_l1b(path)
+        @test direct.operation_mode == modes
+        @test IMAPDOAS.l1b_attributes(direct)["l1b_operation_mode_substituted_soundings"] == 0
+        # Without the dataset there are no modes and nothing to count.
+        h5open(file -> delete_object(file,dataset),path,"r+")
+        missing_modes = IMAPDOAS.read_oco_l1b(path)
+        @test isnothing(missing_modes.operation_mode) && dataset in missing_modes.absent
+        @test !haskey(IMAPDOAS.l1b_attributes(missing_modes),"l1b_operation_mode_substituted_soundings")
     end
 end

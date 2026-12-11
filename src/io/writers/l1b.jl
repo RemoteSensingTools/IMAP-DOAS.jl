@@ -37,6 +37,7 @@ struct OCOL1BGrid
     land_fraction::Union{Nothing,Matrix{Float32}}
     land_water_indicator::Union{Nothing,Matrix{Int8}}
     operation_mode::Union{Nothing,Matrix{String}}
+    operation_mode_substitutions::Int   # soundings whose undecodable mode was replaced by the granule mode
     orbit::Union{Nothing,Int64}
     size::Tuple{Int,Int}                # (footprints, frames) of the L1B sounding grid
     absent::Vector{String}              # L1B datasets the file lacks
@@ -68,35 +69,44 @@ function read_oco_l1b(path::AbstractString)
         times = grid(g("time_string"), String)
         vertex_latitude, vertex_longitude = counterclockwise!(vertices("FootprintGeometry/footprint_vertex_latitude"),
                                                               vertices("FootprintGeometry/footprint_vertex_longitude"))
+        operation_mode, substitutions = read_operation_mode(f, n, path, absent)
         return OCOL1BGrid(isnothing(times) ? nothing : map(unix_seconds, times), grid(g("time_tai93"), Float64),
             grid(g("latitude"), Float32), grid(g("longitude"), Float32), vertex_latitude, vertex_longitude,
             grid(g("altitude"), Float32), grid(g("solar_zenith"), Float32), grid(g("solar_azimuth"), Float32),
             grid(g("zenith"), Float32), grid(g("azimuth"), Float32), grid(g("land_fraction"), Float32),
-            grid(g("land_water_indicator"), Int8), read_operation_mode(f, n, path, absent),
+            grid(g("land_water_indicator"), Int8), operation_mode, substitutions,
             orbit_number(stored(OCO_ORBIT_DATASET, (), (1,))), n, absent)
     end
 end
 
 """
+    read_operation_mode(file, sounding_shape, path, absent) -> (modes, substitutions)
+
 Read one acquisition-mode code per sounding. Some NetCDF conversions store
 each code as a leading character axis. If an entry in that representation
-cannot be decoded, use the verified granule mode from `Metadata/OperationMode`.
+cannot be decoded, use the verified granule mode from `Metadata/OperationMode`
+and count it: `substitutions` is the number of soundings whose mode is the
+granule's rather than their own, written to the product as
+`l1b_operation_mode_substituted_soundings` so the replacement is never silent.
+A granule mode is exact for an ordinary granule but hides a target or
+transition sounding inside it. `modes` is `nothing` without the dataset.
 """
 function read_operation_mode(file, sounding_shape, path, absent)
     dataset = "SoundingGeometry/sounding_operation_mode"
     if !haskey(file,dataset)
         push!(absent,dataset)
-        return nothing
+        return nothing, 0
     end
     raw = read(file[dataset]::Dataset)
-    size(raw) == sounding_shape && return l1b_values(String,raw)
+    size(raw) == sounding_shape && return l1b_values(String,raw), 0
     raw isa AbstractArray{<:AbstractString,3} && size(raw)[2:3] == sounding_shape ||
         throw(ArgumentError("$path: $dataset has shape $(size(raw)); expected $sounding_shape or a leading character axis"))
     unpad(code) = rstrip(code, (' ', '\0'))
     modes = map(CartesianIndices(sounding_shape)) do index
         String(unpad(join(view(raw,:,Tuple(index)...))))
     end
-    all(in(OCO_OPERATION_MODES),modes) && return modes
+    undecodable = count(!in(OCO_OPERATION_MODES),modes)
+    undecodable == 0 && return modes, 0
     header_path = "Metadata/OperationMode"
     haskey(file,header_path) ||
         throw(ArgumentError("$path: undecodable $dataset entries and no $header_path"))
@@ -104,7 +114,7 @@ function read_operation_mode(file, sounding_shape, path, absent)
     granule_mode = unpad(header isa AbstractString ? header : join(header))
     granule_mode in OCO_OPERATION_MODES ||
         throw(ArgumentError("$path: invalid $header_path code $(repr(granule_mode))"))
-    return map(mode -> mode in OCO_OPERATION_MODES ? mode : String(granule_mode),modes)
+    return map(mode -> mode in OCO_OPERATION_MODES ? mode : String(granule_mode),modes), undecodable
 end
 
 orbit_number(::Nothing) = nothing
@@ -238,6 +248,9 @@ function l1b_columns(::OCOL1BFields)
                comment=OPERATION_MODE_COMMENT, path="")]
 end
 
+operation_mode_attributes(::Nothing, substitutions) = Dict{String,Any}()
+operation_mode_attributes(modes, substitutions) = Dict{String,Any}("l1b_operation_mode_substituted_soundings" => substitutions)
+
 """Attributes of the L1B quality flag: CF bit masks and meanings where the input is OCO L1B."""
 quality_flag_attributes(::NoL1BFields) = (;)
 quality_flag_attributes(::OCOL1BFields) = (; flag_masks=UInt64[UInt64(1) << bit for (bit, _) in OCO_L1B_QUALITY_BITS],
@@ -260,11 +273,14 @@ function add_coordinates!(::OCOL1BFields, schema)
     return schema
 end
 
-"""Global attributes of the L1B fields: the orbit and the datasets the L1B lacked."""
+"""Global attributes of the L1B fields: the orbit, the datasets the L1B lacked, and the number of
+soundings whose `operation_mode` is the granule mode because their own entry could not be decoded
+(`l1b_operation_mode_substituted_soundings`, written whenever the file has per-sounding modes)."""
 l1b_attributes(::Nothing) = Dict{String,Any}()
 function l1b_attributes(g::OCOL1BGrid)
     a = Dict{String,Any}()
     isempty(g.absent) || (a["l1b_missing_datasets"] = g.absent)
     isnothing(g.orbit) || (a["orbit"] = g.orbit)
+    merge!(a, operation_mode_attributes(g.operation_mode, g.operation_mode_substitutions))
     return a
 end

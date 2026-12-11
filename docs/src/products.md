@@ -184,7 +184,8 @@ from local north, checked against the solar position), `land_fraction`
 `mixed_land_water`) and `operation_mode` (the two-letter acquisition modes
 `OCO_OPERATION_MODES`; `GL` and `ND` are the ordinary science modes). For converted L1B files with a character
 axis, the writer decodes each sounding code and uses the validated granule
-code when the sounding entry is undecodable. The L1B orders the footprint vertices by instrument corner, so their handedness
+code when the sounding entry is undecodable; the global attribute
+`l1b_operation_mode_substituted_soundings` counts those soundings (0 when every entry decoded). The L1B orders the footprint vertices by instrument corner, so their handedness
 on the ground flips when the nadir-mode yaw passes −90° and the slit turns
 parallel to the ground track (a quarter of the footprints of orbit 58704a);
 the product reverses those to counterclockwise. `latitude` and `longitude`
