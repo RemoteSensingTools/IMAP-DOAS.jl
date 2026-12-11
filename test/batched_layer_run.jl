@@ -10,8 +10,10 @@ include("offline_oco.jl")
 const BATCHED_RUN_STATE_TOLERANCE = 0.05
 """
 Largest state difference, in posterior σ, between the footprint kernel and the
-cuSPARSE product. Both integrate the same Float32 weights; only the order of
-the sum over fine samples differs (docs/src/performance.md).
+cuSPARSE product. Both integrate the same Float32 weights in a different order
+(docs/src/performance.md), a radiance difference near 1e-7 relative. The bound
+is set by where the Float32 solver stops: its cost resolves to about
+sqrt(2 eps χ²), a few 1e-3 σ for this window of about fifty pixels.
 """
 const FOOTPRINT_RUN_STATE_TOLERANCE = 0.01
 

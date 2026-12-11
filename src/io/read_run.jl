@@ -230,6 +230,8 @@ function emission_screen(table)
     overrides = get(table, "potassium_screen", nothing)
     return emission_screen(Val(enabled), overrides)
 end
+# The TOML switch is a Bool; `Val` turns it into a type here, at the file
+# boundary, so the four combinations of switch and table are four methods.
 emission_screen(::Val{false}, ::Nothing) = NoEmissionScreen()
 emission_screen(::Val{false}, overrides) =
     throw(ArgumentError("[potassium_screen] requires detect_potassium_emission = true"))

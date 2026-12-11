@@ -90,11 +90,11 @@ per unit continuum is
 with `sun_path` and `view_path` the incident and viewing air masses. Column 1
 holds `reflected`; columns `2:order+1` multiply it by the continuum polynomial
 terms in `x = atm_wavelength / half_width` (a pre-ILS continuum; a post-ILS
-continuum has `order = 0` and is applied in detector space). Column `order+2`
-is the emission shape times its transmission (`emission_basis!`): a unit
-apparent-SIF amplitude has no atmospheric attenuation, a unit surface-SIF
-amplitude is attenuated along the viewing leg. The last column is the K I line
-(`line_basis!`).
+continuum has `order = 0` and is applied in detector space). A window with
+emission has column `order+2`, the emission shape times its transmission
+(`emission_basis!`): a unit apparent-SIF amplitude has no atmospheric
+attenuation, a unit surface-SIF amplitude is attenuated along the viewing leg.
+A window with a K I line has it as its last column (`line_basis!`).
 
 Each optional component (surface column, emission plane, K I line, state rows)
 is selected by the type of its argument, so the kernel compiles only the

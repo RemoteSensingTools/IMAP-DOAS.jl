@@ -217,6 +217,8 @@ The line position, template widths, detector support and thresholds above are
 the defaults of `src/parameters/potassium_screen.toml`, which names every
 parameter. A run overrides single values in a `[potassium_screen]` table; the
 table needs `detect_potassium_emission = true`, and unknown keys are errors.
+Its results are the `potassium_quick` fields; the HDF5 group
+`potassium_screen/<window>` belongs to the recipe's fitted potassium detection instead.
 The product records the values used.
 
 ```toml

@@ -54,7 +54,7 @@ half-window, so one template serves soundings whose line center moved by up to
 this much through Doppler shift and fitted wavelength shift."""
 const QUICK_POTASSIUM_CACHE_MARGIN_NM = 0.08
 """Line-center spacing (nm) of the cached detector-convolved profiles; profiles
-are interpolated linearly between these centers (four per 0.002 nm fine cell)."""
+are interpolated linearly between these centers."""
 const QUICK_POTASSIUM_BANK_STEP_NM = 0.0005
 """Largest |telluric Doppler factor − 1| for which cached profiles are used: they
 are built for a unit factor, and beyond this the line-width stretch is evaluated exactly."""

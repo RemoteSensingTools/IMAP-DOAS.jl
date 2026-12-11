@@ -156,7 +156,9 @@ writes one K I D1 diagnostic per sounding even with `spectra = "none"`.
 The HDF5 sounding product stores the same diagnostics under
 `soundings/<row>/potassium_quick`. The product carries every screen parameter
 used as a run attribute `potassium_quick_<name>` (line center, template
-widths, detector support and both threshold tiers; see the
+widths, detector support and both threshold tiers; the two leave-one-out
+thresholds keep their earlier names `potassium_quick_leave_one_out_snr` and
+`potassium_quick_weak_leave_one_out_snr`; see the
 [run option](recipes.md#Quick-potassium-emission-diagnostic)).
 
 **Values that do not fit their declaration are errors.** A state the group
@@ -187,7 +189,7 @@ from local north, checked against the solar position), `land_fraction`
 `OCO_OPERATION_MODES`; `GL` and `ND` are the ordinary science modes). For converted L1B files with a character
 axis, the writer decodes each sounding code and uses the validated granule
 code when the sounding entry is undecodable; the global attribute
-`l1b_operation_mode_substituted_soundings` counts those soundings (0 when every entry decoded). The L1B orders the footprint vertices by instrument corner, so their handedness
+`l1b_operation_mode_substituted_soundings` counts those soundings in the input L1B granule (0 when every entry decoded). The L1B orders the footprint vertices by instrument corner, so their handedness
 on the ground flips when the nadir-mode yaw passes −90° and the slit turns
 parallel to the ground track (a quarter of the footprints of orbit 58704a);
 the product reverses those to counterclockwise. `latitude` and `longitude`

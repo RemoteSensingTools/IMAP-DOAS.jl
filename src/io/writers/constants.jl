@@ -195,7 +195,7 @@ const OCO_OPERATION_MODES = ("GL", "ND", "TG", "DS", "LS", "SS", "BS", "NP", "GP
                              "XS", "XP", "MS", "MP", "SB", "AM")
 const OPERATION_MODE_COMMENT = "codes of the L1B Metadata/OperationMode legend: GL glint, ND nadir, TG target, XS transition, " *
     "the others calibration and special modes; AM is the OCO-3 snapshot area map; the global attribute " *
-    "l1b_operation_mode_substituted_soundings counts soundings given the granule mode because their own entry was undecodable"
+    "l1b_operation_mode_substituted_soundings counts soundings of the input L1B granule given the granule mode because their own entry was undecodable"
 """Glint and nadir science modes; every other mode (target, calibration, transition) is special and its spectra are always kept."""
 const ORDINARY_OPERATION_MODES = ("GL", "ND")
 """Meanings of L1B `sounding_land_water_indicator` values 0…3."""

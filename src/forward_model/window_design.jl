@@ -211,6 +211,8 @@ sum, so `out` keeps the radiance units of `spectra`). An operator that can
 skip the settled soundings of a line search adds the five-argument method.
 """
 convolve_response!(out,R,spectra) = mul!(out,R,spectra)
+convolve_response!(out,R,spectra,trial,nsources) = convolve_response!(out,R,spectra)
+
 """
     uses_footprint_kernel(R) -> Bool
 
@@ -219,7 +221,6 @@ rather than a matrix product. The run counts both kinds in its product
 attributes (`detector_convolution_counts`).
 """
 uses_footprint_kernel(R) = false
-convolve_response!(out,R,spectra,trial,nsources) = convolve_response!(out,R,spectra)
 
 function window_design(transport::PreparedTransport,w,ids,backend,cols)
     T = eltype(w.λ)

@@ -57,6 +57,12 @@ prepared scene. One spectrum and one covering window give one diagnostic per
 sounding.
 """
 screen_product(::NoEmissionScreen, scene, results, acceptance, cache) = nothing
+
+# The screen under the run's timer (stage `:potassium_quick`). A run without a
+# screen reports no such stage.
+timed_screen_product(measure, ::NoEmissionScreen, scene, results, acceptance, cache) = nothing
+timed_screen_product(measure, screen::EmissionScreen, scene, results, acceptance, cache) =
+    measure(() -> screen_product(screen, scene, results, acceptance, cache), :potassium_quick)
 function screen_product(screen::PotassiumResidualScreen, scene, results, acceptance, cache)
     parameters = screen.parameters
     outcome = quick_potassium_insufficient()

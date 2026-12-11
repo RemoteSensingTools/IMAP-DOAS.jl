@@ -46,7 +46,10 @@ without changing the fit. `Run.emission_screen` holds one. To add a screen,
 define a subtype carrying its parameters, with methods of `screen_cache`,
 `screen_product` (the per-sounding evaluation, `sounding_products.jl`),
 `screen_provenance!` (run attributes, `run_metadata.jl`) and `screen_columns`
-(columnar product, `writers/columns.jl`).
+(columnar product, `writers/columns.jl`). The run TOML key (`emission_screen`
+in `read_run.jl`), the `potassium` field of `SoundingProducts` and its HDF5
+writer (`write_potassium_screen`) still name the one screen that exists and
+need a second entry as well.
 """
 abstract type EmissionScreen end
 

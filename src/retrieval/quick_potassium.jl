@@ -35,24 +35,26 @@ Science parameters of the quick K I D1 residual screen. Defaults are read from
 
 Line and template
 - `center_nm` (nm, vacuum; default 770.108): rest wavelength of the K I D1
-  line. The companion D2 line at 766.7 nm lies inside the saturated O₂ A band.
+  line. The companion D2 line at 766.7 nm lies among strong O₂ A-band lines.
 - `gaussian_hwhm_nm` (nm; 0.002): Gaussian (Doppler) half width at half maximum
   of the Voigt template, for potassium near flame temperatures; far below the
   instrument resolution, so the result is insensitive to it.
 - `lorentz_hwhm_nm` (nm; 0.0075, 0.015, 0.030, 0.045): trial Lorentz half
-  widths. Fire lines are pressure- and self-broadened by an unknown amount, so
+  widths. Fire lines are pressure-broadened and widened by optical thickness
+  (self-absorption) by an unknown amount, so
   the screen tries each width that the fine grid resolves and keeps the best.
 
 Detector support
 - `half_window_nm` (nm; 0.22): half width of the detector interval fitted
-  around the line center, about thirteen OCO-2 pixels on each side: wide
+  around the line center, more than ten OCO-2 pixels on each side: wide
   enough for a baseline, narrow enough for a straight one.
 - `flank_fraction` (fraction of the half-window; 0.5): pixels farther than this
   from the center are flank pixels, which constrain the baseline.
 - `min_flank_pixels` (pixels per side; 2): fewest usable flank pixels on each
   side for a baseline slope that is not an extrapolation.
 - `min_detector_pixels` (pixels; 7): fewest detector pixels of a window for it
-  to be screened (three fitted terms plus the flank and core requirements).
+  to be screened: one more than the two flank pixels per side and two core
+  pixels required below, so the three fitted terms leave residual freedom.
 - `core_sensitivity_fraction` (fraction; 0.25): a pixel above the template's
   half maximum counts as line core if its sensitivity (template divided by
   noise) is at least this fraction of the most sensitive core pixel.
@@ -61,7 +63,8 @@ Detector support
 
 Decision thresholds (signal-to-noise ratio of the fitted area)
 - `min_snr` (σ; 5.0): a candidate needs at least this score. Five σ keeps
-  false alarms negligible over the 10⁵–10⁶ soundings of an orbit.
+  Gaussian false alarms at order one or fewer over the 10⁵–10⁶ soundings of
+  an orbit, before the leave-one-out test.
 - `min_leave_one_out_snr` (σ; 2.0): and at least this score after removing
   the pixel that contributes most, so one pixel never carries a detection.
 - `weak_min_snr` (σ; 2.5), `weak_min_leave_one_out_snr` (σ; 1.5): the same two
@@ -144,8 +147,8 @@ const DEFAULT_POTASSIUM_SCREEN_PARAMETERS = potassium_screen_parameters()
 Screen every fitted sounding for K I D1 emission in its detector residuals
 (run key `detect_potassium_emission = true`, parameters in `[potassium_screen]`).
 """
-struct PotassiumResidualScreen{P<:PotassiumScreenParameters} <: EmissionScreen
-    parameters::P
+struct PotassiumResidualScreen <: EmissionScreen
+    parameters::PotassiumScreenParameters
 end
 PotassiumResidualScreen() = PotassiumResidualScreen(DEFAULT_POTASSIUM_SCREEN_PARAMETERS)
 

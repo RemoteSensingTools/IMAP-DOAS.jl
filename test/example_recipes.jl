@@ -41,11 +41,10 @@ function example_tomls()
     return sort!(found)
 end
 
-example_kind(table) = haskey(table, "recipe_version") ? :recipe : haskey(table, "run_version") ? :run : :auxiliary
-parse_example(::Val{:recipe}, path) = read_recipe(path)
-parse_example(::Val{:run}, path) = read_run(path)
+"""The reader of an example TOML by its version key, or `nothing` for an auxiliary file."""
+example_reader(table) = haskey(table, "recipe_version") ? read_recipe : haskey(table, "run_version") ? read_run : nothing
 
-# One synthetic solar line, as in test/solar.jl; band limits follow the wavenumber ranges of the windows.
+# One synthetic solar line, as in test/solar.jl; the band limits (nm) cover the three windows.
 function write_solar_bands(directory, names_and_ranges)
     line_path = joinpath(directory, "solar_fixture.out")
     write(line_path, @sprintf("%3d%13.6f%9.5f%9.5f%9.5f%9.5f%9.5f%9.5f\n", 56, 12975.0, 0.7, 0.6, 0.08, 0.09, 0.14, 0.13))
@@ -68,19 +67,15 @@ end
 
 @testset "Example recipes and runs parse without their data" begin
     tomls = example_tomls()
-    kinds = Dict(file => example_kind(parsefile(joinpath(EXAMPLES_ROOT, file))) for file in tomls)
+    readers = Dict(file => example_reader(parsefile(joinpath(EXAMPLES_ROOT, file))) for file in tomls)
+    auxiliary = sort!([file for file in tomls if readers[file] === nothing])
     # Every example TOML is a recipe, a run, or a listed auxiliary file.
-    @test sort!([file for file in tomls if kinds[file] === :auxiliary]) == sort!(collect(keys(AUXILIARY_EXAMPLE_TOMLS)))
-    @test count(==(:recipe), values(kinds)) >= 10 && count(==(:run), values(kinds)) >= 12
-    @testset "$file" for file in tomls
-        kinds[file] === :auxiliary && continue
-        if file in SOLAR_SPLINE_EXAMPLES
-            # Its solar bands are placeholders: unparseable in place, checked when staged below.
-            @test_throws SystemError parse_example(Val(kinds[file]), joinpath(EXAMPLES_ROOT, file))
-        else
-            parsed = parse_example(Val(kinds[file]), joinpath(EXAMPLES_ROOT, file))
-            @test parsed isa Union{Recipe,Run}
-        end
+    @test auxiliary == sort!(collect(keys(AUXILIARY_EXAMPLE_TOMLS)))
+    # Examples that need solar spline bands are parsed next to staged bands in the next testset.
+    parsed_in_place = setdiff(tomls, auxiliary, SOLAR_SPLINE_EXAMPLES)
+    @test length(parsed_in_place) >= 20
+    @testset "$file" for file in parsed_in_place
+        @test readers[file](joinpath(EXAMPLES_ROOT, file)) isa Union{Recipe,Run}
     end
 end
 

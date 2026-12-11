@@ -133,7 +133,9 @@ named fields and keep all others, so a field added to one of these types is
 never dropped by a hand-written rebuild. It does not rerun recipe validation,
 so a derived window (fire or screened selection) may switch its emission off
 while keeping the recipe's SIF shape. A `Run` is rebuilt through its checking
-constructor, for example `with_fields(run; output="other.h5", backend=NVIDIA())`.
+constructor, for example `with_fields(run; output="other.h5")`. Every field not
+named is kept, including `sounding_batch_size`: when changing `backend`, also
+pass the batch size wanted there (`default_sounding_batch_size(backend)`).
 Unknown field names throw.
 """
 function with_fields(x::T; overrides...) where T<:Union{Window,State,Recipe,Run}

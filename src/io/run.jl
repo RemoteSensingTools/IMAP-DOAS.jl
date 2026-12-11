@@ -124,8 +124,7 @@ function write_retrieval(r::Run,cache_instrument_response::Bool; measure=unmeasu
                     push!(ids,scene.sounding_id)
                     i = length(ids)
                     # Derived products are evaluated once here and read by every product writer.
-                    potassium = measure(() -> screen_product(screen,scene,results,r.recipe.acceptance,cache_of_screen),
-                                        :potassium_quick)
+                    potassium = timed_screen_product(measure,screen,scene,results,r.recipe.acceptance,cache_of_screen)
                     measure(() -> write_sounding!(f,i,scene,results;prior_sources,recipe=r.recipe,
                                                   products=sounding_products(r.recipe,scene,results,potassium)),:write_sounding)
                     isnothing(checkpoint) || checkpoint_frame!(checkpoint,scene.frame,scene.footprint)
