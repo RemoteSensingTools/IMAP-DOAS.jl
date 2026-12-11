@@ -1,15 +1,54 @@
 """Ordinary Julia array execution."""
 struct CPU end
-"""
-    NVIDIA(; footprint_convolution=false)
 
-Run on CUDA with cuSPARSE detector convolution. Set `footprint_convolution=true`
-to integrate the footprint's tabulated line shape directly in native FP32 batches.
 """
-struct NVIDIA
-    footprint_convolution::Bool
+    DetectorConvolution
+
+How a CUDA run integrates fine-grid spectra over each detector pixel's
+instrument line shape, `y[pixel] = Σₖ R[pixel,k] · spectrum[k]`. The choices
+apply the same operator `R` and differ only in the order of the Float32
+summation, so their results agree to rounding.
+
+To add another, define a subtype, give it a `convolution_name`, add it to
+`BACKENDS` in `src/io/read_recipe.jl`, and add a `backend_response` method for
+`NVIDIA{<:YourConvolution}` that returns the device operator, with a
+`convolve_response!` method for that operator (see `ext/footprint_response.jl`).
+"""
+abstract type DetectorConvolution end
+
+"""
+    SparseConvolution()
+
+Multiply by the response as a cuSPARSE CSR matrix. It handles every response
+(any precision, rows with gaps) and is the default (`backend = "cuda"`).
+"""
+struct SparseConvolution <: DetectorConvolution end
+
+"""
+    FootprintConvolution()
+
+Integrate each pixel's tabulated line shape with a dedicated CUDA kernel
+(`backend = "cuda_footprint"`). It needs a cached native Float32 response whose
+rows each cover one contiguous run of fine samples. Any other response uses
+the sparse product instead, and the product attributes count both (see
+`detector_convolution_counts`).
+"""
+struct FootprintConvolution <: DetectorConvolution end
+
+"""
+    NVIDIA(detector_convolution=SparseConvolution())
+
+Run on CUDA. `detector_convolution` selects how fine-grid spectra are
+integrated over the detector pixels (see [`DetectorConvolution`](@ref)).
+"""
+struct NVIDIA{C<:DetectorConvolution}
+    detector_convolution::C
 end
-NVIDIA(; footprint_convolution=false) = NVIDIA(footprint_convolution)
+NVIDIA() = NVIDIA(SparseConvolution())
+
+"""Label of a detector convolution in product attributes."""
+convolution_name(::SparseConvolution) = "cusparse"
+convolution_name(::FootprintConvolution) = "footprint_kernel"
 
 abstract type StateKind end
 """Multiplicative scale on a gas prior profile."""

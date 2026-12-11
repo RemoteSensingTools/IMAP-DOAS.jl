@@ -201,7 +201,24 @@ backend_response(backend,instrument,response::CachedNativeResponse,λ,d) =
 design_response(backend,w) = design_response(backend,w.w.instrument,w.R,w.λ,w.d)
 design_response(backend,instrument,R,λ,d) = backend_response(backend,instrument,R,λ,d)
 
+"""
+    convolve_response!(out, R, spectra[, trial, nsources])
+
+Integrate fine-grid spectra over the instrument line shape:
+`out[pixel,c] = Σₖ R[pixel,k] · spectra[k,c]`, with `R` the response operator
+returned by `backend_response` (detector pixel × fine sample, rows of unit
+sum, so `out` keeps the radiance units of `spectra`). An operator that can
+skip the settled soundings of a line search adds the five-argument method.
+"""
 convolve_response!(out,R,spectra) = mul!(out,R,spectra)
+"""
+    uses_footprint_kernel(R) -> Bool
+
+Whether the device operator `R` is integrated by the CUDA footprint kernel
+rather than a matrix product. The run counts both kinds in its product
+attributes (`detector_convolution_counts`).
+"""
+uses_footprint_kernel(R) = false
 convolve_response!(out,R,spectra,trial,nsources) = convolve_response!(out,R,spectra)
 
 function window_design(transport::PreparedTransport,w,ids,backend,cols)

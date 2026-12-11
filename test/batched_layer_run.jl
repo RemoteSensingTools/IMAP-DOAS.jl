@@ -8,6 +8,12 @@ include("offline_oco.jl")
 
 """Largest state difference, in posterior σ, between batched device and host layer optics."""
 const BATCHED_RUN_STATE_TOLERANCE = 0.05
+"""
+Largest state difference, in posterior σ, between the footprint kernel and the
+cuSPARSE product. Both integrate the same Float32 weights; only the order of
+the sum over fine samples differs (docs/src/performance.md).
+"""
+const FOOTPRINT_RUN_STATE_TOLERANCE = 0.01
 
 function synthetic_oxygen_absco(path)
     AA = IRun.AA
@@ -79,5 +85,70 @@ end
             fit.status == "converged" || continue
             @test maximum(abs.(candidate[key].state .- fit.state) ./ fit.sd) <= BATCHED_RUN_STATE_TOLERANCE
         end
+    end
+end
+
+"""Run-level product attributes that say which detector convolution was requested and which ran."""
+function convolution_attributes(path)
+    h5open(path) do f
+        a = HDF5.attributes(f)
+        (; requested=read(a["detector_convolution_requested"]),
+           footprint_kernel=read(a["detector_convolution_footprint_kernel_responses"]),
+           cusparse=read(a["detector_convolution_cusparse_responses"]))
+    end
+end
+
+function check_same_fits(candidate,reference,tolerance)
+    @test !isempty(reference) && keys(candidate) == keys(reference)
+    @test count(fit -> fit.status == "converged",values(reference)) > 0
+    for (key,fit) in reference
+        @test candidate[key].status == fit.status
+        fit.status == "converged" || continue
+        @test maximum(abs.(candidate[key].state .- fit.state) ./ fit.sd) <= tolerance
+    end
+end
+
+# End to end: the same native run with `backend = "cuda"` (cuSPARSE product)
+# and `backend = "cuda_footprint"` (footprint kernel). The Float32 run must use
+# the kernel for every cached response and agree with cuSPARSE; the Float64 run
+# cannot use the Float32 kernel and must report that cuSPARSE ran instead.
+@testset "Native run with the footprint convolution kernel" begin
+    mktempdir() do dir
+        l1, met = joinpath(dir,"l1b.h5"), joinpath(dir,"met.h5")
+        ids = offline_l1(l1;frames=2)
+        offline_met(met,ids;reduced=true)
+        recipe_files(dir)
+        # A wavelength shift and an O₂ column scale, so the batched nonlinear solver and its line search run.
+        file = joinpath(dir,"science.toml")
+        recipe = TOML.parsefile(file)
+        delete!(recipe["windows"]["a"],"fixed_gases")
+        recipe["windows"]["a"]["states"] = ["shift","oxygen"]
+        recipe["states"] = Dict(
+            "shift"=>Dict("kind"=>"shift","lower"=>-5.0,"upper"=>5.0,"mean"=>0.0,"sigma"=>1.0),
+            "oxygen"=>Dict("kind"=>"scale","species"=>"O2","mean"=>1.0,"sigma"=>1.0,"lower"=>0.1,"upper"=>3.0))
+        open(io -> TOML.print(io,recipe;sorted=true),file,"w")
+        footprints = collect(1:8)
+        function job(name,backend,precision)
+            config = Dict("run_version"=>1,"recipe"=>"science.toml","output"=>name*".h5","backend"=>backend,
+                          "precision"=>precision,"sounding_batch_size"=>8,
+                          "oco"=>Dict("l1b"=>l1,"met"=>met,"frames"=>[1,2],"footprints"=>footprints,
+                                      "grid_step_nm"=>0.002,"pixel_ranges"=>Dict("a"=>[780,833])))
+            path = joinpath(dir,name*".toml")
+            open(io -> TOML.print(io,config;sorted=true),path,"w")
+            return IRun.read_run(path)
+        end
+        kernel, sparse = job("kernel","cuda_footprint","Float32"), job("sparse","cuda","Float32")
+        @test kernel.backend === NVIDIA(FootprintConvolution()) && sparse.backend === NVIDIA(SparseConvolution())
+        candidate, reference = product_fits(IRun.run_retrieval(kernel)), product_fits(IRun.run_retrieval(sparse))
+        check_same_fits(candidate,reference,FOOTPRINT_RUN_STATE_TOLERANCE)
+        # One cached response per footprint of the single window; all of them ran in the kernel.
+        @test convolution_attributes(kernel.output) == (; requested="footprint_kernel",footprint_kernel=length(footprints),cusparse=0)
+        @test convolution_attributes(sparse.output) == (; requested="cusparse",footprint_kernel=0,cusparse=length(footprints))
+
+        # Float64 responses select cuSPARSE by dispatch; the product says so.
+        fallback, double = job("fallback","cuda_footprint","Float64"), job("double","cuda","Float64")
+        candidate, reference = product_fits(IRun.run_retrieval(fallback)), product_fits(IRun.run_retrieval(double))
+        check_same_fits(candidate,reference,FOOTPRINT_RUN_STATE_TOLERANCE)
+        @test convolution_attributes(fallback.output) == (; requested="footprint_kernel",footprint_kernel=0,cusparse=length(footprints))
     end
 end

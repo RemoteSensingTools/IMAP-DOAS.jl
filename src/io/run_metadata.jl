@@ -102,6 +102,31 @@ function write_input_hashes(a,r)
     return nothing
 end
 
+# Backend choices requested by the run. What a run actually used is counted
+# after its soundings are fitted (`detector_convolution_counts`).
+backend_provenance!(a,::CPU) = nothing
+backend_provenance!(a,backend::NVIDIA) =
+    (a["detector_convolution_requested"] = convolution_name(backend.detector_convolution); nothing)
+
+"""
+    detector_convolution_counts(backend, responses) -> attributes
+
+Count the device responses of a finished run by the operator that integrated
+them: `detector_convolution_footprint_kernel_responses` and
+`detector_convolution_cusparse_responses`. `responses` is the run's cache of
+read-only native responses, one per footprint and window used by a batched
+solve. A `cuda_footprint` run whose responses have gaps therefore reports
+them under cuSPARSE, whatever `detector_convolution_requested` says.
+Soundings fitted one at a time (walking priors) upload their response with
+each fit and are not counted; CPU runs record nothing.
+"""
+detector_convolution_counts(::CPU,responses) = Dict{String,Any}()
+function detector_convolution_counts(::NVIDIA,responses)
+    footprint = count(uses_footprint_kernel,values(responses))
+    return Dict{String,Any}("detector_convolution_footprint_kernel_responses" => footprint,
+                            "detector_convolution_cusparse_responses" => length(responses)-footprint)
+end
+
 function record_run_metadata!(a,r)
     a["package"] = "IMAP-DOAS.jl $(pkgversion(@__MODULE__))"
     write_software_provenance!(a,r)
@@ -125,9 +150,7 @@ function record_run_metadata!(a,r)
     write_input_hashes(a,r)
     isempty(r.fire_sounding_ids) || (a["fire_sounding_ids"] = sort!(collect(r.fire_sounding_ids)))
     a["backend"] = string(nameof(typeof(r.backend)))
-    if r.backend isa NVIDIA
-        a["footprint_convolution_enabled"] = Int(r.backend.footprint_convolution)
-    end
+    backend_provenance!(a,r.backend)
     a["precision"] = string(r.precision)
     if r.detect_potassium_emission
         a["potassium_quick_method"] = "K I D1 matched filter on detector residuals"

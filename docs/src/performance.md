@@ -57,10 +57,17 @@ final posterior use the full set of columns.
 
 The fixed FP32 reduction changes rounding relative to cuSPARSE. Existing
 `backend = "cuda"` runs select cuSPARSE. FP64 and native responses with gaps
-use cuSPARSE automatically. Select `NVIDIA(footprint_convolution=true)` for
-the footprint kernel from Julia.
-The product attribute `footprint_convolution_enabled` records the backend
-preference. Eligibility is determined from the actual response in each batch.
+use cuSPARSE automatically. Select `NVIDIA(FootprintConvolution())` for
+the footprint kernel from Julia; `NVIDIA()` is `NVIDIA(SparseConvolution())`.
+The product attribute `detector_convolution_requested` (`cusparse` or
+`footprint_kernel`) records the backend preference. Eligibility is determined
+from each actual response, so the product also counts what ran:
+`detector_convolution_footprint_kernel_responses` and
+`detector_convolution_cusparse_responses` are the numbers of cached native
+responses (one per footprint and window) integrated by each operator in the
+batched solves. A `cuda_footprint` run with a nonzero cuSPARSE count fell back
+for those responses. Soundings fitted one at a time (walking priors) upload
+their response with each fit and are not counted.
 
 On the L40S, the three-window FP32 retrieval with four warmed workers completed
 the same 12 JJA granules (540,480 sounding slots) in 172.45 s with

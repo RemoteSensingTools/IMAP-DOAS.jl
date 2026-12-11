@@ -7,15 +7,28 @@ import CUDA
     ext = Base.get_extension(IMAPDOAS, :IMAPDOASCUDAExt)
     # Two unequal contiguous supports and one empty row; the first stored weight is zero.
     R = sparse([1,1,1,2,2], [2,3,4,1,2], Float32[0,0.25,0.75,0.6,0.4], 3, 5)
-    function prepare(R, backend=NVIDIA(footprint_convolution=true))
+    function prepare(R, backend=NVIDIA(FootprintConvolution()))
         cached = IMAPDOAS.CachedNativeResponse(R,R)
         IMAPDOAS.backend_response(backend, nothing, cached, axes(R,2), axes(R,1))
     end
     op = prepare(R)
     @test op isa ext.FootprintResponse
-    @test prepare(R, NVIDIA()) isa ext.CuSparseMatrixCSR
-    @test prepare(Float64.(R)) isa ext.CuSparseMatrixCSR
-    @test prepare(sparse([1,1], [1,3], Float32[0.5,0.5], 1,3)) isa ext.CuSparseMatrixCSR
+    @test IMAPDOAS.uses_footprint_kernel(op)
+    @test NVIDIA() === NVIDIA(SparseConvolution())
+    # The sparse request, a Float64 response and a row with a gap use cuSPARSE.
+    gapped = sparse([1,1], [1,3], Float32[0.5,0.5], 1,3)
+    for sparse_operator in (prepare(R, NVIDIA()), prepare(Float64.(R)), prepare(gapped))
+        @test sparse_operator isa ext.CuSparseMatrixCSR
+        @test !IMAPDOAS.uses_footprint_kernel(sparse_operator)
+    end
+    @test ext.contiguous_row_starts(copy(transpose(gapped))) === nothing
+    @test ext.contiguous_row_starts(copy(transpose(R))) == Int32[2,1,1]
+    # The run's "what ran" attributes count the cached operators of each kind.
+    counts = IMAPDOAS.detector_convolution_counts(NVIDIA(FootprintConvolution()),
+                                                  IdDict{Any,Any}(1=>op, 2=>prepare(gapped), 3=>prepare(R)))
+    @test counts["detector_convolution_footprint_kernel_responses"] == 2
+    @test counts["detector_convolution_cusparse_responses"] == 1
+    @test isempty(IMAPDOAS.detector_convolution_counts(CPU(),IdDict{Any,Any}()))
     x = reshape(Float32.(1:60)./19f0,5,12)
     x[2,1] = NaN32        # explicit zero times NaN participates
     x[5,2] = NaN32        # outside every row's support
@@ -29,6 +42,10 @@ import CUDA
     @test full[finite] ≈ reference[finite] rtol=2eps(Float32)
     @test all(iszero,full[3,:])
     @test_throws DimensionMismatch IMAPDOAS.convolve_response!(CUDA.zeros(Float32,2,12),op,spectra)
+    # A Float64 spectrum or output never reaches the Float32 kernel.
+    @test_throws ArgumentError IMAPDOAS.convolve_response!(result,op,CuArray(Float64.(x)))
+    @test_throws ArgumentError IMAPDOAS.convolve_response!(CUDA.zeros(Float64,3,12),op,spectra)
+    @test (@inferred IMAPDOAS.convolve_response!(result,op,spectra)) === result
     # A wide measured row spans multiple warp strides and has a partial final stride.
     wide = sparse(ones(Int,77), 3:79, Float32.(1:77)./3003f0, 1, 81)
     signed = reshape(sin.(Float32.(1:729)),81,9)

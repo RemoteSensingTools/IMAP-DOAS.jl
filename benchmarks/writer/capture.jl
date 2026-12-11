@@ -19,7 +19,7 @@ IM.with_product(f, c::Capture, r) = (f(c); r.output)
 IM.product_attributes(c::Capture) = c.attributes
 # Delivered soundings are not modified afterwards (the columnar writer relies on it too), so no copy is kept.
 IM.write_sounding!(c::Capture, i, scene, results; prior_sources, recipe, products=nothing) = push!(c.soundings, (scene, results))
-IM.finish_product!(c::Capture, recipe, ids, prior_sources, checkpoint) = merge!(c.prior_sources, prior_sources)
+IM.finish_product!(c::Capture, recipe, ids, prior_sources, checkpoint, late_attributes) = merge!(c.prior_sources, prior_sources)
 
 with_product_output(r, product, output) = IM.Run(r.recipe, r.recipe_path, r.scene, output, r.backend, r.precision,
     r.fire_sounding_ids, r.layer_optics, r.sounding_batch_size, r.float32_table_nodes, product)

@@ -1,7 +1,7 @@
 module IMAPDOASCUDAExt
 
 using CUDA: CUDA, CuArray
-using IMAPDOAS: IMAPDOAS, NVIDIA
+using IMAPDOAS: IMAPDOAS, NVIDIA, FootprintConvolution
 using SparseArrays: SparseMatrixCSC, nzrange, nonzeros, rowvals
 
 @static if isdefined(CUDA, :cuSPARSE)

@@ -220,7 +220,7 @@ end
 IMC.with_product(f, c::Delivered, r) = (f(c); r.output)
 IMC.product_attributes(c::Delivered) = Dict{String,Any}()
 IMC.write_sounding!(c::Delivered, i, scene, results; prior_sources, recipe, products) = push!(c.soundings, (scene, results))
-IMC.finish_product!(c::Delivered, recipe, ids, prior_sources, checkpoint) = nothing
+IMC.finish_product!(c::Delivered, recipe, ids, prior_sources, checkpoint, late_attributes) = nothing
 
 """The soundings `run` delivers to its product."""
 function delivered_soundings(run)

@@ -109,6 +109,8 @@ function write_retrieval(r::Run,cache_instrument_response::Bool; measure=unmeasu
             # Device copies of read-only footprint responses serve the chunks of
             # this run only. One entry exists per cached footprint and window.
             responses = IdDict{Any,Any}()
+            # Run-level attributes known only after the soundings are fitted.
+            late_attributes = Dict{String,Any}()
             # Chunk fits report their own stages; an outer timer would count them twice.
             # One fitting task fits the chunks in order, so it alone uses this memory.
             chunk_first_guess = first_guess_memory(r.recipe)
@@ -128,9 +130,11 @@ function write_retrieval(r::Run,cache_instrument_response::Bool; measure=unmeasu
                     isnothing(checkpoint) || checkpoint_frame!(checkpoint,scene.frame,scene.footprint)
                 end
             finally
+                # Record which operator integrated each cached response before releasing them.
+                merge!(late_attributes,detector_convolution_counts(r.backend,responses))
                 empty!(responses)
             end
-            finish_product!(f,r.recipe,ids,prior_sources,checkpoint)
+            finish_product!(f,r.recipe,ids,prior_sources,checkpoint,late_attributes)
     end
     r.output
 end

@@ -5,7 +5,8 @@
 #   record_product_metadata!(sink, run) run-level metadata (provenance, conventions, continuum windows);
 #                                       by default the run metadata in `product_attributes(sink)`
 #   write_sounding!(sink, i, scene, results; prior_sources, recipe, products)
-#   finish_product!(sink, recipe, ids, prior_sources, checkpoint)
+#   finish_product!(sink, recipe, ids, prior_sources, checkpoint, late_attributes)
+#                                       `late_attributes` are run-level attributes known only after the fits
 #
 # A new output is a new `ProductOutput` type with these methods.
 
@@ -36,8 +37,11 @@ function write_sounding!(f::File, i, scene, results; prior_sources, recipe,
         close(parent)
     end
 end
-function finish_product!(f::File, recipe, ids, prior_sources, checkpoint)
+function finish_product!(f::File, recipe, ids, prior_sources, checkpoint, late_attributes=Dict{String,Any}())
     write_prior_index(f, recipe, ids, prior_sources)
+    for (key, value) in late_attributes
+        attributes(f)[key] = value
+    end
     isnothing(checkpoint) || write_sequence_checkpoint(f, checkpoint)
     return nothing
 end
@@ -307,10 +311,10 @@ end
 
 #### Finishing
 
-function finish_product!(s::ColumnarSink, recipe, ids, prior_sources, checkpoint)
-    late = Dict{String,Any}("prior_audit_version" => COLUMNAR_PRIOR_AUDIT_VERSION,
+function finish_product!(s::ColumnarSink, recipe, ids, prior_sources, checkpoint, late_attributes=Dict{String,Any}())
+    late = merge(late_attributes, Dict{String,Any}("prior_audit_version" => COLUMNAR_PRIOR_AUDIT_VERSION,
         "prior_audit_sources" => sort!(collect(keys(prior_sources)); by=k -> prior_sources[k]),
-        "prior_audit_rules_toml" => sprint(io -> TOML.print(io, Dict(st.id => prior_rule(st) for st in recipe.states); sorted=true)))
+        "prior_audit_rules_toml" => sprint(io -> TOML.print(io, Dict(st.id => prior_rule(st) for st in recipe.states); sorted=true))))
     merge!(late, checkpoint_attributes(checkpoint, s.attributes))
     finish_columns!(s, late)
 end

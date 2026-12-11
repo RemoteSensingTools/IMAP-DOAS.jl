@@ -17,7 +17,7 @@ import Dates
 # Loaded for its RetrievalIO extension: Blosc codecs for Zarr products.
 import Blosc
 
-export RetrievalModel, Recipe, Window, State, Run, CPU, NVIDIA, read_recipe, read_run, inspect,
+export RetrievalModel, Recipe, Window, State, Run, CPU, NVIDIA, DetectorConvolution, SparseConvolution, FootprintConvolution, read_recipe, read_run, inspect,
     AnalyticJacobian, FiniteDifferenceJacobian, FitAcceptance, ConvergedOnly, DecrementBounded, ReducedChi2Ceiling, AbstractFirstGuess, RecipeFirstGuess, PreviousFootprintMedian, SpectralInterpolant, LinearInterpolant, CatmullRomInterpolant,
     ContinuumModel, continuum_model, fitted_continuum, fitted_continuum_sigma, ContinuumOnly, WithFluorescence, WithinWindow, Extrapolate,
     WavelengthCoordinate, DetectorCoordinate,
