@@ -87,6 +87,11 @@ AfterILS
 PotassiumLine
 SpikeEOFPolicy
 PotassiumDetection
+EmissionScreen
+NoEmissionScreen
+PotassiumResidualScreen
+PotassiumScreenParameters
+potassium_screen_parameters
 NoEmission
 ApparentSIF
 SurfaceSIF
@@ -277,6 +282,9 @@ transport_evaluator
 transport_name
 CPU
 NVIDIA
+DetectorConvolution
+SparseConvolution
+FootprintConvolution
 PreparedSolar
 ToonSolar
 TabulatedSolar

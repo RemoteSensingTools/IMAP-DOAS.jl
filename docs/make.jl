@@ -38,6 +38,10 @@ function stage_guide!(dest, source, pages)
         startswith(target, r"^([a-zA-Z][a-zA-Z0-9+.-]*:|#)") && return link
         path, anchor = first(split(target, '#')), last(split(target, '#'; limit=2))
         file = normpath(joinpath(dirname(source), path))
+        # A link into a sibling checkout (another repository) cannot be checked in a
+        # fresh clone; its path is shown as written. Links inside this repository must exist.
+        inside = startswith(file, joinpath(REPOSITORY, ""))
+        inside || return "$label (`$target`, outside this repository)"
         ispath(file) || error("Broken checkout link in $source: $target")
         if haskey(pages, file)
             suffix = occursin('#', target) ? "#" * anchor : ""
