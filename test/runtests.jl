@@ -114,6 +114,7 @@ include("analytic_jacobian.jl")
     check_stacked_jacobian(CPU())
     check_stacked_jacobian(CPU();precision=Float32)
 end
+include("trial_design.jl")
 @testset "Historical 757 nm log-radiance retrieval" begin
     check_historical_sif(CPU())
     check_historical_sif(CPU();precision=Float32)
