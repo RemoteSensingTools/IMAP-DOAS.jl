@@ -72,7 +72,8 @@ if abspath(PROGRAM_FILE) == @__FILE__
     if isempty(ARGS)
         mktempdir() do dir
             run = read_run(RUN)
-            job = Run(run.recipe, run.recipe_path, run.scene, joinpath(dir, "reference.h5"), CPU(), Float64)
+            job = IMAPDOAS.with_fields(run; output=joinpath(dir, "reference.h5"), backend=CPU(), precision=Float64,
+                                       sounding_batch_size=IMAPDOAS.default_sounding_batch_size(CPU()))
             record(run_retrieval(job))
         end
     else

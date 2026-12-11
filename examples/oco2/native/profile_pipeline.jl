@@ -40,7 +40,7 @@ function profile_pipeline(warm, job; repeats=3, keep=false)
     # format. Each trial owns its output directory and any companion products.
     function temporary_run(r;kw...)
         mktempdir(mkpath(dirname(r.output))) do dir
-            trial = IMAPDOAS.rebuilt(r,(output=joinpath(dir,basename(r.output)),))
+            trial = IMAPDOAS.with_fields(r;output=joinpath(dir,basename(r.output)))
             return run_timed(trial;kw...)
         end
     end

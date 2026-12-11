@@ -225,8 +225,7 @@ IMC.finish_product!(c::Delivered, recipe, ids, prior_sources, checkpoint, late_a
 """The soundings `run` delivers to its product."""
 function delivered_soundings(run)
     c = Delivered(Any[])
-    IMC.run_retrieval(IMC.Run(run.recipe, run.recipe_path, run.scene, run.output * ".unused", run.backend, run.precision,
-        run.fire_sounding_ids, run.layer_optics, run.sounding_batch_size, run.float32_table_nodes, c))
+    IMC.run_retrieval(IMC.with_fields(run; output=run.output * ".unused", product=c))
     return c.soundings
 end
 

@@ -7,8 +7,7 @@ using Test
 # Exercise the production writer as well as the in-memory forward model.
 function read_product(run)
     mktempdir() do tmp
-        job = Run(run.recipe, run.recipe_path, run.scene, joinpath(tmp, "result.h5"),
-                  run.backend, run.precision)
+        job = IMAPDOAS.with_fields(run; output=joinpath(tmp, "result.h5"))
         h5open(run_retrieval(job), "r") do file
             group = file["soundings/1/band1/1"]
             products = Dict{String,NamedTuple}()

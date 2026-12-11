@@ -128,17 +128,24 @@ end
 """
     with_fields(x; overrides...)
 
-The internal copy constructor of `Window`, `State` and `Recipe`: replace the
-named fields and keep all others. It does not rerun recipe validation, so a
-derived window (fire or screened selection) may switch its emission off while
-keeping the recipe's SIF shape. Unknown field names throw.
+The copy constructor of `Window`, `State`, `Recipe` and `Run`: replace the
+named fields and keep all others, so a field added to one of these types is
+never dropped by a hand-written rebuild. It does not rerun recipe validation,
+so a derived window (fire or screened selection) may switch its emission off
+while keeping the recipe's SIF shape. A `Run` is rebuilt through its checking
+constructor, for example `with_fields(run; output="other.h5", backend=NVIDIA())`.
+Unknown field names throw.
 """
-function with_fields(x::T; overrides...) where T<:Union{Window,State,Recipe}
+function with_fields(x::T; overrides...) where T<:Union{Window,State,Recipe,Run}
     unknown = setdiff(keys(overrides),fieldnames(T))
     isempty(unknown) || throw(ArgumentError("$(nameof(T)) has no field $(join(unknown,", "))"))
     return rebuilt(x,values(overrides))
 end
-# Unrolled per type and override set, so a rebuilt window stays inferable.
+# A generated function, because the rebuilt type must be inferable: windows are
+# rebuilt per sounding (`with_fields(window; emission, potassium)` is checked
+# with `@inferred` in test/prepared_retrieval.jl), and a loop over field names
+# at run time would return an abstractly typed window. The body is one
+# constructor call with each field taken from `overrides` or from `x`.
 @generated function rebuilt(x::T,overrides::NamedTuple{N}) where {T,N}
     fields = [f in N ? :(getfield(overrides,$(QuoteNode(f)))) : :(getfield(x,$(QuoteNode(f)))) for f in fieldnames(T)]
     return :($(Base.typename(T).wrapper)($(fields...)))

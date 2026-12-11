@@ -4,8 +4,9 @@ using IMAPDOAS, InstrumentOperator, LinearAlgebra, Statistics
 function benchmark_native(warm, job; stream=false)
     BLAS.set_num_threads(1)
     mktempdir() do dir
-        run_retrieval(Run(warm.recipe,warm.recipe_path,warm.scene,joinpath(dir,"warm.h5"),
-                          job.backend,job.precision,warm.fire_sounding_ids))
+        # The warm-up keeps its own inputs and takes every execution setting of the timed run.
+        run_retrieval(IMAPDOAS.with_fields(job;recipe=warm.recipe,recipe_path=warm.recipe_path,scene=warm.scene,
+                                           fire_sounding_ids=warm.fire_sounding_ids,output=joinpath(dir,"warm.h5")))
     end
     GC.gc()
     if stream

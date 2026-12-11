@@ -67,11 +67,17 @@ function compare_backends(label, run)
     end
 end
 
+# A copy of `run` on another backend and precision with that backend's default
+# batch size; every other field of the run (fire IDs, layer optics, product,
+# emission screen) is kept.
+on_backend(run, backend, precision; overrides...) =
+    IMAPDOAS.with_fields(run; backend, precision, sounding_batch_size=IMAPDOAS.default_sounding_batch_size(backend), overrides...)
+
 function compare_float32(label, run)
-    cpu64 = Run(run.recipe, run.recipe_path,run.scene,run.output,CPU(),Float64)
+    cpu64 = on_backend(run,CPU(),Float64)
     baseline = retrieve_batch(run.recipe,prepare(cpu64); backend=CPU())
     for backend in (CPU(),NVIDIA())
-        candidate = Run(run.recipe, run.recipe_path,run.scene,run.output,backend,Float32)
+        candidate = on_backend(run,backend,Float32)
         scenes = prepare(candidate)
         actual = retrieve_batch(run.recipe,scenes;backend)
         maxstate = maxcov = maxak = maxmodel = maxchi = 0.0
@@ -162,7 +168,7 @@ end
     end
     @testset "Native HITRAN line-by-line GPU preparation" begin
         run = read_run(joinpath(EXAMPLES,"spectroscopy","run.toml"))
-        job = Run(run.recipe,run.recipe_path,run.scene,run.output,NVIDIA(),Float64)
+        job = on_backend(run,NVIDIA(),Float64)
         scene = only(prepare(job))
         fit = only(only(retrieve(job.recipe,scene;backend=NVIDIA())).fits)
         @test fit.status == :converged
@@ -177,7 +183,7 @@ end
             run = read_run(joinpath(EXAMPLES,"methanesat",file))
             compare_backends("MethaneSAT $(basename(run.scene))",run)
             compare_float32("MethaneSAT $(basename(run.scene))",run)
-            verify(Run(run.recipe,run.recipe_path,run.scene,run.output,NVIDIA(),run.precision))
+            verify(on_backend(run,NVIDIA(),run.precision))
         end
     end
     @testset "OCO-2" begin
@@ -189,7 +195,7 @@ end
         settings = parsefile(joinpath(EXAMPLES,"oco2","potassium_fp4.toml"))
         science["windows"]["w770"]["potassium"] = merge(settings["windows"]["w770"]["potassium"],Dict("fire_only"=>false))
         line_recipe = Recipe(science;directory=dirname(run.recipe_path))
-        compare_backends("OCO-2 K I D1",Run(line_recipe,run.recipe_path,run.scene,run.output,NVIDIA(),Float64))
+        compare_backends("OCO-2 K I D1",on_backend(run,NVIDIA(),Float64;recipe=line_recipe))
         # The golden reference is the original solver: finite-difference Jacobians
         # and linear spectral interpolation.
         reference = parsefile(run.recipe_path)
@@ -197,11 +203,11 @@ end
         reference["spectral_interpolation"] = "linear"
         golden = Recipe(reference;directory=dirname(run.recipe_path))
         mktempdir() do tmp
-            result = Run(golden,run.recipe_path,run.scene,joinpath(tmp,"result.h5"),NVIDIA(),run.precision)
+            result = on_backend(run,NVIDIA(),run.precision;recipe=golden,output=joinpath(tmp,"result.h5"))
             OCO2GoldenCheck.compare_golden(result.scene,run_retrieval(result))
             # The default solver (analytic Jacobians, Catmull–Rom) against its
             # recorded CPU Float64 fits.
-            default = Run(run.recipe,run.recipe_path,run.scene,joinpath(tmp,"default.h5"),NVIDIA(),run.precision)
+            default = on_backend(run,NVIDIA(),run.precision;output=joinpath(tmp,"default.h5"))
             @test isfinite(OCO2GoldenCheck.compare_reference(run_retrieval(default)))
         end
     end
