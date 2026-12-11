@@ -8,6 +8,8 @@ using TOML: parsefile
 include("test_groups.jl")
 
 include("quality.jl")
+include("source_references.jl")
+include("example_recipes.jl")
 include("acceptance.jl")
 @testset "Fit acceptance and bound flags" begin
     check_fit_acceptance()

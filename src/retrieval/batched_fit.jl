@@ -28,7 +28,7 @@ end
 shares_sampling(a::Tuple,b::Tuple) = all(map(shares_sampling,a,b))
 
 # A transport model joins stacked fits by adding a `stackable` method and a
-# matching `stacked_window_design` method (see forward.jl).
+# matching `stacked_window_design` method (see `src/forward_model/window_design.jl`).
 stackable(transport) = false
 stackable(::NonScattering) = true
 

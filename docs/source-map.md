@@ -5,6 +5,7 @@ An IMAP-DOAS fit starts with a typed model and an observation. Preparation puts 
 | What to read or change | Where to start |
 | --- | --- |
 | Physical choices and typed constructors | [Window and state components](../src/model/components.jl), [model assembly](../src/model/assembly.jl) |
+| Named technical constants and default science parameters | [Constants](../src/numerics/constants.jl), [potassium screen defaults](../src/parameters/potassium_screen.toml) |
 | TOML, prepared scenes, and native OCO L1B/Met | [Input and output](../src/io), [OCO file reader](../ext/oco/reader.jl) |
 | Solar spectra and gas cross sections | [Spectroscopy](../src/spectroscopy), [file-backed sources](../src/io/spectroscopy_sources.jl) |
 | Generic interpolation and polynomial bases | [Numerical utilities](../src/numerics) |
@@ -12,6 +13,7 @@ An IMAP-DOAS fit starts with a typed model and an observation. Preparation puts 
 | Derivatives with respect to the fitted state | [Fine-grid derivatives](../src/jacobians/radiance_derivatives.jl), [detector Jacobian](../src/jacobians/detector_jacobian.jl) |
 | Likelihood, fitted state, and fit acceptance | [Fit space](../src/retrieval/fit_space.jl), [retrieval](../src/retrieval/fit.jl), [batched fitting](../src/retrieval/batched_fit.jl) |
 | Continuum, column ratios, and model comparisons | [Diagnostics](../src/diagnostics) |
+| Residual screen for K I fire emission and per-sounding derived products | [Quick potassium screen](../src/retrieval/quick_potassium.jl), [sounding products](../src/diagnostics/sounding_products.jl) |
 | Product layout, metadata, and writing | [Product writers](../src/io/writers), [run orchestration](../src/io/run.jl) |
 
 ## Prepare vertical optical depths
@@ -78,3 +80,21 @@ The [fine-grid derivative methods](../src/jacobians/radiance_derivatives.jl) sha
 Follow the types first. Window and state policies are resolved during preparation, so the fine-grid kernels dispatch on concrete choices. KernelAbstractions supplies the CPU and CUDA launch and indexing macros. The scalar radiance and derivative methods are ordinary Julia. A batch stacks soundings along a trailing dimension and reuses the response and buffers where they are shared. See [CPU and GPU execution](src/performance.md) for the data layout and the consequences of changing arithmetic order.
 
 To add a state, start with its physical units, prior coordinate, and derivative. Read [state terms](../src/forward_model/state_terms.jl) for how the state maps into the forward and Jacobian kernels. To replace the non-scattering transport itself, follow the [transport interface](src/transport.md). File formats and provenance belong at the I/O boundary.
+
+## Where each choice is made
+
+Behaviour is selected by the type of a component, never by a flag or a label. Each decision has one generic function whose methods sit next to each other, so reading that function shows every option. Labels (TOML strings, product attributes) are converted at the file boundary only.
+
+| Decision | Types | Generic function and file |
+| --- | --- | --- |
+| Where emitted light originates | `NoEmission`, `ApparentSIF`, `SurfaceSIF` | `emitted`, `emission_bracket`, `emission_basis!` in [radiance.jl](../src/forward_model/radiance.jl); `emission_context` in [radiance_derivatives.jl](../src/jacobians/radiance_derivatives.jl) |
+| Separate surface column under a fitted reflector | prepared array or `nothing` | `surface_depth` in [radiance.jl](../src/forward_model/radiance.jl); `surface_depth_change`, `surface_slope` in [radiance_derivatives.jl](../src/jacobians/radiance_derivatives.jl) |
+| K I emission line in the forward model | `PotassiumLine` or `nothing` | `line_basis!` in [radiance.jl](../src/forward_model/radiance.jl); `line_context` in [radiance_derivatives.jl](../src/jacobians/radiance_derivatives.jl) |
+| Derivative of each fitted state | `RadianceTerm` subtypes | `radiance_derivative` in [radiance_derivatives.jl](../src/jacobians/radiance_derivatives.jl) |
+| Detector convolution on CUDA | `NVIDIA{SparseConvolution}`, `NVIDIA{FootprintConvolution}` | `backend_response`, `convolve_response!` in [window_design.jl](../src/forward_model/window_design.jl) and [footprint_response.jl](../ext/footprint_response.jl) |
+| Who may overwrite a provider's cross sections | `CallerOwnsSections`, `ProviderOwnsSections` | `section_ownership` in [cross_sections.jl](../src/spectroscopy/cross_sections.jl); `float32_depth_storage` in [layer_optical_depth.jl](../src/spectroscopy/layer_optical_depth.jl) |
+| Residual screen of a run | `NoEmissionScreen`, `PotassiumResidualScreen` | `screen_cache` in [quick_potassium.jl](../src/retrieval/quick_potassium.jl); `screen_product` in [sounding_products.jl](../src/diagnostics/sounding_products.jl); `screen_provenance!` in [run_metadata.jl](../src/io/run_metadata.jl); `screen_columns` in [columns.jl](../src/io/writers/columns.jl) |
+| Outcome of the K I screen | `PotassiumInsufficientData`, `PotassiumNotDetected`, `PotassiumWeakCandidate`, `PotassiumCandidate` | `status_label`, `status_rank`, `emission_flag` in [quick_potassium.jl](../src/retrieval/quick_potassium.jl) |
+| Scratch memory per preparation worker | `BatchedLayerOptics` or other layer optics | `preparation_slots` in [IMAPDOASInstrumentOperatorExt.jl](../ext/IMAPDOASInstrumentOperatorExt.jl) |
+
+Science thresholds live in TOML with a typed parameter struct that documents every value (`PotassiumScreenParameters`). Technical constants (kernel launch shapes, numerical tolerances) are named in [constants.jl](../src/numerics/constants.jl) with one line of justification each.

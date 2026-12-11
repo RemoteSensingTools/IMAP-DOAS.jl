@@ -95,7 +95,7 @@ encoding_attributes(e::Enumeration) = Pair{String,Any}["flag_values" => UInt8.(0
                                                      "flag_meanings" => join(e.meanings, " ")]
 
 
-# Enumerations whose labels come from the solver tables in retrieval.jl.
+# Enumerations whose labels come from the solver tables in `src/retrieval/fit.jl`.
 solver_labels(table) = [String(table[k]) for k in sort!(collect(keys(table)); by=Int)]
 fit_status_enumeration() = Enumeration(solver_labels(batch_status_names))
 stop_criterion_enumeration() = Enumeration(solver_labels(batch_criterion_names))
@@ -267,7 +267,7 @@ function group_states(recipe, ws)
 end
 
 const CONTINUUM_TERM_KIND = "continuum_polynomial"
-"""Units of generated linear coefficients other than continuum polynomials (`result` in retrieval.jl)."""
+"""Units of generated linear coefficients other than continuum polynomials (`result` in `src/retrieval/fit.jl`)."""
 const LINEAR_TERM_UNITS = Dict("potassium_area" => "radiance_nm")
 const DEFAULT_LINEAR_UNIT = "radiance_coefficient"
 continuum_unit(::RadianceSpace) = DEFAULT_LINEAR_UNIT
