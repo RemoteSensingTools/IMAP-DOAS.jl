@@ -9,22 +9,36 @@ include("offline_oco.jl")
         ids = offline_l1(l1; frames=2)
         offline_met(met, ids; reduced=true)
         recipe_files(dir)
-        function job(name, screen, format)
-            config = Dict("run_version" => 1, "recipe" => "science.toml", "output" => name,
+        function job(name, screen, format; overrides=nothing)
+            config = Dict{String,Any}("run_version" => 1, "recipe" => "science.toml", "output" => name,
                           "detect_potassium_emission" => screen,
                           "sounding_batch_size" => 2,
                           "product" => Dict("format" => format),
                           "oco" => Dict("l1b" => l1, "met" => met, "footprints" => [1,8],
                                         "frames" => [1,2], "grid_step_nm" => 0.003,
                                         "pixel_ranges" => Dict("a" => [780,833])))
+            isnothing(overrides) || (config["potassium_screen"] = overrides)
             path = joinpath(dir, name*".toml")
             open(io -> TOML.print(io,config),path,"w")
             return read_run(path)
         end
         @test_throws "must be a boolean" job("bad.nc",1,"netcdf")
         enabled = job("screen.nc",true,"netcdf")
-        @test enabled.detect_potassium_emission
-        @test I.rebuilt(enabled,(;output="rebuild.nc")).detect_potassium_emission
+        @test enabled.emission_screen === PotassiumResidualScreen()
+        @test job("control-type.nc",false,"netcdf").emission_screen === NoEmissionScreen()
+        # A rebuilt run keeps its screen and every other field.
+        rebuilt = I.with_fields(enabled;output="rebuild.nc")
+        @test rebuilt.emission_screen === enabled.emission_screen && rebuilt.output == "rebuild.nc"
+        @test all(k -> k === :output || getfield(rebuilt,k) === getfield(enabled,k),fieldnames(typeof(enabled)))
+        @test_throws ArgumentError I.with_fields(enabled;colour="red")
+        @test_throws ArgumentError I.with_fields(enabled;sounding_batch_size=0)
+        # Run parameters override single defaults, and are validated when the run is read.
+        tuned = job("tuned.nc",true,"netcdf";overrides=Dict("min_snr"=>6.5,"weak_min_snr"=>3.0))
+        @test tuned.emission_screen.parameters.min_snr == 6.5 && tuned.emission_screen.parameters.weak_min_snr == 3.0
+        @test tuned.emission_screen.parameters.half_window_nm == I.DEFAULT_POTASSIUM_SCREEN_PARAMETERS.half_window_nm
+        @test_throws "run.potassium_screen" job("bad-key.nc",true,"netcdf";overrides=Dict("snr"=>6.5))
+        @test_throws "run.potassium_screen.min_snr" job("bad-value.nc",true,"netcdf";overrides=Dict("min_snr"=>-1))
+        @test_throws "requires detect_potassium_emission" job("orphan.nc",false,"netcdf";overrides=Dict("min_snr"=>6.5))
 
         off = run_retrieval(job("control.nc",false,"netcdf"))
         on = run_retrieval(enabled)
@@ -32,7 +46,10 @@ include("offline_oco.jl")
         read_col(path,name) = RetrievalIO.read_variable(RetrievalIO.CDF5(),path,name)
         header = RetrievalIO.read_classic_header(on)
         @test header.attributes["schema_violation_count"] == 0
-        @test header.attributes["potassium_quick_center_nm"] == I.QUICK_POTASSIUM_CENTER_NM
+        @test header.attributes["potassium_quick_center_nm"] == 770.108
+        @test header.attributes["potassium_quick_min_snr"] == 5.0
+        @test header.attributes["potassium_quick_core_sensitivity_fraction"] == 0.25
+        @test !haskey(RetrievalIO.read_classic_header(off).attributes,"potassium_quick_min_snr")
         @test read_col(on,"row_written") == ones(UInt8,4)
         @test read_col(on,"sounding_id") == vec(ids[[1,8],:])
         @test I.quick_potassium_flag(I.quick_potassium_insufficient()) === nothing

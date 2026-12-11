@@ -213,6 +213,34 @@ templates. For shift-only native fits, the screen caches convolved templates
 by footprint at 0.5 pm intervals. It evaluates the exact profile for more
 general wavelength calibration and near screening cutoffs.
 
+The line position, template widths, detector support and thresholds above are
+the defaults of `src/parameters/potassium_screen.toml`, which names every
+parameter. A run overrides single values in a `[potassium_screen]` table; the
+table needs `detect_potassium_emission = true`, and unknown keys are errors.
+The product records the values used.
+
+```toml
+detect_potassium_emission = true
+
+[potassium_screen]
+min_snr = 6.0
+lorentz_hwhm_nm = [0.0075, 0.015, 0.030]
+```
+
+| Key | Default | Meaning |
+| --- | --- | --- |
+| `center_nm` | 770.108 | Vacuum rest wavelength of K I D1 |
+| `gaussian_hwhm_nm` | 0.002 | Gaussian (thermal) half-width of the emission template |
+| `lorentz_hwhm_nm` | 0.0075, 0.015, 0.030, 0.045 | Lorentz half-widths tried, one template each |
+| `half_window_nm` | 0.22 | Half-width of the detector interval fitted around the line |
+| `flank_fraction` | 0.5 | Pixels farther from the line than this fraction of the half-window are flank pixels, which constrain the baseline |
+| `min_flank_pixels` | 2 | Usable flank pixels required on each side |
+| `min_detector_pixels` | 7 | Fewest detector pixels of a window for it to be screened |
+| `core_sensitivity_fraction` | 0.25 | A pixel above the template's half maximum is a usable core pixel when its sensitivity (template over noise) reaches this fraction of the most sensitive core pixel |
+| `min_core_pixels` | 2 | Usable core pixels required |
+| `min_snr`, `min_leave_one_out_snr` | 5.0, 2.0 | Candidate: score, and score without the strongest positive pixel |
+| `weak_min_snr`, `weak_min_leave_one_out_snr` | 2.5, 1.5 | Weak candidate: the same two scores |
+
 Rejected scenes, scenes with multiple spectra in one row and scenes with
 insufficient usable data or spectral coverage receive an `insufficient_data`
 status. See the [product fields](products.md#Quick-potassium-screen).

@@ -31,3 +31,37 @@ const CUDA_MAX_GRID_ROWS = 65535
 """Largest fine-grid length or stored weight count of a footprint response:
 the kernel indexes with `Int32` and steps one warp past the last weight."""
 const FOOTPRINT_MAX_INDEX = typemax(Int32) - CUDA_WARP_LANES
+
+# Technical constants of the quick K I D1 residual screen
+# (`src/retrieval/quick_potassium.jl`). They bound numerical work and
+# approximation error; the science thresholds are `PotassiumScreenParameters`.
+
+"""Terms fitted to the local residual: baseline offset, baseline slope and line area.
+The matched filter needs more usable pixels than this, and its χ² has `n - 3` degrees of freedom."""
+const QUICK_POTASSIUM_FITTED_TERMS = 3
+"""Smallest factor applied to the formal area variance: a residual scatter below
+the supplied detector noise never makes the line look more significant than that noise allows."""
+const QUICK_POTASSIUM_MIN_VARIANCE_SCALE = 1.0
+"""A core pixel counts only if its weight exceeds this fraction of the mean flank
+weight, so a pixel whose noise was inflated by many orders of magnitude (spike
+downweighting) is not counted as line-core support."""
+const QUICK_POTASSIUM_MIN_RELATIVE_WEIGHT = 1e-10
+"""Bisection steps that invert a quadratic or higher wavelength calibration for
+the line center: 2⁻³² of the detector range, far below a fine-grid cell."""
+const QUICK_POTASSIUM_BISECTION_STEPS = 32
+"""Extra detector range (nm) of a cached per-footprint template beyond the fit
+half-window, so one template serves soundings whose line center moved by up to
+this much through Doppler shift and fitted wavelength shift."""
+const QUICK_POTASSIUM_CACHE_MARGIN_NM = 0.08
+"""Line-center spacing (nm) of the cached detector-convolved profiles; profiles
+are interpolated linearly between these centers (four per 0.002 nm fine cell)."""
+const QUICK_POTASSIUM_BANK_STEP_NM = 0.0005
+"""Largest |telluric Doppler factor − 1| for which cached profiles are used: they
+are built for a unit factor, and beyond this the line-width stretch is evaluated exactly."""
+const QUICK_POTASSIUM_BANK_DOPPLER_LIMIT = 5e-5
+"""An interpolated profile within this fraction of its peak of a core-membership
+boundary (half maximum, or the minimum core sensitivity) is replaced by the exact profile."""
+const QUICK_POTASSIUM_BANK_PROFILE_TOLERANCE = 0.0005
+"""An interpolated-profile score within this many σ of a decision threshold is
+recomputed with the exact profile, so the bank never changes a status."""
+const QUICK_POTASSIUM_BANK_SNR_TOLERANCE = 0.01

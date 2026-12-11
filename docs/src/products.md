@@ -154,8 +154,10 @@ writes one K I D1 diagnostic per sounding even with `spectra = "none"`.
 | `potassium_quick_core_pixels` | Number of usable detector channels in the line core |
 
 The HDF5 sounding product stores the same diagnostics under
-`soundings/<row>/potassium_quick`. The product carries the line center,
-template settings and screening threshold as run attributes.
+`soundings/<row>/potassium_quick`. The product carries every screen parameter
+used as a run attribute `potassium_quick_<name>` (line center, template
+widths, detector support and both threshold tiers; see the
+[run option](recipes.md#Quick-potassium-emission-diagnostic)).
 
 **Values that do not fit their declaration are errors.** A state the group
 does not declare, more pixels than a window's capacity, an integer out of

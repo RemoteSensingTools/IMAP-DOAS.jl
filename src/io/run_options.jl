@@ -39,6 +39,21 @@ const LAYER_OPTICS = Dict("full_layers" => FullLayerOptics(),
                           "batched_layer_sums" => BatchedLayerOptics())
 
 """
+    EmissionScreen
+
+Optional diagnostic that a run evaluates on each fitted sounding's residuals
+without changing the fit. `Run.emission_screen` holds one. To add a screen,
+define a subtype carrying its parameters, with methods of `screen_cache`,
+`screen_product` (the per-sounding evaluation, `sounding_products.jl`),
+`screen_provenance!` (run attributes, `run_metadata.jl`) and `screen_columns`
+(columnar product, `writers/columns.jl`).
+"""
+abstract type EmissionScreen end
+
+"""No residual screen (the default)."""
+struct NoEmissionScreen <: EmissionScreen end
+
+"""
 Default number of independently prepared soundings fitted by one batched MAP
 solve on CUDA (run key `sounding_batch_size`). Each solve then evaluates all
 soundings' forward models and normal equations in parallel instead of one
@@ -72,9 +87,11 @@ end
 Resolved recipe, scene, destination, precision, backend and optical-depth method
 for one calculation. `sounding_batch_size` is the largest number of independent
 soundings fitted by one batched solve. Recipes with walking priors always fit
-one sounding at a time in acquisition order.
+one sounding at a time in acquisition order. `emission_screen` is the optional
+residual diagnostic evaluated on every fitted sounding ([`EmissionScreen`](@ref)).
+Derive a changed copy with `with_fields(run; output=…)`, which keeps every other field.
 """
-struct Run{R,B,T,S,O<:AbstractLayerOptics,N<:TableNodePolicy,P<:ProductOutput}
+struct Run{R,B,T,S,O<:AbstractLayerOptics,N<:TableNodePolicy,P<:ProductOutput,E<:EmissionScreen}
     recipe::R
     recipe_path::Union{Nothing,String}
     scene::S
@@ -86,12 +103,12 @@ struct Run{R,B,T,S,O<:AbstractLayerOptics,N<:TableNodePolicy,P<:ProductOutput}
     sounding_batch_size::Int
     float32_table_nodes::N
     product::P
-    detect_potassium_emission::Bool
+    emission_screen::E
     function Run(recipe::R, recipe_path, scene::S, output, backend::B, precision::Type{T}, ids, layer_optics::O,
                  sounding_batch_size, float32_table_nodes::N=WarnTableNodes(),
-                 product::P=SoundingGroupsHDF5(), detect_potassium_emission::Bool=false) where {R,B,T,S,O<:AbstractLayerOptics,N<:TableNodePolicy,P<:ProductOutput}
-        return new{R,B,T,S,O,N,P}(recipe,recipe_path,scene,output,backend,precision,ids,layer_optics,
-                              checked_sounding_batch_size(sounding_batch_size),float32_table_nodes,product,detect_potassium_emission)
+                 product::P=SoundingGroupsHDF5(), emission_screen::E=NoEmissionScreen()) where {R,B,T,S,O<:AbstractLayerOptics,N<:TableNodePolicy,P<:ProductOutput,E<:EmissionScreen}
+        return new{R,B,T,S,O,N,P,E}(recipe,recipe_path,scene,output,backend,precision,ids,layer_optics,
+                              checked_sounding_batch_size(sounding_batch_size),float32_table_nodes,product,emission_screen)
     end
 end
 

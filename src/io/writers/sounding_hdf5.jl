@@ -142,16 +142,22 @@ function write_effective_oxygen_pressure(g,windows,fit)
         [max(0,p-w.surface_pressure_hpa) for (w,p) in zip(windows,pressure)]
 end
 
-function write_column_products(parent,recipe,products::SoundingProducts)
-    if !isnothing(products.potassium)
-        probe = products.potassium
-        for key in (:status, :snr, :area, :area_sigma, :lorentz_hwhm_nm, :core_pixels)
-            value = getproperty(probe,key)
-            parent["potassium_quick/$key"] = value isa Symbol ? String(value) : value
-        end
-        detected = quick_potassium_flag(probe)
-        isnothing(detected) || (parent["potassium_quick/detected"] = UInt8(detected))
+# The quick K I screen of one sounding under `potassium_quick`; nothing without a screen.
+write_potassium_screen(parent,::Nothing) = nothing
+function write_potassium_screen(parent,probe::QuickPotassiumResult)
+    parent["potassium_quick/status"] = status_label(probe.status)
+    for key in (:snr, :area, :area_sigma, :lorentz_hwhm_nm, :core_pixels)
+        parent["potassium_quick/$key"] = getproperty(probe,key)
     end
+    write_emission_flag(parent,emission_flag(probe.status))
+    return nothing
+end
+# An undecided screen leaves `detected` out, as the columnar product leaves fill.
+write_emission_flag(parent,::Nothing) = nothing
+write_emission_flag(parent,flag::Bool) = (parent["potassium_quick/detected"] = UInt8(flag); nothing)
+
+function write_column_products(parent,recipe,products::SoundingProducts)
+    write_potassium_screen(parent,products.potassium)
     isempty(recipe.column_ratios) && return
     function store_product(path,values)
         isempty(values) && return

@@ -31,6 +31,7 @@ export RetrievalModel, Recipe, Window, State, Run, CPU, NVIDIA, DetectorConvolut
     Polynomial, Legendre, Chebyshev, Monomial, DetectorPolynomial,
     RadianceSpace, LogRadianceSpace, RelativeSIF, BeforeILS, AfterILS, NoEmission, ApparentSIF, SurfaceSIF, SpectralScene, DirectSun, ReflectedSun,
     PotassiumLine, SpikeEOFPolicy, PotassiumDetection,
+    EmissionScreen, NoEmissionScreen, PotassiumResidualScreen, PotassiumScreenParameters, potassium_screen_parameters,
     PreparedSolar, ToonSolar, TabulatedSolar, SolarBands, SolarSplineBands, PreparedDepth, PreparedCrossSection,
     Gas, Isotopologue, gas_id, HitranLines, AbscoTable, InterpolatedTable, PreparedResponse, MeasuredResponse,
     AbstractValueSource, Specified, SceneField, PhysicalEstimate, FixedInput, AbstractStatePrior, Uninformative, GaussianPrior,

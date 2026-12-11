@@ -47,19 +47,27 @@ function sounding_cloud_screen(c, recipe, ratios, scene)
     return CloudScreenResult[idp_cloud(o2, co2, h2o; scene_status=scene.status) for (o2, co2, h2o) in zip(operands...)]
 end
 
-# Group residuals concatenate windows in the same order as the prepared scene.
-# One spectrum and one covering window give one diagnostic per sounding.
-quick_potassium_product(scene, results, acceptance, ::Nothing) = nothing
-function quick_potassium_product(scene, results, acceptance, cache)
+"""
+    screen_product(screen, scene, results, acceptance, cache)
+
+Evaluate the run's residual screen on one fitted sounding: `nothing` without
+a screen, or the `QuickPotassiumResult` of the first covering window that can
+be evaluated. Group residuals concatenate windows in the order of the
+prepared scene. One spectrum and one covering window give one diagnostic per
+sounding.
+"""
+screen_product(::NoEmissionScreen, scene, results, acceptance, cache) = nothing
+function screen_product(screen::PotassiumResidualScreen, scene, results, acceptance, cache)
+    parameters = screen.parameters
     outcome = quick_potassium_insufficient()
     for (windows, group) in zip(scene.groups, results)
         length(group.fits) == 1 || continue
         offset = 0
         for window in windows
             n = length(window.d)
-            if size(window.y,2) == 1 && quick_potassium_covers(window)
-                outcome = detect_potassium_emission(window, only(group.fits), offset+1:offset+n, 1;cache,acceptance)
-                outcome.status === :insufficient_data || return outcome
+            if size(window.y,2) == 1 && quick_potassium_covers(window, parameters)
+                outcome = detect_potassium_emission(window, only(group.fits), offset+1:offset+n, 1;parameters,cache,acceptance)
+                evaluated(outcome.status) && return outcome
             end
             offset += n
         end
@@ -67,5 +75,10 @@ function quick_potassium_product(scene, results, acceptance, cache)
     return outcome
 end
 
+# Whether the screen reached a decision for the sounding.
+evaluated(::PotassiumInsufficientData) = false
+evaluated(::PotassiumScreenStatus) = true
+
+"""Product flag of a sounding's screen result: `nothing` (fill) without a result or a decision."""
 quick_potassium_flag(::Nothing) = nothing
-quick_potassium_flag(p::QuickPotassiumResult) = p.status === :insufficient_data ? nothing : (p.detected || p.status === :weak_candidate)
+quick_potassium_flag(p::QuickPotassiumResult) = emission_flag(p.status)

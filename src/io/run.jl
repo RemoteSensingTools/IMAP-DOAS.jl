@@ -117,21 +117,22 @@ function write_retrieval(r::Run,cache_instrument_response::Bool; measure=unmeasu
             chunk = batch == 1 ? nothing : (; size=batch,
                 fit=scenes -> retrieve_chunk(r.recipe,scenes,r.backend;responses,measure,batch_size=batch,precision=r.precision,
                                              first_guess=chunk_first_guess))
-            potassium_cache = r.detect_potassium_emission ? QuickPotassiumCache() : nothing
+            screen = r.emission_screen
+            cache_of_screen = screen_cache(screen)
             try
                 visit_scenes(r,r.scene;worker,measure,check_selection,chunk,scene_options...) do (scene,results)
                     push!(ids,scene.sounding_id)
                     i = length(ids)
                     # Derived products are evaluated once here and read by every product writer.
-                    potassium = isnothing(potassium_cache) ? nothing :
-                        measure(() -> quick_potassium_product(scene,results,r.recipe.acceptance,potassium_cache),:potassium_quick)
+                    potassium = measure(() -> screen_product(screen,scene,results,r.recipe.acceptance,cache_of_screen),
+                                        :potassium_quick)
                     measure(() -> write_sounding!(f,i,scene,results;prior_sources,recipe=r.recipe,
                                                   products=sounding_products(r.recipe,scene,results,potassium)),:write_sounding)
                     isnothing(checkpoint) || checkpoint_frame!(checkpoint,scene.frame,scene.footprint)
                 end
-            finally
                 # Record which operator integrated each cached response before releasing them.
                 merge!(late_attributes,detector_convolution_counts(r.backend,responses))
+            finally
                 empty!(responses)
             end
             finish_product!(f,r.recipe,ids,prior_sources,checkpoint,late_attributes)

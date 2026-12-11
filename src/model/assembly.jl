@@ -221,7 +221,7 @@ end
 """
     Run(model; scene, output, backend=CPU(), precision=Float64, fire_sounding_ids=(),
         layer_optics=FullLayerOptics(), sounding_batch_size=default_sounding_batch_size(backend),
-        float32_table_nodes=WarnTableNodes(), detect_potassium_emission=false)
+        float32_table_nodes=WarnTableNodes(), emission_screen=NoEmissionScreen())
 
 Bind a model to a prepared HDF5 scene or native OCO input and an output file.
 Pass the result to `run_retrieval`. For in-memory spectra, use `prepare` and
@@ -232,19 +232,21 @@ for compatible native OCO windows. Other windows use `FullLayerOptics()`.
 batched solve. Walking priors always fit one sounding at a time.
 `float32_table_nodes` (`WarnTableNodes()`, `ErrorTableNodes()` or `AllowTableNodes()`) handles ABSCO tables with
 Float32 node wavenumbers in Float64 runs and batched device sums.
-`detect_potassium_emission` writes a per-sounding K I screening diagnostic
-when `run_retrieval` saves the product.
+`emission_screen=PotassiumResidualScreen()` writes a per-sounding K I screening
+diagnostic when `run_retrieval` saves the product; pass
+`PotassiumResidualScreen(potassium_screen_parameters(Dict("min_snr" => 6.0)))`
+to change a threshold.
 """
 function Run(model::Recipe; scene::Union{AbstractString,OCOInput}, output::AbstractString,
              backend::Union{CPU,NVIDIA}=CPU(), precision=Float64, fire_sounding_ids=(),
              layer_optics::AbstractLayerOptics=FullLayerOptics(),
              sounding_batch_size::Integer=default_sounding_batch_size(backend),
              float32_table_nodes::TableNodePolicy=WarnTableNodes(), product::ProductOutput=SoundingGroupsHDF5(),
-             detect_potassium_emission::Bool=false)
+             emission_screen::EmissionScreen=NoEmissionScreen())
     precision in (Float32,Float64) || throw(ArgumentError("precision must be Float32 or Float64"))
     ids = checked_fire_ids(collect(fire_sounding_ids))
     input = check_input_windows(model,run_input(scene))
     path = isnothing(model.snapshot) ? nothing : model.snapshot.path
     return Run(model,path,input,abspath(output),backend,precision,ids,layer_optics,sounding_batch_size,
-               float32_table_nodes,product,detect_potassium_emission)
+               float32_table_nodes,product,emission_screen)
 end

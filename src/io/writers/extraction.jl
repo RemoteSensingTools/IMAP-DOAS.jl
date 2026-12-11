@@ -52,6 +52,7 @@ encode(::Plain, ::Type{T}, x::Integer) where {T<:Integer} = typemin(T) <= x <= t
 encode(::Plain, ::Type{T}, x::AbstractFloat) where {T<:Integer} = nothing
 encode(e::Enumeration, ::Type{UInt8}, x::Symbol) = get(e.symbols, x, nothing)
 encode(e::Enumeration, ::Type{UInt8}, x::AbstractString) = get(e.codes, x, nothing)
+encode(e::Enumeration, ::Type{UInt8}, x::PotassiumScreenStatus) = get(e.codes, status_label(x), nothing)
 encode(e::CloudClasses, ::Type{UInt8}, r::CloudScreenResult) =
     r.status === CLOUD_CLASSIFIED_STATUS ? get(e.classified, r.category, nothing) : get(e.outcomes, r.status, nothing)
 encode(enc, ::Type{T}, x) where {T} = nothing

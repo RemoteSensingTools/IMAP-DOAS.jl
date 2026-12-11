@@ -109,6 +109,32 @@ backend_provenance!(a,backend::NVIDIA) =
     (a["detector_convolution_requested"] = convolution_name(backend.detector_convolution); nothing)
 
 """
+    screen_provenance!(attributes, screen)
+
+Record the residual screen of a run: nothing without one; for the quick K I
+screen its method and every parameter value used (`potassium_quick_*`).
+"""
+screen_provenance!(a,::NoEmissionScreen) = nothing
+function screen_provenance!(a,screen::PotassiumResidualScreen)
+    p = screen.parameters
+    a["potassium_quick_method"] = "K I D1 matched filter on detector residuals"
+    a["potassium_quick_center_nm"] = p.center_nm
+    a["potassium_quick_min_snr"] = p.min_snr
+    a["potassium_quick_gaussian_hwhm_nm"] = p.gaussian_hwhm_nm
+    a["potassium_quick_lorentz_hwhm_nm"] = copy(p.lorentz_hwhm_nm)
+    a["potassium_quick_half_window_nm"] = p.half_window_nm
+    a["potassium_quick_min_core_pixels"] = p.min_core_pixels
+    a["potassium_quick_leave_one_out_snr"] = p.min_leave_one_out_snr
+    a["potassium_quick_weak_min_snr"] = p.weak_min_snr
+    a["potassium_quick_weak_leave_one_out_snr"] = p.weak_min_leave_one_out_snr
+    a["potassium_quick_flank_fraction"] = p.flank_fraction
+    a["potassium_quick_min_flank_pixels"] = p.min_flank_pixels
+    a["potassium_quick_min_detector_pixels"] = p.min_detector_pixels
+    a["potassium_quick_core_sensitivity_fraction"] = p.core_sensitivity_fraction
+    return nothing
+end
+
+"""
     detector_convolution_counts(backend, responses) -> attributes
 
 Count the device responses of a finished run by the operator that integrated
@@ -152,18 +178,7 @@ function record_run_metadata!(a,r)
     a["backend"] = string(nameof(typeof(r.backend)))
     backend_provenance!(a,r.backend)
     a["precision"] = string(r.precision)
-    if r.detect_potassium_emission
-        a["potassium_quick_method"] = "K I D1 matched filter on detector residuals"
-        a["potassium_quick_center_nm"] = QUICK_POTASSIUM_CENTER_NM
-        a["potassium_quick_min_snr"] = QUICK_POTASSIUM_MIN_SNR
-        a["potassium_quick_gaussian_hwhm_nm"] = QUICK_POTASSIUM_GAUSSIAN_HWHM_NM
-        a["potassium_quick_lorentz_hwhm_nm"] = collect(QUICK_POTASSIUM_LORENTZ_HWHM_NM)
-        a["potassium_quick_half_window_nm"] = QUICK_POTASSIUM_HALF_WINDOW_NM
-        a["potassium_quick_min_core_pixels"] = QUICK_POTASSIUM_MIN_CORE_PIXELS
-        a["potassium_quick_leave_one_out_snr"] = QUICK_POTASSIUM_MIN_LEAVE_ONE_OUT_SNR
-        a["potassium_quick_weak_min_snr"] = QUICK_POTASSIUM_WEAK_MIN_SNR
-        a["potassium_quick_weak_leave_one_out_snr"] = QUICK_POTASSIUM_WEAK_MIN_LEAVE_ONE_OUT_SNR
-    end
+    screen_provenance!(a,r.emission_screen)
     a["layer_optics_requested"] = layer_optics_name(r.layer_optics)
     a["nonlinear_jacobian_requested"] = jacobian_name(r.recipe.nonlinear_jacobian)
     a["nonlinear_jacobian"] = jacobian_name(nonlinear_jacobian(r.recipe))
