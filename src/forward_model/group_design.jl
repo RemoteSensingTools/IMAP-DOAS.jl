@@ -76,10 +76,9 @@ group_design(designs,group,backend;affine_offset=false) =
 
 (group::GroupDesign)(D,θ) = write_group_design!(D,group,θ,nothing)
 
-# Earlier solver revisions call the two-argument design for every evaluation.
-if isdefined(OE,:batch_trial_design!)
-    OE.batch_trial_design!(group::GroupDesign,D,θ,trial) = write_group_design!(D,group,θ,trial)
-end
+# During line search the batched solver passes `trial` (status and acceptance
+# per sounding), so the detector response can skip soundings that have settled.
+OE.batch_trial_design!(group::GroupDesign,D,θ,trial) = write_group_design!(D,group,θ,trial)
 
 function write_group_design!(D,group::GroupDesign,θ,trial)
     fill!(D,0)

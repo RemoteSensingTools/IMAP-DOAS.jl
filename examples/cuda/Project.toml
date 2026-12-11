@@ -15,8 +15,9 @@ InstrumentOperator = {path = "../../../InstrumentOperator.jl"}
 OptimalEstimationRetrievals = {path = "../../../OptimalEstimation"}
 
 [compat]
-AtmosphericAbsorption = "0.2"
+AtmosphericAbsorption = "0.2.1"
 CUDA = "5"
 HDF5 = "0.17"
 InstrumentOperator = "0.1.4"
 NVTX = "1"
+OptimalEstimationRetrievals = "0.1.1"

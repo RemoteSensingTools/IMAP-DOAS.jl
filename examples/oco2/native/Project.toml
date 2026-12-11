@@ -14,5 +14,5 @@ OptimalEstimationRetrievals = {path = "../../../../OptimalEstimation"}
 julia = "1.12"
 IMAPDOAS = "0.1"
 InstrumentOperator = "0.1.4"
-AtmosphericAbsorption = "0.2"
-OptimalEstimationRetrievals = "0.1"
+AtmosphericAbsorption = "0.2.1"
+OptimalEstimationRetrievals = "0.1.1"

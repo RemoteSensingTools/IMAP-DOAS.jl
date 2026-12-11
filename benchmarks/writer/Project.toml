@@ -13,3 +13,7 @@ AtmosphericAbsorption = {path = "../../../AtmosphericAbsorption.jl"}
 IMAPDOAS = {path = "../.."}
 OptimalEstimationRetrievals = {path = "../../../OptimalEstimation"}
 RetrievalIO = {path = "../../lib/RetrievalIO"}
+
+[compat]
+AtmosphericAbsorption = "0.2.1"
+OptimalEstimationRetrievals = "0.1.1"

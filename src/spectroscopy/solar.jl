@@ -55,10 +55,7 @@ solar_spline_coordinates(::WavenumberAxis,s,wavelength) =
 
 function solar_spline_samples(axis,s,wavelength,::Type{T}) where T
     coordinates = solar_spline_coordinates(axis,s,wavelength)
-    if isdefined(AA,:solar_transmittance!)
-        return AA.solar_transmittance!(Vector{T}(undef,length(wavelength)),s,coordinates)
-    end
-    return T[s(x) for x in coordinates]
+    return AA.solar_transmittance!(Vector{T}(undef,length(wavelength)),s,coordinates)
 end
 
 """Load one or more disjoint AtmosphericAbsorption solar spline files for reuse across soundings."""

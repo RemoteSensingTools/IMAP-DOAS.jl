@@ -112,6 +112,19 @@ function deliver_in_order(deliver, start_job, slots, workers)
     return nothing
 end
 
+"""
+    preparation_slots(layer_optics, sources, workers)
+
+Prepared sources for each of `workers` scene-preparation tasks. Batched layer
+sums accumulate ABSCO table corners in scratch memory that only one task may
+use at a time, so each worker receives its own `AA.AbscoCornerWorkspace`.
+Other optical-depth methods share `sources` unchanged. A new layer-optics
+method that needs scratch per worker adds a method here.
+"""
+preparation_slots(layer_optics,sources,workers) = fill(sources,workers)
+preparation_slots(::I.BatchedLayerOptics,sources,workers) =
+    [(; sources...,corner_workspace=I.AA.AbscoCornerWorkspace()) for _ in 1:workers]
+
 function I.visit_native_scenes(f, run, input::I.OCOInput; worker=_ -> identity,measure=I.unmeasured,
         check_selection=I.no_selection_check, cache_instrument_response=false, chunk=nothing)
     recipe = run.recipe
@@ -205,11 +218,7 @@ function I.visit_native_scenes(f, run, input::I.OCOInput; worker=_ -> identity,m
             # together; this task writes every result in acquisition order.
             # A queue slot is reused only after its prior task has delivered.
             # The returned scene owns its corner weights, independently of scratch.
-            slots = if layer_optics isa I.BatchedLayerOptics && isdefined(I.AA,:AbscoCornerWorkspace)
-                [(; sources...,corner_workspace=I.AA.AbscoCornerWorkspace()) for _ in 1:workers]
-            else
-                fill(sources,workers)
-            end
+            slots = preparation_slots(layer_optics,sources,workers)
             I.stream_chunks(f,chunk) do push
                 if workers == 1
                     for frame in frames, fp in footprints

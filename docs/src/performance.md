@@ -51,9 +51,8 @@ FP32 native batch with `backend = "cuda_footprint"` and contiguous supports,
 one CUDA warp evaluates this sum for one pixel and one source column.
 Eight warps share the same pixel's
 weights across columns. Atmospheres, wavelength shifts and detector noise
-masks remain per sounding. With OptimalEstimationRetrievals revision
-`e451b99` or a compatible descendant, line-search retries skip convolution
-for settled soundings. The Jacobian and the
+masks remain per sounding. Line-search retries skip convolution for settled soundings
+(`OptimalEstimationRetrievals.batch_trial_design!`, required since 0.1.1). The Jacobian and the
 final posterior use the full set of columns.
 
 The fixed FP32 reduction changes rounding relative to cuSPARSE. Existing
