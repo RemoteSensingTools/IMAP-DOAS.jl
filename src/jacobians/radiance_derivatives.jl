@@ -1,13 +1,32 @@
 """
+    surface_depth_change(surface_optical_depth, g) -> g_surface
+
+Change of the surface-to-sensor optical depth per unit of a state that changes
+the reflected-path optical depth by `g`. Without a separately prepared surface
+column (`nothing`) both paths cross the same atmosphere, so it is `g`. A
+prepared meteorological surface column does not follow the fitted states: zero.
+"""
+@inline surface_depth_change(::Nothing,g) = g
+@inline surface_depth_change(surface_optical_depth,g) = zero(g)
+
+"""
     optical_depth_derivative(g, s, d) -> (reflected, emitted)
 
 Radiance derivative of a state that changes the vertical optical depth by `g`
-per unit at the sample, on both the reflected path and the surface emission.
-Public for terms of new optical-depth states.
+per unit at the sample:
+
+    ∂reflected/∂x = -(m_sun + m_view) · g · reflected · P
+    ∂emitted/∂x   = (a_sif · shape · ∂T_sif/∂τ + a_line · line · ∂T_line/∂τ) · g_surface
+
+with `d.path = m_sun + m_view` the two-way air mass, `s.reflected` the
+reflected beam per unit continuum, `d.P` the fine-grid continuum polynomial,
+`a_sif = d.emission_weight` and `a_line = d.line_weight` the fitted emission
+amplitudes, `∂T/∂τ` the optical-depth slopes of their transmissions
+(`d.emission_slope`, `d.line_emission_slope`) and `g_surface` from
+`surface_depth_change`. Public for terms of new optical-depth states.
 """
 @inline function optical_depth_derivative(g,s,d)
-    # A separate Met surface column is fixed as the reflected path changes.
-    g_surface = isnothing(s.surface_optical_depth) ? g : zero(g)
+    g_surface = surface_depth_change(s.surface_optical_depth,g)
     reflected = -d.path*g*s.reflected*d.P
     emitted = (d.emission_weight*d.shape*d.emission_slope + d.line_weight*d.line*d.line_emission_slope)*g_surface
     return reflected, emitted

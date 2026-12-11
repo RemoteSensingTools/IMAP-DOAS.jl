@@ -1,23 +1,106 @@
-# Transmission from the emission plane to the sensor.
+"""
+    emitted(plane, τ, m) -> transmission
+
+Transmission of emitted radiance from its emission plane to the sensor, for
+vertical optical depth `τ` (dimensionless) below the sensor and viewing air
+mass `m`: `exp(-τ m)` from the surface (`SurfaceSIF`), one for an emission
+defined at the sensor (`ApparentSIF`), and zero without emission.
+"""
 @inline emitted(::SurfaceSIF,τ,m) = exp(-τ*m)
 @inline emitted(::ApparentSIF,τ,m) = one(τ)
 @inline emitted(::NoEmission,τ,m) = zero(τ)
 
 """
+    surface_depth(scheme, grid, surface_optical_depth, k, f, b, τ) -> τ_surface
+
+Vertical optical depth between the surface and the sensor at this sample.
+Without a separately prepared surface column (`nothing`) the emission crosses
+the same atmosphere as the reflected beam, so the result is `τ`. With a fitted
+reflecting pressure, `τ` ends at the reflector while surface emission still
+crosses the full meteorological column `surface_optical_depth`, interpolated
+with the window's scheme at the bracket `(k, f)` of sounding `b`.
+"""
+@inline surface_depth(scheme,grid,::Nothing,k,f,b,τ) = τ
+@inline surface_depth(scheme,grid,surface_optical_depth,k,f,b,τ) = interpolant_value(scheme,grid,surface_optical_depth,k,f,b)
+
+"""
+    emission_bracket(plane, emission_grid, atm_wavelength) -> (k, f) or nothing
+
+Interpolation bracket of the emission shape at the terrestrial wavelength
+(nm, relative to the grid center), found once per sample for its forward and
+Jacobian columns. A window without emission has none.
+"""
+@inline emission_bracket(plane,emission_grid,atm_wavelength) = bracket(emission_grid,atm_wavelength)
+@inline emission_bracket(::NoEmission,emission_grid,atm_wavelength) = nothing
+
+"""
+    emission_basis!(plane, basis, i, b, order, interpolant, emission_grid, emission_shape, bracket, τ_surface, view_path)
+
+Write the unit-amplitude emission column of fine sample `i`, sounding `b`:
+
+    basis[i, order+2, b] = shape(λ) · emitted(plane, τ_surface, view_path)
+
+`shape` is the tabulated spectral shape of the emission (SIF) at the
+terrestrial wavelength and `emitted` its transmission to the sensor. The fitted
+amplitude multiplies this column, so it has the radiance units of the fit.
+Nothing is written without emission.
+"""
+@inline function emission_basis!(plane,basis,i,b,order,interpolant,emission_grid,emission_shape,(k,f),τ_surface,view_path)
+    basis[i,order+2,b] = interpolant_value(interpolant,emission_grid,emission_shape,k,f,b) * emitted(plane,τ_surface,view_path)
+    return nothing
+end
+@inline emission_basis!(::NoEmission,basis,i,b,order,interpolant,emission_grid,emission_shape,emission_at,τ_surface,view_path) = nothing
+
+"""
+    line_basis!(potassium, basis, i, b, state, width_row, atm_wavelength, τ_surface, view_path)
+
+Write the unit-area K I emission-line column (the last basis column) of fine
+sample `i`, sounding `b`: the Voigt profile at `atm_wavelength` (nm) times its
+transmission to the sensor (`potassium_basis`). The Lorentz half-width is the
+line's fixed value or the fitted width state (`lorentz_width`). Its fitted
+coefficient is the line area in radiance × nm. Nothing is written for a
+window without a line (`nothing`).
+"""
+@inline function line_basis!(potassium::PotassiumLine,basis,i,b,state,width_row,atm_wavelength,τ_surface,view_path)
+    width_nm = lorentz_width(potassium,width_row,state,b,eltype(basis))
+    basis[i,size(basis,2),b] = potassium_basis(potassium,atm_wavelength,τ_surface,view_path,width_nm)
+    return nothing
+end
+@inline line_basis!(::Nothing,basis,i,b,state,width_row,atm_wavelength,τ_surface,view_path) = nothing
+
+"""
     radiance_basis!(...)
 
 Fill the fine-grid radiance basis for a non-scattering window. Each kernel
-index is one wavelength sample and one sounding. Evaluate vertical optical
-depth at the terrestrial wavelength and irradiance at the solar wavelength.
+index is one wavelength sample `i` and one sounding `b`; `j = columns[b]` is
+the sounding's column in the geometry arrays.
 
-The reflected beam is `S exp[-(m_sun + m_view) τ]`. A pre-ILS continuum
-multiplies it on this grid. For a post-ILS continuum, store the beam alone so
-the detector-space polynomial can be applied after integration. A unit
-apparent-SIF amplitude has no atmospheric attenuation. A unit surface-SIF
-amplitude is attenuated along the viewing leg.
+Wavelengths (nm, relative to `grid_center_nm`):
 
-The optional derivative pass reuses this sample's values and interpolation
-brackets. The same kernel serves CPU and CUDA through KernelAbstractions.
+    observed       = λ[i] + shift + calibration polynomial      (detector frame)
+    atm_wavelength = (observed + telluric_offset[j]) / telluric_factor[j]
+    sun_wavelength = (observed + solar_offset[j]) / solar_factor[j], then the fitted solar stretch
+
+Vertical optical depth `τ` (`depth`) is sampled at the terrestrial wavelength
+and solar irradiance `S` (`solar`) at the solar wavelength. The reflected beam
+per unit continuum is
+
+    reflected = S · exp[-(sun_path[j] + view_path[j]) · τ]
+
+with `sun_path` and `view_path` the incident and viewing air masses. Column 1
+holds `reflected`; columns `2:order+1` multiply it by the continuum polynomial
+terms in `x = atm_wavelength / half_width` (a pre-ILS continuum; a post-ILS
+continuum has `order = 0` and is applied in detector space). Column `order+2`
+is the emission shape times its transmission (`emission_basis!`): a unit
+apparent-SIF amplitude has no atmospheric attenuation, a unit surface-SIF
+amplitude is attenuated along the viewing leg. The last column is the K I line
+(`line_basis!`).
+
+Each optional component (surface column, emission plane, K I line, state rows)
+is selected by the type of its argument, so the kernel compiles only the
+branches a window uses. The optional derivative pass reuses this sample's
+values and interpolation brackets. The same kernel serves CPU and CUDA through
+KernelAbstractions.
 """
 @kernel function radiance_basis!(basis, λ, solar_grid, solar, solar_lengths, gas_grid, gas_lengths, depth, surface_optical_depth,
                                 emission_grid, emission_shape,
@@ -44,8 +127,7 @@ brackets. The same kernel serves CPU and CUDA through KernelAbstractions.
     ka, fa = bracket(gas,atm_wavelength)
     τ = interpolant_value(interpolant,gas,depth,ka,fa,b)
     # Surface emission can traverse the full Met column even for a fitted reflector.
-    τ_surface = isnothing(surface_optical_depth) ? τ :
-        interpolant_value(interpolant,gas,surface_optical_depth,ka,fa,b)
+    τ_surface = surface_depth(interpolant,gas,surface_optical_depth,ka,fa,b,τ)
     sun_grid = sounding_grid(solar_grid,solar_lengths,b)
     ks, fs = bracket(sun_grid,sun_wavelength)
     irradiance = interpolant_value(interpolant,sun_grid,solar,ks,fs,b)
@@ -63,18 +145,9 @@ brackets. The same kernel serves CPU and CUDA through KernelAbstractions.
     end
 
     # Each emission amplitude multiplies a separate unit-radiance basis column.
-    emission_at = if plane isa NoEmission
-        nothing
-    else
-        k, f = bracket(emission_grid,atm_wavelength)
-        shape = interpolant_value(interpolant,emission_grid,emission_shape,k,f,b)
-        basis[i,order+2,b] = shape * emitted(plane,τ_surface,view_path[j])
-        (k, f)
-    end
-    if !isnothing(potassium)
-        width_nm = lorentz_width(potassium,width_row,state,b,eltype(basis))
-        basis[i,end,b] = potassium_basis(potassium,atm_wavelength,τ_surface,view_path[j],width_nm)
-    end
+    emission_at = emission_bracket(plane,emission_grid,atm_wavelength)
+    emission_basis!(plane,basis,i,b,order,interpolant,emission_grid,emission_shape,emission_at,τ_surface,view_path[j])
+    line_basis!(potassium,basis,i,b,state,width_row,atm_wavelength,τ_surface,view_path[j])
 
     # The analytic Jacobian reuses this sample's brackets and interpolated inputs.
     radiance_derivatives!(jacobian,i,b,j,
