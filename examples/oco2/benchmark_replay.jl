@@ -29,13 +29,13 @@ function benchmark(recipe_file, outdir, inputs, backend)
     # Warm the actual detector representation, including SpikeEOF and the HDF5 product writer.
     warm = abspath(first(inputs))
     mktempdir(outdir) do tmp
-        run_retrieval(Run(recipe, abspath(recipe_file), warm, joinpath(tmp,"warm.h5"), backend, Float64))
+        run_retrieval(Run(recipe; scene=warm, output=joinpath(tmp,"warm.h5"), backend, precision=Float64))
     end
     open(times,"w") do io
         println(io,"orbit,backend,soundings,windows,rep,prepare_s,solve_s,prepare_fit_write_s")
         for file in inputs
             orbit = basename(dirname(abspath(file)))
-            job = Run(recipe,abspath(recipe_file),abspath(file),joinpath(outdir,orbit*".h5"),backend,Float64)
+            job = Run(recipe; scene=abspath(file), output=joinpath(outdir,orbit*".h5"), backend, precision=Float64)
             for rep in 1:3
                 scenes, t_prep = elapsed(() -> prepare(job), backend)
                 fits, t_solve = elapsed(() -> retrieve_batch(recipe, scenes; backend), backend)
