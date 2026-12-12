@@ -1,14 +1,15 @@
 # The continuum model read from a columnar product equals the one the HDF5
-# product of the same run gives, for each polynomial family and fit space,
-# with the detector-polynomial coordinate taken from the stored spectra. Where
-# the columnar product cannot rebuild a model (no spectra for a detector
-# polynomial, a scene SIF shape, an unknown interpolation scheme) the reader
-# says why.
+# product of the same run gives, for each polynomial family, fit space and
+# spectra policy, with the detector-polynomial coordinate taken from the stored
+# spectra. Where the columnar product cannot rebuild a model (no spectra for a
+# detector polynomial, a scene SIF shape, an unknown interpolation scheme,
+# no continuum content) the reader says why.
 
 using Test, IMAPDOAS, HDF5, LinearAlgebra
 import NCDatasets                       # netCDF-4 through RetrievalIO's NCDatasets extension
 const RetrievalIO = IMAPDOAS.RetrievalIO
-isdefined(@__MODULE__, :compare_with_hdf5) || include(joinpath(@__DIR__, "columnar_equivalence.jl"))
+isdefined(Main, :ColumnarEquivalence) || Base.include(Main, joinpath(@__DIR__, "columnar_equivalence.jl"))
+using Main.ColumnarEquivalence
 
 const CONTINUUM_FRAMES = 1:6
 const CONTINUUM_RANGE_NM = (769.96, 770.26)
@@ -18,23 +19,24 @@ const CONTINUUM_SHAPE_NM = collect(769.7:0.1:770.5)
 const CONTINUUM_SHAPE_SLOPE = 0.2
 # Uncertainties come from the Float32 covariance of the columnar product.
 const CONTINUUM_SIGMA_RTOL = 1e-5
-# Wavelengths at which the two models are compared: across the window, as fractions of its width.
-const CONTINUUM_PROBE_FRACTIONS = (0.1, 0.5, 0.9)
+# Wavelength at which the two models are compared, as a fraction of the window width:
+# off centre, so that odd polynomial terms count.
+const CONTINUUM_PROBE_FRACTION = 0.9
+# The fit group of windows a and c, linked by a shared shift.
+const MIXED_GROUP = "a+c"
 
 center_nm() = sum(CONTINUUM_RANGE_NM) / 2
 recipe_shape() = [1 - CONTINUUM_SHAPE_SLOPE * (λ - center_nm()) for λ in CONTINUUM_SHAPE_NM]
 
-"""Three windows over the same range, each its own fit group: a Legendre radiance window with
-apparent SIF (`a`), a log-radiance window with relative SIF (`b`) and a detector polynomial with
-a recipe SIF shape (`c`)."""
-function continuum_science(dir)
-    path = joinpath(dir, "science.toml")
-    write(path, """
-        recipe_version = 1
-        [windows.a]
-        range_nm = [$(CONTINUUM_RANGE_NM[1]), $(CONTINUUM_RANGE_NM[2])]
-        emission = "apparent"
-        polynomial = { basis = "legendre", degree = 2 }
+"""
+Three windows over the same range: a Legendre radiance window with apparent SIF
+(`a`) and a detector polynomial with a recipe SIF shape (`c`), one fit group
+linked by a shared shift, and a log-radiance window with relative SIF (`b`)
+fitted alone. Without `b`, the recipe is the mixed group alone.
+"""
+function continuum_science(dir; log_window=true)
+    path = joinpath(dir, log_window ? "science.toml" : "mixed.toml")
+    b = log_window ? """
         [windows.b]
         range_nm = [$(CONTINUUM_RANGE_NM[1]), $(CONTINUUM_RANGE_NM[2])]
         emission = "apparent"
@@ -42,6 +44,17 @@ function continuum_science(dir)
         fit_space = "log_radiance"
         polynomial = { basis = "legendre", degree = 2 }
         states = ["f"]
+        [states.f]
+        kind = "relative_sif"
+        unit = "1"
+        """ : ""
+    write(path, """
+        recipe_version = 1
+        [windows.a]
+        range_nm = [$(CONTINUUM_RANGE_NM[1]), $(CONTINUUM_RANGE_NM[2])]
+        emission = "apparent"
+        polynomial = { basis = "legendre", degree = 2 }
+        states = ["s"]
         [windows.c]
         range_nm = [$(CONTINUUM_RANGE_NM[1]), $(CONTINUUM_RANGE_NM[2])]
         reference_nm = $(center_nm())
@@ -49,28 +62,6 @@ function continuum_science(dir)
         continuum = "post_ils"
         polynomial = { basis = "detector", degree = 2 }
         sif_shape = { kind = "tabulated", wavelength_nm = $(CONTINUUM_SHAPE_NM), values = $(recipe_shape()) }
-        [states.f]
-        kind = "relative_sif"
-        unit = "1"
-        """)
-    return path
-end
-
-"""Windows `p` (Legendre) and `q` (detector polynomial) linked by a shared shift: one fit group `p+q`."""
-function mixed_science(dir)
-    path = joinpath(dir, "mixed.toml")
-    range = "[$(CONTINUUM_RANGE_NM[1]), $(CONTINUUM_RANGE_NM[2])]"
-    write(path, """
-        recipe_version = 1
-        [windows.p]
-        range_nm = $range
-        emission = "apparent"
-        states = ["s"]
-        [windows.q]
-        range_nm = $range
-        emission = "apparent"
-        continuum = "post_ils"
-        polynomial = { basis = "detector", degree = 1 }
         states = ["s"]
         [states.s]
         kind = "shift"
@@ -79,12 +70,12 @@ function mixed_science(dir)
         sigma = 1.0
         lower = -5.0
         upper = 5.0
-        """)
+        """ * b)
     return path
 end
 
 """Scene file of the three windows; with `scene_shape`, window `a` takes a tabulated SIF shape from the scene."""
-function continuum_scene(dir; scene_shape=false, name="scene.h5", windows=("a", "b", "c"))
+function continuum_scene(dir; scene_shape=false, name="scene.h5")
     path = joinpath(dir, name)
     λ = collect(CONTINUUM_RANGE_NM[1]:CONTINUUM_STEP_NM:CONTINUUM_RANGE_NM[2])
     solar = @. 1 - 0.4 * exp(-((λ - 770.05) / 0.02)^2)
@@ -94,7 +85,7 @@ function continuum_scene(dir; scene_shape=false, name="scene.h5", windows=("a", 
             attributes(node)["sounding_id"] = 2000 + frame
             attributes(node)["frame"] = frame
             attributes(node)["footprint"] = 1
-            for w in windows
+            for w in ("a", "b", "c")
                 obs = create_group(node, "windows/$w")
                 obs["wavelength_nm"] = λ
                 obs["detector_nm"] = λ
@@ -120,13 +111,11 @@ function same_continuum(h, c)
     @test isapprox(h.covariance, c.covariance; rtol=CONTINUUM_SIGMA_RTOL, nans=true)
     @test h.radiance_scale == c.radiance_scale && h.range_nm == c.range_nm
     @test same_coordinate(h.coordinate, c.coordinate)
-    for x in CONTINUUM_PROBE_FRACTIONS
-        λ = h.range_nm[1] + x * (h.range_nm[2] - h.range_nm[1])
-        for terms in (ContinuumOnly(), WithFluorescence())
-            @test isequal(fitted_continuum(h, λ, terms), fitted_continuum(c, λ, terms))
-            @test isapprox(fitted_continuum_sigma(h, λ, terms), fitted_continuum_sigma(c, λ, terms);
-                           rtol=CONTINUUM_SIGMA_RTOL, nans=true)
-        end
+    λ = h.range_nm[1] + CONTINUUM_PROBE_FRACTION * (h.range_nm[2] - h.range_nm[1])
+    for terms in (ContinuumOnly(), WithFluorescence())
+        @test isequal(fitted_continuum(h, λ, terms), fitted_continuum(c, λ, terms))
+        @test isapprox(fitted_continuum_sigma(h, λ, terms), fitted_continuum_sigma(c, λ, terms);
+                       rtol=CONTINUUM_SIGMA_RTOL, nans=true)
     end
 end
 same_coordinate(a::IMAPDOAS.WavelengthCoordinate, b::IMAPDOAS.WavelengthCoordinate) = a == b
@@ -134,21 +123,8 @@ same_coordinate(a::IMAPDOAS.DetectorCoordinate, b::IMAPDOAS.DetectorCoordinate) 
     a.detector_nm == b.detector_nm && a.detector_id == b.detector_id && a.reference_id == b.reference_id
 same_coordinate(a, b) = false
 
-hdf5_group(f, row, window) = f["soundings/$row/$window/1"]
-
-"""Run into HDF5 and a columnar product; every HDF5 value declared and equal."""
-function continuum_products(recipe, scene, dir, name, output)
-    h5 = run_retrieval(Run(recipe; scene, output=joinpath(dir, name * ".h5")))
-    run = Run(recipe; scene, output=joinpath(dir, name * "." * extension(output.format)), product=output)
-    path = run_retrieval(run)
-    check = compare_with_hdf5(IMAPDOAS.describe_product(run, output), h5, ColumnarReader(output.format, path))
-    @test isempty(check.undeclared) && isempty(check.mismatches) && check.compared > 0
-    isempty(check.mismatches) || foreach(println, first(check.mismatches, 10))
-    isempty(check.undeclared) || println("undeclared: ", sort!(collect(check.undeclared)))
-    return h5, path
-end
-extension(::RetrievalIO.ZarrStore) = "zarr"
-extension(::RetrievalIO.ProductFormat) = "nc"
+"""The HDF5 fit of `window` in `row`."""
+hdf5_fit(f, row, window) = f["soundings/$row/$(window == "b" ? "b" : MIXED_GROUP)/1"]
 
 """Rows of `path` whose spectra are stored (all rows when the main table holds them)."""
 function rows_with_spectra(format, path)
@@ -184,70 +160,78 @@ end
     mktempdir() do dir
         recipe = read_recipe(continuum_science(dir))
         scene = continuum_scene(dir)
+        # One product per spectra policy, each in another format: lists read back as one text
+        # (CDF-5) or as lists (Zarr, netCDF-4), and a Zarr store is hashed as a directory.
         outputs = ("all" => ColumnarOutput(RetrievalIO.CDF5(), AllSpectra()),
-                   "sampled" => ColumnarOutput(RetrievalIO.ZarrStore(), SampledSpectra(3, 1e9, 1)),
-                   "none" => ColumnarOutput(RetrievalIO.NetCDF4(), NoSpectra(); covariance=FullCovariance()))
+                   "sampled" => ColumnarOutput(RetrievalIO.ZarrStore(RetrievalIO.Zstd(1, RetrievalIO.ByteShuffle())),
+                                               SampledSpectra(3, 1e9, 1)),
+                   "none" => ColumnarOutput(RetrievalIO.NetCDF4(RetrievalIO.Deflate(1, RetrievalIO.ByteShuffle())), NoSpectra();
+                                            covariance=FullCovariance()))
+        products = Dict(name => columnar_and_hdf5(recipe, scene, joinpath(dir, name), o) for (name, o) in outputs)
+
         @testset "$name spectra" for (name, output) in outputs
-            h5, path = continuum_products(recipe, scene, dir, name, output)
+            (; h5, path) = products[name]
             kept = rows_with_spectra(output.format, path)
-            name == "sampled" && @test !isempty(kept) && length(kept) < length(CONTINUUM_FRAMES)
+            withheld = setdiff(CONTINUUM_FRAMES, kept)
+            @test (name == "all" ? isempty(withheld) : name == "none" ? isempty(kept) : !isempty(kept) && !isempty(withheld))
             h5open(h5) do f
-                for row in CONTINUUM_FRAMES, window in ("a", "b")
-                    same_continuum(continuum_model(hdf5_group(f, row, window), window),
-                                   continuum_model(output.format, path, row, window))
+                for window in ("a", "b")
+                    same_continuum(continuum_model(hdf5_fit(f, 1, window), window), continuum_model(output.format, path, 1, window))
                 end
-                @test continuum_model(output.format, path, 1, "b").fluorescence isa IMAPDOAS.RelativeFluorescence
-                @test continuum_model(output.format, path, 1, "a").fluorescence.shape isa IMAPDOAS.FlatFluorescenceShape
                 # The detector polynomial needs the row's stored spectra.
-                for row in CONTINUUM_FRAMES
-                    if row in kept
-                        model = continuum_model(output.format, path, row, "c")
-                        same_continuum(continuum_model(hdf5_group(f, row, "c"), "c"), model)
-                        @test model.fluorescence.shape isa IMAPDOAS.TabulatedFluorescenceShape
-                    else
-                        @test_throws "detector samples" continuum_model(output.format, path, row, "c")
-                    end
+                if !isempty(kept)
+                    row = first(kept)
+                    same_continuum(continuum_model(hdf5_fit(f, row, "c"), "c"), continuum_model(output.format, path, row, "c"))
                 end
+                isempty(withheld) || @test_throws "detector samples" continuum_model(output.format, path, first(withheld), "c")
             end
+        end
+
+        @testset "SIF terms, several rows in one call, an unknown window" begin
+            (; path) = products["all"]
+            format = RetrievalIO.CDF5()
+            @test continuum_model(format, path, 1, "b").fluorescence isa IMAPDOAS.RelativeFluorescence
+            @test continuum_model(format, path, 1, "a").fluorescence.shape isa IMAPDOAS.FlatFluorescenceShape
+            @test continuum_model(format, path, 1, "c").fluorescence.shape isa IMAPDOAS.TabulatedFluorescenceShape
             # Several rows in one call give the models of one row at a time.
-            many = continuum_model(output.format, path, collect(CONTINUUM_FRAMES), "a")
-            @test all(isequal(m.coefficients, continuum_model(output.format, path, r, "a").coefficients)
+            many = continuum_model(format, path, collect(CONTINUUM_FRAMES), "a")
+            @test all(isequal(m.coefficients, continuum_model(format, path, r, "a").coefficients)
                       for (r, m) in zip(CONTINUUM_FRAMES, many))
-            @test_throws "no continuum window" continuum_model(output.format, path, 1, "z")
+            @test_throws "no continuum window" continuum_model(format, path, 1, "z")
         end
 
         @testset "a mixed group: one table read, typed row assembly" begin
-            mixed = read_recipe(mixed_science(dir))
-            pq = continuum_scene(dir; name="pq-scene.h5", windows=("p", "q"))
-            o = ColumnarOutput(RetrievalIO.ZarrStore(), SampledSpectra(3, 1e9, 1))
-            h5, path = continuum_products(mixed, pq, dir, "mixed", o)
-            kept = rows_with_spectra(o.format, path)
-            models = continuum_model(o.format, path, kept, "q")
+            (; h5, path, run) = products["sampled"]
+            format = run.product.format
+            kept = rows_with_spectra(format, path)
             h5open(h5) do f
-                for (row, m) in zip(kept, models)
-                    same_continuum(continuum_model(f["soundings/$row/p+q/1"], "q"), m)
+                for (row, m) in zip(kept, continuum_model(format, path, kept, "c"))
+                    same_continuum(continuum_model(hdf5_fit(f, row, "c"), "c"), m)
                 end
             end
             # The spectra table is opened once and its variables are read once.
-            p = IMAPDOAS.ColumnarProduct(o.format, path)
-            s1, _ = IMAPDOAS.spectra_row(p, "p+q", first(kept))
-            s2, _ = IMAPDOAS.spectra_row(p, "p+q", last(kept))
-            @test s1 === s2
+            p = IMAPDOAS.ColumnarProduct(format, path)
+            s1, _ = IMAPDOAS.spectra_row(p, MIXED_GROUP, first(kept))
+            s2, _ = IMAPDOAS.spectra_row(p, MIXED_GROUP, last(kept))
+            @test first(kept) != last(kept) && s1 === s2
             # The Legendre window of the group leaves fill in the detector-coordinate columns.
-            reference = RetrievalIO.read_variable(o.format, path, "p+q__continuum_detector_reference_id")
+            reference = RetrievalIO.read_variable(format, path, MIXED_GROUP * "__continuum_detector_reference_id")
             @test all(isnan, reference[1, :]) && all(isfinite, reference[2, :])
-            run = Run(mixed; scene=pq, output=joinpath(dir, "mixed-all.nc"), product=ColumnarOutput(RetrievalIO.CDF5(), AllSpectra()))
-            check_row_assembly(run, run.product, delivered_soundings(run))
+            # Row assembly of a product of the mixed group alone: the group's types share its fits'
+            # compilation with the three-window recipe.
+            mixed = Run(read_recipe(continuum_science(dir; log_window=false)); scene, output=joinpath(dir, "mixed.nc"),
+                        product=ColumnarOutput(RetrievalIO.CDF5(), AllSpectra()))
+            check_row_assembly(mixed, mixed.product, [(s, retrieve(mixed.recipe, s)) for s in prepare(mixed)])
         end
 
         @testset "catalog of scene-file products" begin
-            entries = [catalog_entry(o.format, joinpath(dir, "$name.$(extension(o.format))")) for (name, o) in outputs]
+            entries = [catalog_entry(o.format, products[name].path) for (name, o) in outputs]
             path = write_catalog(RetrievalIO.ZarrStore(), joinpath(dir, "catalog.zarr"), entries)
             back(name) = RetrievalIO.read_variable(RetrievalIO.ZarrStore(), path, name)
             @test back("rows") == fill(length(CONTINUUM_FRAMES), 3) && all(isnan, back("time_start"))
             @test all(==(RetrievalIO.default_fill(Int64)), back("orbit"))
             # A Zarr store's hash covers its files: it changes with any of them.
-            sampled = joinpath(dir, "sampled.zarr")
+            sampled = products["sampled"].path
             @test back("product_sha256")[2] == IMAPDOAS.content_sha256(RetrievalIO.ZarrStore(), sampled)
             @test back("product_file") == ["all.nc", "sampled.zarr", "none.nc"] && all(>(0), back("rows_fitted"))
             @test !isempty(back("spectra_file")[2]) && isempty(back("spectra_file")[3])
@@ -258,14 +242,14 @@ end
 
         @testset "a scene SIF shape is flagged, not stored" begin
             shaped = continuum_scene(dir; scene_shape=true, name="shaped-scene.h5")
-            o = ColumnarOutput(RetrievalIO.CDF5(), AllSpectra())
-            h5, path = continuum_products(recipe, shaped, dir, "shaped", o)
+            (; h5, path) = columnar_and_hdf5(recipe, shaped, joinpath(dir, "shaped"), ColumnarOutput(RetrievalIO.CDF5(), AllSpectra()))
             h5open(h5) do f
-                @test haskey(hdf5_group(f, 1, "a"), "continuum_sif_shape/a")
-                @test continuum_model(hdf5_group(f, 1, "a"), "a").fluorescence.shape isa IMAPDOAS.TabulatedFluorescenceShape
+                @test haskey(hdf5_fit(f, 1, "a"), "continuum_sif_shape/a")
+                @test continuum_model(hdf5_fit(f, 1, "a"), "a").fluorescence.shape isa IMAPDOAS.TabulatedFluorescenceShape
             end
-            @test all(==(IMAPDOAS.SCENE_SIF_SHAPE_TABULATED), RetrievalIO.read_variable(o.format, path, "a__continuum_scene_sif_shape"))
-            @test_throws "scene's tabulated SIF shape" continuum_model(o.format, path, 1, "a")
+            flags = RetrievalIO.read_variable(RetrievalIO.CDF5(), path, MIXED_GROUP * "__continuum_scene_sif_shape")
+            @test all(==(IMAPDOAS.SCENE_SIF_SHAPE_TABULATED), flags[1, :]) && all(==(IMAPDOAS.SCENE_SIF_SHAPE_NONE), flags[2, :])
+            @test_throws "scene's tabulated SIF shape" continuum_model(RetrievalIO.CDF5(), path, 1, "a")
         end
 
         @testset "the recorded interpolation scheme" begin

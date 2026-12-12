@@ -3,10 +3,22 @@
 # product holds must be declared (or be a listed duplicate) and equal the
 # columnar value at the position its own state names, window IDs and column
 # IDs give. Positions the HDF5 product does not fill must hold fill.
+#
+# One module that each process loads once, like fixtures.jl. A test file starts with
+#
+#     isdefined(Main, :ColumnarEquivalence) || Base.include(Main, joinpath(@__DIR__, "columnar_equivalence.jl"))
+#     using Main.ColumnarEquivalence
+module ColumnarEquivalence
 
-using HDF5
+using IMAPDOAS, HDF5, Test, JET
+# Loading the native OCO extension later would invalidate the run code compiled before it;
+# load it with the helpers, before any run of this process compiles.
+import InstrumentOperator
 const IMC = IMAPDOAS
 const RIO = IMAPDOAS.RetrievalIO
+
+export compare_with_hdf5, ColumnarReader, check_equivalence, columnar_and_hdf5, product_extension,
+       check_row_assembly, delivered_soundings
 
 """Every dataset and attribute below `g`, as `relative path => value`."""
 function hdf5_values(g, prefix="")
@@ -198,20 +210,49 @@ function compare_value(::IMC.ColumnKernels, c, stored, i, x, id, g, pos, npos, c
     k = findfirst(==(id), g.columns)
     return record(mm, !isnothing(k) && same(stored[pos, k, i], expected(c, x)), "$(c.name) column $id row $i")
 end
+# A path without a window holds the pixels of every window in turn; a path naming a window, that window's.
 function compare_value(::IMC.OnPixels, c, stored, i, x, id, g, pos, npos, counts, mm)
     start = IMC.pixel_start(g)
     parts = cumsum(vcat(0, counts))
-    ok = all(same(stored[start[k]+1:start[k]+counts[k], i], expected(c, x[parts[k]+1:parts[k+1]])) for k in eachindex(counts))
+    windows = isnothing(id) ? eachindex(counts) : (findfirst(==(id), g.windows),)
+    values(k) = isnothing(id) ? x[parts[k]+1:parts[k+1]] : x
+    ok = all(same(stored[start[k]+1:start[k]+counts[k], i], expected(c, values(k))) for k in windows)
     # Padding after each window's pixels keeps the fill.
-    padding = (stored[start[k]+counts[k]+1:start[k]+g.pixel_capacity[k], i] for k in eachindex(counts))
+    padding = (stored[start[k]+counts[k]+1:start[k]+g.pixel_capacity[k], i] for k in windows)
     ok &= all(p -> all(y -> same(y, IMC.column_fill(c)), p), padding)
     return record(mm, ok, "$(c.name) row $i")
 end
 record(mm, ok, what) = (ok || push!(mm, what); 1)
 
-#### Row assembly: no dynamic dispatch below the per-group barrier, no per-row allocation
+"""
+Check the columnar product at `path` written by `run` against the HDF5 product
+`h5` of the same soundings: every HDF5 value declared and equal. Returns the check.
+"""
+function check_equivalence(run, h5, path)
+    check = compare_with_hdf5(IMC.describe_product(run, run.product), h5, ColumnarReader(run.product.format, path))
+    @test isempty(check.undeclared)
+    @test isempty(check.mismatches)
+    @test check.compared > 0
+    isempty(check.mismatches) || foreach(println, first(check.mismatches, 10))
+    isempty(check.undeclared) || println("undeclared: ", sort!(collect(check.undeclared)))
+    return check
+end
 
-using JET
+product_extension(::RIO.ZarrStore) = "zarr"
+product_extension(::RIO.ProductFormat) = "nc"
+
+"""
+Run `recipe` on `scene` into an HDF5 sounding product `<stem>.h5` and into
+`product`, and check that they agree. Returns the columnar run, both paths and the check.
+"""
+function columnar_and_hdf5(recipe, scene, stem, product)
+    h5 = IMC.run_retrieval(IMC.Run(recipe; scene, output=stem * ".h5"))
+    run = IMC.Run(recipe; scene, output=stem * "." * product_extension(product.format), product)
+    path = IMC.run_retrieval(run)
+    return (; run, h5, path, check=check_equivalence(run, h5, path))
+end
+
+#### Row assembly: no dynamic dispatch below the per-group barrier, no per-row allocation
 
 """A product that keeps every delivered sounding (its scene and fit results)."""
 struct Delivered <: IMC.ProductOutput
@@ -276,3 +317,5 @@ function check_row_assembly(run, product, soundings)
     end
     return per_row
 end
+
+end # module ColumnarEquivalence

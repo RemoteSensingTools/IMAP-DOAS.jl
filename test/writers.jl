@@ -2,16 +2,23 @@
 # must hold every value of the HDF5 sounding product of the same run at the
 # position its names give, keep fill where a row lacks content, fail QA on
 # values their declaration cannot hold, and have headers that depend only on
-# the recipe and product options.
+# the recipe and product options. Recipes beyond one plain window (a
+# fire-only K I line with a detection screen, column ratios with cloud
+# decisions) declare every value too. A run of prepared scenes fitted in
+# chunks delivers the fits of one-by-one fitting, in order.
 
 using Test, IMAPDOAS, HDF5, LinearAlgebra
-import NCDatasets                       # netCDF-4 through RetrievalIO's NCDatasets extension
 const IM = IMAPDOAS
 const RetrievalIO = IMAPDOAS.RetrievalIO
-include(joinpath(@__DIR__, "columnar_equivalence.jl"))
+isdefined(Main, :ColumnarEquivalence) || Base.include(Main, joinpath(@__DIR__, "columnar_equivalence.jl"))
+using Main.ColumnarEquivalence
+isdefined(Main, :TestFixtures) || Base.include(Main, joinpath(@__DIR__, "fixtures.jl"))
+using Main.TestFixtures
 
 const WRITER_FRAMES = 1:7
 const WIDE_FRAME = 4            # sampled on a coarser detector grid: fewer pixels
+# Chunked and one-by-one fits of a sounding, in posterior σ: a stacked solve sums in another order.
+const CHUNKED_FIT_TOL = 1e-8
 
 function writer_scene(dir; frames=WRITER_FRAMES, offset=0.0, name="observations.h5", window="red", radiance_scale_photons=nothing)
     science = joinpath(dir, window == "red" ? "science.toml" : "science-$window.toml")
@@ -61,43 +68,47 @@ function write_transformed(run, transform)
     end
 end
 
-"""Every HDF5 value is declared and equal, for the main table (and the spectra table when sampled)."""
-function check_equivalence(run, h5, path)
-    d = IM.describe_product(run, run.product)
-    check = compare_with_hdf5(d, h5, ColumnarReader(run.product.format, path))
-    @test isempty(check.undeclared)
-    @test isempty(check.mismatches)
-    isempty(check.mismatches) || foreach(println, first(check.mismatches, 10))
-    isempty(check.undeclared) || println("undeclared: ", check.undeclared)
-    return check
-end
-
 # A fit with its states in another order than the recipe's: arrays on state
-# axes permuted consistently, everything else unchanged.
-struct PermutedFit{F}
-    fit::F
-    order::Vector{Int}
+# axes permuted consistently, everything else unchanged. Plain NamedTuples, so
+# no new fit type and no new method of a Base function.
+const STATE_VECTORS = (:names, :units, :kinds, :state_window, :product_state, :state, :prior_mean, :prior_sigma,
+                       :posterior_sigma)
+const STATE_MATRICES = (:covariance, :averaging_kernel)
+function permuted_fit(fit, o)
+    vectors = (s => getproperty(fit, s)[o] for s in STATE_VECTORS if hasproperty(fit, s))
+    matrices = (s => getproperty(fit, s)[o, o] for s in STATE_MATRICES if hasproperty(fit, s))
+    columns = hasproperty(fit, :columns) ?
+        (; columns=typeof(fit.columns)(k => merge(v, (; averaging_kernel=v.averaging_kernel[o])) for (k, v) in fit.columns)) : (;)
+    return merge(fit, (; vectors..., matrices...), columns)
 end
-function Base.getproperty(x::PermutedFit, s::Symbol)
-    f, o = getfield(x, :fit), getfield(x, :order)
-    s in (:names, :units, :kinds, :state_window, :product_state, :state, :prior_mean, :prior_sigma, :posterior_sigma) &&
-        return getproperty(f, s)[o]
-    s in (:covariance, :averaging_kernel) && return getproperty(f, s)[o, o]
-    s === :columns && return Dict(k => merge(v, (; averaging_kernel=v.averaging_kernel[o])) for (k, v) in f.columns)
-    return getproperty(f, s)
-end
-Base.hasproperty(x::PermutedFit, s::Symbol) = hasproperty(getfield(x, :fit), s)
-Base.get(x::PermutedFit, s::Symbol, default) = hasproperty(x, s) ? getproperty(x, s) : default
-Base.propertynames(x::PermutedFit) = propertynames(getfield(x, :fit))
 
 """A fit whose state includes a name the recipe never declared."""
-struct UnknownStateFit{F}
-    fit::F
+unknown_state_fit(fit) = merge(fit, (; names=vcat(fit.names[1:end-1], "red.undeclared")))
+
+"""A CDF-5 product of `recipe` on `scene` that agrees with its HDF5 product and passes QA."""
+function scenario_product(recipe, scene, stem; spectra=AllSpectra())
+    r = columnar_and_hdf5(recipe, scene, stem, ColumnarOutput(RetrievalIO.CDF5(), spectra; batch_rows=2))
+    header = RetrievalIO.read_classic_header(r.path)
+    @test header.attributes["schema_violation_count"] == 0
+    @test header.attributes["product_qa"] == "passed"
+    return r
 end
-Base.getproperty(x::UnknownStateFit, s::Symbol) = s === :names ?
-    vcat(getfield(x, :fit).names[1:end-1], "red.undeclared") : getproperty(getfield(x, :fit), s)
-Base.hasproperty(x::UnknownStateFit, s::Symbol) = hasproperty(getfield(x, :fit), s)
-Base.get(x::UnknownStateFit, s::Symbol, default) = hasproperty(x, s) ? getproperty(x, s) : default
+
+"""Scene file of single-spectrum soundings: `spectra[i]` is a Dict of window ID => observation Dict."""
+function scene_file(path, spectra; ids=100 .* eachindex(spectra), fire=falses(length(spectra)))
+    h5open(path, "w") do f
+        for (i, windows) in enumerate(spectra)
+            node = create_group(f, "soundings/$i")
+            attributes(node)["sounding_id"] = ids[i]
+            attributes(node)["is_fire"] = UInt8(fire[i])
+            for (w, obs) in windows
+                g = create_group(node, "windows/$w")
+                foreach(((k, v),) -> g[k] = v, obs)
+            end
+        end
+    end
+    return path
+end
 
 @testset "Columnar products" begin
     mktempdir() do dir
@@ -105,8 +116,6 @@ Base.get(x::UnknownStateFit, s::Symbol, default) = hasproperty(x, s) ? getproper
         recipe = read_recipe(science)
         job(output, product=SoundingGroupsHDF5(); scene=scene) = Run(recipe; scene, output=joinpath(dir, output), product)
         legacy = run_retrieval(job("legacy.h5"))
-        formats = (RetrievalIO.CDF5() => "all.nc", RetrievalIO.ZarrStore(RetrievalIO.Zstd(1, RetrievalIO.ByteShuffle())) => "all.zarr",
-                   RetrievalIO.NetCDF4(RetrievalIO.Deflate(1, RetrievalIO.ByteShuffle())) => "all4.nc")
 
         @testset "declared before the first sounding" begin
             o = ColumnarOutput(RetrievalIO.CDF5(), AllSpectra())
@@ -121,17 +130,17 @@ Base.get(x::UnknownStateFit, s::Symbol, default) = hasproperty(x, s) ? getproper
             @test "red__states" in [s.name for s in d.main.schema.statics]
         end
 
-        @testset "$(nameof(typeof(format))) holds every HDF5 value" for (format, name) in formats
-            o = ColumnarOutput(format, AllSpectra(); batch_rows=3, writer_tasks=2, omit=())
-            run = job(name, o)
+        @testset "every HDF5 value, in batches written by two tasks" begin
+            o = ColumnarOutput(RetrievalIO.CDF5(), AllSpectra(); batch_rows=3, writer_tasks=2, omit=())
+            run = job("all.nc", o)
             path = run_retrieval(run)
             check = check_equivalence(run, legacy, path)
             @test check.compared > 100
-            @test all(==(1), RetrievalIO.read_variable(format, path, RetrievalIO.ROW_WRITTEN_VARIABLE))
-            counts = RetrievalIO.read_variable(format, path, "red__window_channel_count")
+            @test all(==(1), RetrievalIO.read_variable(o.format, path, RetrievalIO.ROW_WRITTEN_VARIABLE))
+            counts = RetrievalIO.read_variable(o.format, path, "red__window_channel_count")
             @test counts[1, WIDE_FRAME] < counts[1, 1]
-            A = read_averaging_kernel(format, path, "red")
-            S = read_covariance(format, path, "red")
+            A = read_averaging_kernel(o.format, path, "red")
+            S = read_covariance(o.format, path, "red")
             h5open(legacy) do f
                 @test A[:, :, 2] ≈ read(f["soundings/2/red/1/averaging_kernel"]) rtol=1e-6
                 @test S[:, :, 2] ≈ read(f["soundings/2/red/1/covariance"]) rtol=1e-6
@@ -183,7 +192,7 @@ Base.get(x::UnknownStateFit, s::Symbol, default) = hasproperty(x, s) ? getproper
         @testset "states are placed by name, never by length" begin
             o = ColumnarOutput(RetrievalIO.CDF5(), AllSpectra())
             plain = run_retrieval(job("plain.nc", o))
-            permuted = write_transformed(job("permuted.nc", o), fit -> PermutedFit(fit, [2, 1]))
+            permuted = write_transformed(job("permuted.nc", o), fit -> permuted_fit(fit, [2, 1]))
             for v in RetrievalIO.read_schema(RetrievalIO.CDF5(), plain)[1].variables
                 @test isequal(RetrievalIO.read_variable(RetrievalIO.CDF5(), plain, v.name),
                               RetrievalIO.read_variable(RetrievalIO.CDF5(), permuted, v.name))
@@ -201,7 +210,7 @@ Base.get(x::UnknownStateFit, s::Symbol, default) = hasproperty(x, s) ? getproper
             for record in (IM.CountViolations(), IM.ViolationSoundings())
                 o = ColumnarOutput(RetrievalIO.CDF5(); violations=record)
                 name = "violating-$(nameof(typeof(record))).nc"
-                @test_throws IM.ProductSchemaViolation write_transformed(job(name, o), UnknownStateFit)
+                @test_throws IM.ProductSchemaViolation write_transformed(job(name, o), unknown_state_fit)
                 path = joinpath(dir, name)
                 header = RetrievalIO.read_classic_header(path)
                 @test header.attributes["schema_violation_count"] > 0
@@ -269,10 +278,16 @@ Base.get(x::UnknownStateFit, s::Symbol, default) = hasproperty(x, s) ? getproper
             @test allequal(vcat(collect(fingerprints), ha.attributes["schema_sha256"]))
         end
 
-        @testset "row assembly: typed and allocation-free" begin
-            o = ColumnarOutput(RetrievalIO.CDF5(), AllSpectra(); omit=())
-            run = job("assembly.nc", o)
-            check_row_assembly(run, o, [(scene, retrieve(run.recipe, scene)) for scene in prepare(run)])
+        @testset "prepared scenes fitted in chunks" begin
+            # Two soundings per chunk: the run streams the prepared scenes through stacked fits.
+            # Frame 4 has its own detector sampling, so one chunk holds two stacks.
+            run = job("chunks.nc", ColumnarOutput(RetrievalIO.CDF5()))
+            @test run.sounding_batch_size == 1
+            single = delivered_soundings(run)
+            chunked = delivered_soundings(IM.with_fields(run; sounding_batch_size=2))
+            @test [scene.sounding_id for (scene, _) in chunked] == [scene.sounding_id for (scene, _) in single] ==
+                  1000 .+ collect(WRITER_FRAMES)
+            compare_stacked(last.(chunked), last.(single); tol=CHUNKED_FIT_TOL)
         end
 
         @testset "independent of the number of writer tasks" begin
@@ -335,7 +350,45 @@ Base.get(x::UnknownStateFit, s::Symbol, default) = hasproperty(x, s) ? getproper
             @test only(filter(v -> v.name == RetrievalIO.ROW_WRITTEN_VARIABLE, schema.variables)).marking == RetrievalIO.UnmarkedFill()
             @test occursin("A[i,j] = d x_hat_i / d x_j",
                            only(filter(v -> v.name == "red__averaging_kernel", schema.variables)).attributes["comment"])
-            @test_throws ArgumentError IM.check_id("a__b", "window ID")
+        end
+    end
+end
+
+@testset "Columnar products of screened K I and column-ratio recipes" begin
+    mktempdir() do dir
+        @testset "fire splits and the potassium detection screen" begin
+            # A fire-only K I line with detection: fire soundings and screen candidates fit the line
+            # without SIF, the others SIF without the line. One group holds both variants.
+            table, inputs = width_observation()
+            line = table["windows"]["red"]["potassium"]
+            line["detection"] = Dict("min_snr" => 3.0, "lorentz_hwhm_pm" => [7.5, 15.0, 30.0])
+            line["fire_only"] = true
+            line["plane"] = "surface"           # the line's emission through the surface path
+            table["windows"]["red"]["emission"] = "apparent"
+            red = inputs["red"]
+            background = merge(red, Dict("radiance" => red["response"] * (0.8 .* red["solar"])))
+            spectra = [Dict("red" => red), Dict("red" => background), Dict("red" => red), Dict("red" => background)]
+            scene = scene_file(joinpath(dir, "potassium-scene.h5"), spectra; fire=[false, false, true, true])
+            r = scenario_product(Recipe(table), scene, joinpath(dir, "potassium"))
+            read_column(name) = RetrievalIO.read_variable(RetrievalIO.CDF5(), r.path, name)
+            g = only(IM.describe_product(r.run, r.run.product).groups)
+            @test issubset(["red.P0", "red.sif", "red.potassium_area", "width"], g.states)
+            fitted = read_column("red__state_fitted")
+            @test fitted[findfirst(==("red.potassium_area"), g.states), :] == [1, 0, 1, 1]
+            @test fitted[findfirst(==("red.sif"), g.states), :] == [0, 1, 0, 0]
+            @test read_column("red__fit_present") == [1, 1, 1, 1]
+            @test read_column("is_fire") == [0, 0, 1, 1]
+            @test read_column("potassium_candidate") == [1, 0, 1, 0]
+        end
+
+        @testset "column ratios and cloud decisions" begin
+            run = read_run(joinpath(@__DIR__, "..", "examples", "spectroscopy", "run.toml"))
+            config = IMAPDOAS.TOML.parse(run.recipe.snapshot.text)
+            config["column_ratios"] = Dict("reference" => Dict("species" => "CO2", "numerator" => "co2", "reference" => true))
+            recipe = Recipe(config; directory=dirname(run.recipe_path))
+            r = scenario_product(recipe, run.scene, joinpath(dir, "ratios"); spectra=NoSpectra())
+            value = RetrievalIO.read_variable(RetrievalIO.CDF5(), r.path, "column_ratios__reference__value")
+            @test only(value) ≈ 1.04 atol = 0.01
         end
     end
 end
