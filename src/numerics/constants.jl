@@ -4,6 +4,17 @@
 """Wavelength in nm per picometer of a fitted shift, calibration or potassium width state."""
 const NANOMETERS_PER_PICOMETER = 0.001
 
+"""
+    pm_to_nm(x, T=Float64)
+
+Length `x` in pm converted to nm, with the factor `NANOMETERS_PER_PICOMETER`
+in precision `T`: device code passes its working precision, host code keeps
+the Float64 factor. Every pm-to-nm conversion goes through this function,
+except where the factor is fused into a `muladd` or is the derivative of
+the conversion in a Jacobian, which use the constant itself.
+"""
+@inline pm_to_nm(x, ::Type{T}=Float64) where T = x*T(NANOMETERS_PER_PICOMETER)
+
 """Product of a vacuum wavenumber in cm⁻¹ and its wavelength in nm: ν = 1e7 / λ."""
 const WAVENUMBER_WAVELENGTH_PRODUCT = 1e7
 

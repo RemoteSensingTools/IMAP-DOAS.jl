@@ -202,7 +202,7 @@ function detector_calibration_bounds_nm(wavelength, window, states, upper_bound,
             f, g = min(f,ft), max(g,gt)
             ds_lo, ds_hi = power_bounds(xlo,xhi,kind.order-1)
             slope_lo, _ = product_bounds(a,b,ds_lo,ds_hi)
-            min_slope += 0.001 * kind.order / half * slope_lo
+            min_slope += pm_to_nm(kind.order) / half * slope_lo
             terms += 1
         end
         lo, hi = product_bounds(a,b,f,g)
@@ -216,7 +216,7 @@ function detector_calibration_bounds_nm(wavelength, window, states, upper_bound,
         throw(ArgumentError("wavelength calibration bounds for $(window.id) must keep the mapping strictly monotonic over the fine ILS grid"))
     # Allow for signed products and summation, including cancellation across terms.
     margin = iszero(terms) || T === Float64 ? 0.0 : (terms+2)*eps(T)*magnitude
-    return 0.001(lower-margin), 0.001(upper+margin)
+    return pm_to_nm(lower-margin), pm_to_nm(upper+margin)
 end
 
 function rest_support_margin(lower, upper, window, ::Type{T}) where T

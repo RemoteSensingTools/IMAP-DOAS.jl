@@ -223,7 +223,7 @@ const OptionalStateRow = Union{StateRow,NoStateRow}
 
 # Detector wavelength shift in nm; zero without a shift state.
 @inline shift_nm(::NoStateRow,state,b,::Type{T}) where T = zero(T)
-@inline shift_nm(r::StateRow,state,b,::Type{T}) where T = state[r.row,b]*T(NANOMETERS_PER_PICOMETER)
+@inline shift_nm(r::StateRow,state,b,::Type{T}) where T = pm_to_nm(state[r.row,b],T)
 
 # Solar wavelength and its relative change δ; the unstretched wavelength without a solar state.
 @inline solar_wavelength(::NoStateRow,kind,state,b,unstretched,center) = (unstretched,zero(unstretched))
@@ -235,7 +235,7 @@ end
 
 # Lorentz half-width of the potassium line in nm: fixed, or the fitted state in pm.
 @inline lorentz_width(k,::NoStateRow,state,b,::Type{T}) where T = k.lorentz_hwhm_nm
-@inline lorentz_width(k,r::StateRow,state,b,::Type{T}) where T = state[r.row,b]*T(NANOMETERS_PER_PICOMETER)
+@inline lorentz_width(k,r::StateRow,state,b,::Type{T}) where T = pm_to_nm(state[r.row,b],T)
 
 """
     add_optical_depth(term, τ, i, b, layers) -> τ

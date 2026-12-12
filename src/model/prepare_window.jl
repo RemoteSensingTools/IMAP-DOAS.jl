@@ -136,7 +136,7 @@ check_line_sampling(::Nothing, λ, detector, telluric, window, states, priors, T
 function check_line_sampling(line::PotassiumLine, λ, detector, telluric, window, states, priors, T)
     lo, hi = detector_calibration_bounds_nm(λ,window,states,s->priors[s.id].upper,T)
     width_state = findfirst(s -> s.kind isa PotassiumWidth,states)
-    min_lorentz = isnothing(width_state) ? line.lorentz_hwhm_nm : states[width_state].lower * 0.001
+    min_lorentz = isnothing(width_state) ? line.lorentz_hwhm_nm : pm_to_nm(states[width_state].lower)
     for factor in telluric
         center = line.center_nm * factor
         first(detector) <= center-hi <= center-lo <= last(detector) ||

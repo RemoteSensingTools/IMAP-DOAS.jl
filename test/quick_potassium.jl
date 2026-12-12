@@ -122,6 +122,9 @@ end
     @test p.lorentz_hwhm_pm == [7.5,15.0,30.0,45.0]
     # One width bank in pm: the templates' nm widths, and the fitted detection's default.
     @test p.lorentz_hwhm_pm .* I.NANOMETERS_PER_PICOMETER == [0.0075,0.015,0.030,0.045]
+    # The one pm-to-nm conversion: the same bits as dividing the bank by 1000, in the requested precision.
+    @test I.pm_to_nm.(p.lorentz_hwhm_pm) == p.lorentz_hwhm_pm ./ 1000
+    @test I.pm_to_nm(7.5f0,Float32) isa Float32 && I.pm_to_nm(7.5f0) === 7.5f0*0.001
     @test PotassiumDetection().lorentz_hwhm_pm == p.lorentz_hwhm_pm
     @test (PotassiumDetection().min_snr,PotassiumDetection().min_core_pixels) == (3.0,2)
     @test (p.half_window_nm,p.flank_fraction,p.core_sensitivity_fraction) == (0.22,0.5,0.25)

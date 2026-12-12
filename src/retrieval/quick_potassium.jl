@@ -353,12 +353,12 @@ end
 # Other states do not move the detector wavelengths.
 add_calibration!(polynomial,kind,value_pm) = polynomial
 function add_calibration!(polynomial,::Shift,value_pm)
-    polynomial[1] += value_pm*NANOMETERS_PER_PICOMETER
+    polynomial[1] += pm_to_nm(value_pm)
     return polynomial
 end
 function add_calibration!(polynomial,kind::WavelengthCalibration,value_pm)
     kind.order >= length(polynomial) && append!(polynomial,zeros(kind.order+1-length(polynomial)))
-    polynomial[kind.order+1] += value_pm*NANOMETERS_PER_PICOMETER
+    polynomial[kind.order+1] += pm_to_nm(value_pm)
     return polynomial
 end
 
@@ -608,12 +608,12 @@ interpolated profile when the telluric Doppler factor is close to one
 boundary; other templates always evaluate the exact profile.
 """
 function quick_potassium_trial(template,data,offset,center,width_pm,parameters,near_unit_doppler)
-    width = width_pm*NANOMETERS_PER_PICOMETER
+    width = pm_to_nm(width_pm)
     profile = quick_potassium_profile(template,offset,width,parameters)
     return first(quick_potassium_score(ExactProfile(),profile,data,width_pm,parameters))
 end
 function quick_potassium_trial(template::BankedPotassiumTemplate,data,offset,center,width_pm,parameters,near_unit_doppler)
-    width = width_pm*NANOMETERS_PER_PICOMETER
+    width = pm_to_nm(width_pm)
     if near_unit_doppler
         profile = banked_potassium_profile(template,center,width,parameters)
         result, retry = quick_potassium_score(InterpolatedProfile(),profile,data,width_pm,parameters)
@@ -667,7 +667,7 @@ function detect_potassium_emission(w,fit,rows,k;parameters=DEFAULT_POTASSIUM_SCR
     near_unit_doppler = length(calibration) == 1 && abs(telluric-1) <= QUICK_POTASSIUM_BANK_DOPPLER_LIMIT
     best = quick_potassium_insufficient()
     for width_pm in parameters.lorentz_hwhm_pm
-        spacing <= width_pm*NANOMETERS_PER_PICOMETER || continue
+        spacing <= pm_to_nm(width_pm) || continue
         probe = quick_potassium_trial(template,data,offset,center,width_pm,parameters,near_unit_doppler)::QuickPotassiumResult
         quick_potassium_preference(probe) > quick_potassium_preference(best) && (best = probe)
     end

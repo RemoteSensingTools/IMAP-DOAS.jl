@@ -321,13 +321,13 @@ function potassium_product(w, i, names, state, covariance, averaging_kernel, acc
         s = w.states[width_id]
         j = only(findall(==(s.id),names))
         z = state[j]
-        lorentz = Float64(z)*0.001
+        lorentz = pm_to_nm(Float64(z))
         if isfinite(lorentz) && lorentz >= 0
             # Differentiate the half-height root in rest-frame nm per state pm.
             step = cbrt(eps(Float64))*max(gaussian,lorentz)
             low = max(0.0,lorentz-step)
             high = lorentz+step
-            derivative = 0.001*(intrinsic_fwhm(gaussian,high)-intrinsic_fwhm(gaussian,low))/(high-low)
+            derivative = pm_to_nm(intrinsic_fwhm(gaussian,high)-intrinsic_fwhm(gaussian,low))/(high-low)
             lorentz_sigma_pm = sqrt(max(zero(area),covariance[j,j]))
             fwhm_sigma = abs(derivative)*lorentz_sigma_pm
             area_fwhm_covariance = derivative*covariance[i,j]

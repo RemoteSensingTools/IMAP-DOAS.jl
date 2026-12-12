@@ -62,7 +62,7 @@ function screen_template(data, configured, policy, width_pm, scene, algorithm, b
                          acceptance::FitAcceptance)
     reference_line = configured.potassium
     line = PotassiumLine(reference_line.center_nm, reference_line.gaussian_hwhm_nm,
-                         width_pm/1000, reference_line.plane)
+                         pm_to_nm(width_pm), reference_line.plane)
     w = select_potassium_model(data, configured, ApparentSIF(), line, Val(false))
     check_line_sampling(line,w.ref .+ w.λ,w.ref .+ w.d,w.tel,w.w,w.states,w.priors,eltype(w.λ))
     group = (w,)
