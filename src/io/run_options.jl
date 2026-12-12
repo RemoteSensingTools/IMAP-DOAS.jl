@@ -124,7 +124,8 @@ struct Run{R,B,T,S,O<:AbstractLayerOptics,N<:TableNodePolicy,P<:ProductOutput,E<
                    backend,precision,checked_fire_ids(ids),layer_optics,checked_sounding_batch_size(sounding_batch_size),
                    float32_table_nodes,product,emission_screen)
     end
-    # The checked fields; the input's type is known here, after the check above.
+    # The input's type is known here, after the check above.
+    """Internal: store fields the constructor above has checked and normalized, without checking them; call no other way."""
     function Run(::CheckedRunFields, recipe::R, recipe_path, scene::S, output::String, backend::B, precision::Type{T},
                  ids::Set{Int64}, layer_optics::O, sounding_batch_size::Int, float32_table_nodes::N, product::P,
                  emission_screen::E) where {R,B,T,S,O<:AbstractLayerOptics,N<:TableNodePolicy,P<:ProductOutput,E<:EmissionScreen}
@@ -142,11 +143,16 @@ Run(recipe, recipe_path, input, output, backend, precision, ids, layer_optics) =
 
 """Largest number of soundings fitted by one solve. Walking priors fit one sounding at a time."""
 effective_sounding_batch_size(r) = has_walking_states(r.recipe) ? 1 : r.sounding_batch_size
+"""Fire sounding IDs as a set: any collection (array, set, tuple, range) of distinct positive integers."""
 function checked_fire_ids(ids)
-    ids isa Vector && all(id -> id isa Integer && !(id isa Bool) && id > 0,ids) ||
+    list = collect(ids)
+    all(id -> id isa Integer && !(id isa Bool) && id > 0,list) ||
         throw(ArgumentError("fire.sounding_ids must contain positive integer sounding IDs"))
-    allunique(ids) || throw(ArgumentError("duplicate fire.sounding_ids"))
-    return Set{Int64}(ids)
+    allunique(list) || throw(ArgumentError("duplicate fire.sounding_ids"))
+    return Set{Int64}(list)
 end
+# A single value or a string is not a collection of IDs, although Julia iterates it.
+checked_fire_ids(ids::Union{Number,AbstractString,AbstractChar}) =
+    throw(ArgumentError("fire.sounding_ids must be a list of positive integer sounding IDs"))
 # The IDs of an existing run (`with_fields`) are checked again and kept as they are.
 checked_fire_ids(ids::Set{Int64}) = (checked_fire_ids(collect(ids)); ids)

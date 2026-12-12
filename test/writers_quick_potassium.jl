@@ -37,6 +37,13 @@ include("offline_oco.jl")
         @test_throws "precision must be" I.with_fields(enabled;precision=Float16)
         @test_throws "fire.sounding_ids" I.with_fields(enabled;fire_sounding_ids=[0])
         @test I.with_fields(enabled;fire_sounding_ids=[7,3]).fire_sounding_ids == Set{Int64}([3,7])
+        # Any collection of integers is converted; a single value, a duplicate or a Bool is not accepted.
+        for ids in (Set{Int32}([7,3]),(7,3),Int16[3,7],3:4:7)
+            @test I.with_fields(enabled;fire_sounding_ids=ids).fire_sounding_ids == Set{Int64}([3,7])
+        end
+        for bad in (7,"7",[3,3],[true],[3.0])
+            @test_throws "fire.sounding_ids" I.with_fields(enabled;fire_sounding_ids=bad)
+        end
         # The input's pixel_ranges name window "a"; a recipe without it is rejected.
         renamed = I.with_fields(enabled.recipe;windows=map(w -> I.with_fields(w;id="renamed"),enabled.recipe.windows))
         @test_throws "names a window outside this model" I.with_fields(enabled;recipe=renamed)

@@ -65,5 +65,5 @@ end
 """Prepare selected native OCO spectra for inspection or paired-model studies."""
 function prepare(r::Recipe,input::OCOInput;precision=Float64,backend::Union{CPU,NVIDIA}=CPU(),fire_sounding_ids=())
     precision in (Float32,Float64) || throw(ArgumentError("precision must be Float32 or Float64"))
-    return prepare_input((;recipe=r,precision,backend,fire_sounding_ids=checked_fire_ids(collect(fire_sounding_ids))),input)
+    return prepare_input((;recipe=r,precision,backend,fire_sounding_ids=checked_fire_ids(fire_sounding_ids)),input)
 end
