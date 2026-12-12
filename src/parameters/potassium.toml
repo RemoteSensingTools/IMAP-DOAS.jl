@@ -1,6 +1,6 @@
 # Default parameters of the two K I D1 emission diagnostics. Their types
 # document every key: `PotassiumScreenParameters` in
-# src/retrieval/quick_potassium.jl and `PotassiumDetection` in
+# src/retrieval/quick_potassium_parameters.jl and `PotassiumDetection` in
 # src/model/potassium_defaults.jl. All thresholds and support limits are nominal
 # choices, not yet calibrated on real data.
 
@@ -13,8 +13,8 @@ lorentz_hwhm_pm = [7.5, 15.0, 30.0, 45.0]
 # `lorentz_hwhm_pm`, in its [potassium_quick] table; the values used are
 # written to the product.
 [quick]
-# Line and template
-center_nm = 770.108
+# Line and template. The line center is the K I D1 rest wavelength
+# `POTASSIUM_D1_VACUUM_NM` of src/constants.jl unless a run sets `center_nm`.
 gaussian_hwhm_nm = 0.002
 
 # Detector support
@@ -36,3 +36,5 @@ weak_min_leave_one_out_snr = 1.5
 [detection]
 min_snr = 3.0
 min_core_pixels = 2
+core_sensitivity_fraction = 0.25
+clean_noise_ratio = 1e5

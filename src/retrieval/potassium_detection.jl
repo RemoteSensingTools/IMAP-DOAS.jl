@@ -18,9 +18,10 @@ function potassium_screen_noise(w)
 end
 
 # Count physically distinct channels within the detector-convolved FWHM. A usable
-# core channel must have at least one quarter of the largest core sensitivity
-# (line response divided by noise). An effectively ignored pixel cannot corroborate K.
-function potassium_core_support(w, profile, j)
+# core channel must have at least `policy.core_sensitivity_fraction` of the largest
+# core sensitivity (line response divided by noise). An effectively ignored pixel
+# cannot corroborate K.
+function potassium_core_support(w, profile, j, policy::PotassiumDetection)
     peak = maximum(profile)
     isfinite(peak) && peak > 0 || return (0, 0)
     core = findall(>=(peak/2), profile)
@@ -32,8 +33,8 @@ function potassium_core_support(w, profile, j)
     # and every candidate core channel happens to carry that same large uncertainty.
     valid_noise = filter(s -> isfinite(s) && s > 0, view(w.noise,:,j))
     typical = partialsort!(valid_noise, cld(length(valid_noise),2))
-    minimum_sensitivity = maximum(sensitivity)/4
-    clean = count(k -> w.noise[good[k],j] < POTASSIUM_CLEAN_NOISE_RATIO * typical &&
+    minimum_sensitivity = maximum(sensitivity) * oftype(first(sensitivity),policy.core_sensitivity_fraction)
+    clean = count(k -> w.noise[good[k],j] < policy.clean_noise_ratio * typical &&
                        sensitivity[k] >= minimum_sensitivity, eachindex(good))
     return (clean, count(triggered))
 end
@@ -85,7 +86,7 @@ function screen_template(data, configured, policy, width_pm, scene, algorithm, b
     results = Vector{PotassiumScreenResult}(undef,length(scores))
     for j in eachindex(scores)
         score = scores[j]
-        clean, spikes = potassium_core_support(w, view(profiles,:,j), j)
+        clean, spikes = potassium_core_support(w, view(profiles,:,j), j, policy)
         status = if spikes > 0
             :spike_ambiguous
         elseif clean < policy.min_core_pixels

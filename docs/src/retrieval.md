@@ -241,7 +241,7 @@ The bundled OCO-2 golden replay checks raw apparent SIF on five soundings in two
 
 ## Potassium emission in the 770 nm SIF window
 
-The optional `[windows.w770.potassium]` table adds a unit-area Voigt source at 770.108 nm in vacuum. It follows the terrestrial Doppler shift. A surface line passes through the viewing leg of the atmosphere before the instrument convolves and samples the radiance. Set `plane = "apparent"` for a line specified at the sensor.
+The optional `[windows.w770.potassium]` table adds a unit-area Voigt source at 770.108 nm in vacuum. It follows the telluric Doppler shift. A surface line passes through the viewing leg of the atmosphere before the instrument convolves and samples the radiance. Set `plane = "apparent"` for a line specified at the sensor.
 
 The detection recipe fits each trial width with a separate flat broadband term, the reflected continuum and the window's gas and shift states. A candidate needs positive area at or above the configured area-to-uncertainty threshold and enough independently usable detector channels in the convolved core. A SpikeEOF crossing in a template's core disqualifies that template. Taking the best of several widths makes this score a screening statistic. Its false-alarm rate needs independent calibration.
 

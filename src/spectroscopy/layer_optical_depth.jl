@@ -160,7 +160,7 @@ function effective_oxygen_slab(model::AA.AbscoLUT,λ,surface_hpa,bottom_hpa,temp
                                absco_interpolation,nodes=nothing)
     any(iszero,model.vmr) ||
         throw(ArgumentError("effective O₂ path pressure requires an ABSCO node at zero foreign broadener"))
-    0 < surface_hpa < bottom_hpa < Inf && 0 <= humidity < 1 && 100 < temperature < 400 ||
+    0 < surface_hpa < bottom_hpa < Inf && 0 <= humidity < 1 && first(MET_TEMPERATURE_LIMITS_K) < temperature < last(MET_TEMPERATURE_LIMITS_K) ||
         throw(ArgumentError("effective O₂ path pressure needs finite surface pressure, temperature and humidity"))
     p = eltype(model.p)(surface_hpa)
     first(model.p) <= p <= last(model.p) ||

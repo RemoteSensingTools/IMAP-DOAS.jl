@@ -18,7 +18,7 @@ function archived_oco_pressure(g,species,pressure)
     vmr = prepared_vmr(g,"H2O")
     length(vmr)==length(full_levels) && all(x -> isfinite(x) && x >= 0,vmr) ||
         throw(ArgumentError("archived OCO water subcolumns need one finite nonnegative VMR per layer"))
-    effective_pressure = full_levels .* (1 .+ 4 .* vmr)
+    effective_pressure = full_levels .* (1 .+ ARCHIVE_H2O_SELF_BROADENING_EXCESS .* vmr)
     return effective_pressure, effective_pressure[argmax(full_levels)]
 end
 

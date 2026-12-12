@@ -14,7 +14,8 @@ function native_atmosphere(::I.HydrostaticOCOAtmosphere, obs, coordinates)
         throw(DimensionMismatch("OCO meteorology profiles and layer edges"))
     n > 0 && all(isfinite,edges) && first(edges) >= 0 && all(>(0),diff(edges)) &&
         all(i -> edges[i] <= p[i] <= edges[i+1], eachindex(p)) &&
-        all(x -> isfinite(x) && 100 < x < 400, t) && all(x -> 0 <= x < 1, q) ||
+        all(x -> isfinite(x) && first(I.MET_TEMPERATURE_LIMITS_K) < x < last(I.MET_TEMPERATURE_LIMITS_K), t) &&
+        all(x -> 0 <= x < 1, q) ||
         throw(I.InvalidSounding(:invalid_meteorology))
     layer_mass = I.hydrostatic_moist_mass.(diff(edges))       # kg moist air m⁻²
     dry = I.dry_molecular_column.(layer_mass,q)
@@ -30,10 +31,11 @@ function native_atmosphere(::I.ArchivedOCOAtmosphere, obs, coordinates)
     p, t, q = obs.pressure_hpa, obs.temperature_k, obs.specific_humidity
     n = length(p)
     latitude, altitude = coordinates.latitude, coordinates.altitude
-    water_factor = I.OCO_V42_4_WET_MOLE_FRACTION_FACTOR
-    isfinite(latitude) && abs(latitude) <= 90 && isfinite(altitude) && abs(altitude) < 1e5 ||
+    water_factor = I.ARCHIVE_WET_MOLE_FRACTION_PER_SPECIFIC_HUMIDITY
+    isfinite(latitude) && abs(latitude) <= 90 && isfinite(altitude) && abs(altitude) < I.MAX_SURFACE_ALTITUDE_M ||
         throw(I.InvalidSounding(:invalid_meteorology))
-    all(x -> 100 < x < 400,t) && all(x -> 0 <= x < inv(water_factor),q) ||
+    all(x -> first(I.MET_TEMPERATURE_LIMITS_K) < x < last(I.MET_TEMPERATURE_LIMITS_K),t) &&
+        all(x -> 0 <= x < inv(water_factor),q) ||
         throw(I.InvalidSounding(:invalid_meteorology))
 
     # CAtmosStateOCO.cpp reconstructs the interfaces from the Met centers.
@@ -68,7 +70,7 @@ function native_atmosphere(::I.ArchivedOCOAtmosphere, obs, coordinates)
     humidity_field = get(obs,:humidity_field,I.OCO_MET_HUMIDITY_FIELD)
     context = I.GasProfileContext(q,humidity_field;pressure_hpa=p)
     water_dry = water_wet ./ (1 .- water_wet)
-    water_kg_m2 = sum(water) * (I.SQUARE_CM_PER_SQUARE_M * I.WATER_MOLAR_MASS_KG_MOL / I.ARCHIVE_AVOGADRO_PER_MOL)
+    water_kg_m2 = sum(water) * (I.SQUARE_CM_PER_SQUARE_M * I.ARCHIVE_WATER_MOLAR_MASS_KG_MOL / I.ARCHIVE_AVOGADRO_PER_MOL)
     water_origin = I.archived_oco_water_origin(humidity_field)
     return (; p,edges,t,dry,context,water_dry,water_wet,water_kg_m2,water_origin,full_level_pressure=p)
 end

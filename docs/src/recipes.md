@@ -240,7 +240,7 @@ lorentz_hwhm_pm = [7.5, 15, 30]
 
 | Key | Default | Meaning |
 | --- | --- | --- |
-| `center_nm` | 770.108 | Vacuum rest wavelength of K I D1 |
+| `center_nm` | 770.108 | Vacuum rest wavelength of K I D1 (`POTASSIUM_D1_VACUUM_NM`) |
 | `gaussian_hwhm_nm` | 0.002 | Gaussian (thermal) half-width of the emission template |
 | `lorentz_hwhm_pm` | 7.5, 15, 30, 45 | Intrinsic Lorentz half-widths tried, one template each (the bank of the fitted detection below) |
 | `half_window_nm` | 0.22 | Half-width of the detector interval fitted around the line |
@@ -272,6 +272,8 @@ The OCO example `examples/oco2/potassium_detection.toml` also screens spectra in
 lorentz_hwhm_pm = [7.5, 15, 30, 45]
 min_snr = 3.0
 min_core_pixels = 2
+core_sensitivity_fraction = 0.25   # core channel: sensitivity ≥ this fraction of the largest
+clean_noise_ratio = 1e5            # clean channel: noise below this multiple of the median noise
 
 [states.width770]
 kind = "potassium_width"

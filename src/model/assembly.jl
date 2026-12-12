@@ -25,7 +25,7 @@ absorption grid, is `AtmosphericAbsorption.CatmullRomSpectralInterpolation()`
 const RetrievalModel = Recipe
 
 function Recipe(components::Union{Tuple,AbstractVector}; spectroscopy=(;), solar::SolarSource=PreparedSolar(),
-                algorithm=OE.SafeguardedGaussNewton(tol=1e-4), detection=(;),
+                algorithm=OE.SafeguardedGaussNewton(max_iter=DEFAULT_SOLVER_MAX_ITERATIONS, tol=DEFAULT_SOLVER_TOLERANCE), detection=(;),
                 radiative_transfer::AbstractRadiativeTransfer=NonScattering(), nonlinear_jacobian::NonlinearJacobian=AnalyticJacobian(),
                 spectral_interpolant::SpectralInterpolant=DEFAULT_SPECTRAL_INTERPOLANT,
                 absco_interpolation::AA.AbstractSpectralInterpolation=DEFAULT_ABSCO_INTERPOLATION,

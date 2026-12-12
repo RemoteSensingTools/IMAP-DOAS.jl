@@ -143,7 +143,7 @@ end
 device_prior_root(::Nothing,put) = nothing
 device_prior_root(root,put) = put(root)
 # Linear coefficients are free in radiance space and weakly constrained in log space.
-linear_prior_sigma(::LogRadianceSpace,::Type{T}) where T = T(LOG_CONTINUUM_LINEAR_SIGMA)
+linear_prior_sigma(::LogRadianceSpace,::Type{T}) where T = T(ARCHIVE_LOG_CONTINUUM_LINEAR_SIGMA)
 linear_prior_sigma(space,::Type{T}) where T = T(Inf)
 # The nonlinear Jacobian of `solve_batch`: state steps to difference, or the analytic callback.
 jacobian_options(::DifferencedJacobian,args,b,put) = (;steps=put(repeat(args.steps,1,b)))

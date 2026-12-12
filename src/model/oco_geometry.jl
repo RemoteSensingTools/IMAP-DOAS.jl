@@ -1,5 +1,5 @@
 # Native OCO run choices: slant-path geometry and atmosphere (hydrostatic or archived
-# v4.2.4), with their run-file labels. The detector-quality policy is in oco_detector_quality.jl.
+# v42_4), with their run-file labels. The detector-quality policy is in oco_detector_quality.jl.
 
 # Path lengths apply to the incident and viewing legs independently.
 struct PlaneParallelAirMass end
@@ -9,7 +9,7 @@ geometry_name(::ArchivedOCOAirMass) = "oco_v42_4"
 """Slant-path geometries accepted by the run key `oco.geometry`."""
 const OCO_GEOMETRIES = label_table(geometry_name, (PlaneParallelAirMass(), ArchivedOCOAirMass()))
 within_solar_range(::PlaneParallelAirMass,s) = 0 <= s < 90
-within_solar_range(::ArchivedOCOAirMass,s) = 0 < s < 85
+within_solar_range(::ArchivedOCOAirMass,s) = 0 < s < ARCHIVE_MAX_SOLAR_ZENITH_DEG
 slant_air_mass(::PlaneParallelAirMass,z) = secd(z)
 function slant_air_mass(::ArchivedOCOAirMass,z)
     a, b, c = ARCHIVE_AIR_MASS_COEFFICIENTS

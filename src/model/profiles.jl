@@ -101,7 +101,7 @@ profile_coordinate(b::ArchivedOCOSubcolumns,j) = ArchivedOCOSubcolumn(b.fraction
 profile_coordinate(b::ProfileModes,j) = ProfileMode(b,j),extrema(b.pressure_edges_hpa)
 function valid_mode_box(U,lo,hi)
     worst = sum(min.(U .* lo',U .* hi');dims=2)
-    return minimum(worst) >= -1-8eps()
+    return minimum(worst) >= -1-MODE_BOX_ULPS*eps()
 end
 function expand_limit(value,default,n)
     isnothing(value) && return default

@@ -7,7 +7,7 @@ function parse_state(id, table, directory=pwd())
                    "pressure_hpa", "walk_sigma", "accept_chi2", "step", "maximum_pressure_factor", "first_guess"), path)
     kind = choice(STATE_KINDS, required(table, "kind", path), "$path.kind")
     if kind === EffectiveOxygenPath
-        kind = ReflectorPressure(EffectiveOxygenPath(get(table,"maximum_pressure_factor",1.3)))
+        kind = ReflectorPressure(EffectiveOxygenPath(get(table,"maximum_pressure_factor",DEFAULT_MAXIMUM_PRESSURE_FACTOR)))
     elseif haskey(table,"maximum_pressure_factor")
         throw(ArgumentError("$path.maximum_pressure_factor requires kind = \"effective_oxygen_path_pressure\""))
     end
@@ -118,8 +118,8 @@ parse_absco_interpolation(table) = haskey(table,"absco_interpolation") ?
 function parse_solver(table)
     fields(table, ("algorithm", "max_iter", "tolerance", "jacobian", "acceptance", "acceptance_decrement_bound", REDUCED_CHI2_CEILING_KEY), "solver")
     algorithm = choice(SOLVERS, get(table, "algorithm", "safeguarded_gauss_newton"), "solver.algorithm")
-    iterations = get(table, "max_iter", 20)
-    tolerance = Float64(get(table, "tolerance", 1e-4))
+    iterations = get(table, "max_iter", DEFAULT_SOLVER_MAX_ITERATIONS)
+    tolerance = Float64(get(table, "tolerance", DEFAULT_SOLVER_TOLERANCE))
     iterations isa Integer && iterations > 0 && isfinite(tolerance) && tolerance > 0 ||
         throw(ArgumentError("invalid solver.max_iter or solver.tolerance"))
     return algorithm(max_iter=iterations, tol=tolerance)

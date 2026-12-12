@@ -232,8 +232,8 @@ function native_profile(orbit::NativeOCOOrbit, footprint, frame; band::Integer=1
     length(pressure_hpa) == length(temperature_k) == length(specific_humidity) >= 2 ||
         throw(ArgumentError("invalid Met profile lengths for sounding $id"))
     valid = all(p -> isfinite(p) && p > 0, pressure_hpa) &&
-        all(t -> isfinite(t) && t > 100, temperature_k) &&
-        all(q -> isfinite(q) && -1e-6 < q < 1, specific_humidity) &&
+        all(t -> isfinite(t) && t > first(I.MET_TEMPERATURE_LIMITS_K), temperature_k) &&
+        all(q -> isfinite(q) && I.MIN_MET_SPECIFIC_HUMIDITY < q < 1, specific_humidity) &&
         isfinite(surface_pressure_hpa) && surface_pressure_hpa > 0
     valid || throw(I.InvalidSounding(:invalid_meteorology))
     order = sortperm(pressure_hpa)

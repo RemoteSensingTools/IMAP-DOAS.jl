@@ -39,7 +39,7 @@ function physical_fit(fit,group,k,noise)
 end
 
 # Generated linear coefficients have flat priors. The log-continuum solver
-# regularizes them with σ = LOG_CONTINUUM_LINEAR_SIGMA (the archive's
+# regularizes them with σ = ARCHIVE_LOG_CONTINUUM_LINEAR_SIGMA (the archive's
 # variance 10³⁰); products report that prior as flat, σ = Inf.
 reported_linear_prior_sigma(space) = Inf
 

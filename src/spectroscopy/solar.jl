@@ -218,14 +218,14 @@ function detector_calibration_bounds_nm(wavelength, window, states, upper_bound,
     min_slope > 0 ||
         throw(ArgumentError("wavelength calibration bounds for $(window.id) must keep the mapping strictly monotonic over the fine ILS grid"))
     # Allow for signed products and summation, including cancellation across terms.
-    margin = iszero(terms) || T === Float64 ? 0.0 : (terms+2)*eps(T)*magnitude
+    margin = iszero(terms) || T === Float64 ? 0.0 : (terms+CALIBRATION_BOUND_EXTRA_ULPS)*eps(T)*magnitude
     return pm_to_nm(lower-margin), pm_to_nm(upper+margin)
 end
 
 function rest_support_margin(lower, upper, window, ::Type{T}) where T
     T === Float64 && return lower, upper
     center = window_center_nm(window)
-    padding = 8eps(T) * max(abs(lower-center),abs(upper-center))
+    padding = REST_SUPPORT_ULPS*eps(T) * max(abs(lower-center),abs(upper-center))
     return lower-padding, upper+padding
 end
 

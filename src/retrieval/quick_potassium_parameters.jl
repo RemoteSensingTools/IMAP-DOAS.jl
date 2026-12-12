@@ -129,9 +129,13 @@ Base.:(==)(a::PotassiumScreenParameters,b::PotassiumScreenParameters) =
 Base.hash(p::PotassiumScreenParameters,h::UInt) =
     foldl((h,name) -> hash(getfield(p,name),h),fieldnames(PotassiumScreenParameters);init=hash(PotassiumScreenParameters,h))
 
-"""The complete default table of the quick screen: `[quick]` and the shared Lorentz half widths."""
+"""
+The complete default table of the quick screen: `[quick]`, the shared Lorentz
+half widths and the K I D1 rest wavelength `POTASSIUM_D1_VACUUM_NM` as `center_nm`.
+"""
 const POTASSIUM_SCREEN_DEFAULT_TABLE =
-    merge(POTASSIUM_DEFAULTS["quick"], Dict("lorentz_hwhm_pm" => POTASSIUM_DEFAULTS["lorentz_hwhm_pm"]))
+    merge(POTASSIUM_DEFAULTS["quick"], Dict("lorentz_hwhm_pm" => POTASSIUM_DEFAULTS["lorentz_hwhm_pm"],
+                                            "center_nm" => POTASSIUM_D1_VACUUM_NM))
 
 """
     potassium_screen_parameters(overrides=Dict(), path="potassium_quick")

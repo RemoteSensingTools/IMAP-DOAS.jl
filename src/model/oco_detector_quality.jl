@@ -11,7 +11,7 @@ early-A-band SIF window did (`"early_o2_spatial"`).
 """
 struct EarlyO2SpatialQuality <: DetectorQuality end
 """
-The archived OCO v4.2.4 preprocessor (`"oco_v42_4"`): the early O₂ A-band
+The archived OCO v42_4 preprocessor (`"oco_v42_4"`): the early O₂ A-band
 spatial flag as `EarlyO2SpatialQuality`, and signed calibrated radiance in the
 two gas bands.
 """

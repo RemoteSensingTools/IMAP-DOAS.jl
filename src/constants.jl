@@ -6,8 +6,10 @@
 # Not here: tunable science parameters, which live in TOML with a typed
 # parameter struct (`src/parameters/potassium.toml`, `PotassiumScreenParameters`,
 # `PotassiumDetection`), and the layout constants of the product files
-# (`src/io/writers/constants.jl`). Values marked ARCHIVE_* reproduce the OCO
-# v42_4 processing on purpose and are not merged with the modern values.
+# (`src/io/writers/constants.jl`). Values marked ARCHIVE_* reproduce the
+# archived OCO v42_4 processing on purpose and are not merged with the modern
+# values. The model defaults below are the values a recipe gets when it
+# leaves a key out; they are defined once here and documented with the key.
 
 ## Physical constants (SI, exact where the SI defines them)
 
@@ -19,13 +21,25 @@ const PLANCK_CONSTANT_J_S = 6.62607015e-34
 const AVOGADRO_PER_MOL = 6.02214076e23
 """Standard gravity in m s⁻²."""
 const STANDARD_GRAVITY_M_S2 = 9.80665
-"""Molar mass of dry air in kg mol⁻¹."""
+"""
+Molar mass of dry air in kg mol⁻¹: 28.9647 g mol⁻¹, a common handbook value
+whose original source is not recorded here (the U.S. Standard Atmosphere 1976
+uses 28.9644). The CIPM-2007 air density formula (Picard et al., Metrologia
+45, 149, 2008) gives 28.96546 g mol⁻¹ for its reference composition,
+2.6 × 10⁻⁵ smaller. Changing it changes the native dry-air columns.
+"""
 const DRY_AIR_MOLAR_MASS_KG_MOL = 0.0289647
-"""Molar mass of water vapour in kg mol⁻¹."""
+"""
+Molar mass of water vapour in kg mol⁻¹: 2 × 1.00794 + 15.9994 g mol⁻¹ from
+the IUPAC standard atomic weights of H and O (Wieser, Pure Appl. Chem. 78,
+2051, 2006).
+"""
 const WATER_MOLAR_MASS_KG_MOL = 0.01801528
-"""Dry-air mole fraction of O₂ used when a native window has no O₂ profile."""
-const NATIVE_O2_DRY_VMR = 0.2095
-"""Vacuum rest wavelength of the K I D1 line in nm (default `potassium.center_nm` of a recipe window)."""
+"""
+Vacuum rest wavelength of the K I D1 line in nm: the default
+`potassium.center_nm` of a recipe window and the `center_nm` of the quick K I
+screen (`PotassiumScreenParameters`).
+"""
 const POTASSIUM_D1_VACUUM_NM = 770.108
 
 ## Unit conversions
@@ -82,6 +96,36 @@ const OCO_GAS_BANDS = (2, 3)
 """L1B detector quality flag value that marks a spatial-only anomaly."""
 const OCO_SPATIAL_ONLY_FLAG = 2
 
+## Plausibility limits of native meteorology and geometry
+# A sounding outside these limits is not fitted (`InvalidSounding(:invalid_meteorology)`).
+# They catch fill values and broken profiles; they are not physical bounds.
+
+"""Open interval (K) of an accepted Met layer temperature."""
+const MET_TEMPERATURE_LIMITS_K = (100, 400)
+"""Largest accepted magnitude (m) of a sounding's surface altitude in the archived atmosphere."""
+const MAX_SURFACE_ALTITUDE_M = 1e5
+"""
+Smallest accepted Met specific humidity (kg kg⁻¹). Slightly negative values,
+an artefact of the Met analysis, are accepted and set to zero.
+"""
+const MIN_MET_SPECIFIC_HUMIDITY = -1e-6
+
+## Model defaults
+# The value a recipe gets when it leaves the key out.
+
+"""Dry-air mole fraction of O₂ used when a native window has no O₂ profile (`DefaultDryOxygen`)."""
+const NATIVE_O2_DRY_VMR = 0.2095
+"""Default `solver.tolerance` of a recipe (and of the keyword `Recipe`)."""
+const DEFAULT_SOLVER_TOLERANCE = 1e-4
+"""Default `solver.max_iter` of a recipe (and of the keyword `Recipe`)."""
+const DEFAULT_SOLVER_MAX_ITERATIONS = 20
+"""
+Default `maximum_pressure_factor` of an `effective_oxygen_path_pressure`
+state: the upper bound of the reflecting pressure may reach this multiple of
+the Met surface pressure.
+"""
+const DEFAULT_MAXIMUM_PRESSURE_FACTOR = 1.3
+
 ## Numerical tolerances
 
 """Rounding allowance, in units of eps of the support bounds, of `check_spectral_support`."""
@@ -92,6 +136,29 @@ Bessel tangents divide node differences by the spacing, so near-duplicate
 nodes would amplify rounding of the node values into the interpolant.
 """
 const MIN_RELATIVE_NODE_SPACING = 1e-3
+"""Relative tolerance that recognizes the archive's inflated noise value (`ARCHIVE_SPIKE_EOF_NOISE_INFLATION`)."""
+const SPIKE_EOF_INFLATION_RTOL = 1e-5
+"""
+Rounding allowance, in eps of the shifted line center, of the largest fine-grid
+spacing that still resolves the K I line (`check_line_sampling`).
+"""
+const LINE_SAMPLING_ULPS = 4
+"""
+Rounding allowance, in eps of one, of the most negative scaled profile a mode
+box may produce (`valid_mode_box`: the profile scale stays at or above −1).
+"""
+const MODE_BOX_ULPS = 8
+"""
+Rounding steps beyond one per calibration term in the reduced-precision bound
+of the detector wavelength calibration (`detector_calibration_bounds_nm`): the
+signed products and the final sum.
+"""
+const CALIBRATION_BOUND_EXTRA_ULPS = 2
+"""
+Rounding allowance, in eps of the working precision, of the rest-frame solar
+support under a reduced-precision wavelength calibration (`rest_support_margin`).
+"""
+const REST_SUPPORT_ULPS = 8
 """Relative tolerance of a SIF shape's unit value at the reporting wavelength."""
 const SIF_SHAPE_NORMALIZATION_RTOL = 1e-8
 """
@@ -139,7 +206,8 @@ the kernel indexes with `Int32` and steps one warp past the last weight."""
 const FOOTPRINT_MAX_INDEX = typemax(Int32) - CUDA_WARP_LANES
 
 # Technical constants of the quick K I D1 residual screen
-# (`src/retrieval/quick_potassium.jl`). They bound numerical work and
+# (`src/retrieval/quick_potassium.jl`; its parameters are in
+# `quick_potassium_parameters.jl`). They bound numerical work and
 # approximation error; the science thresholds are `PotassiumScreenParameters`.
 
 """Terms fitted to the local residual: baseline offset, baseline slope and line area.
@@ -179,9 +247,20 @@ const QUICK_POTASSIUM_BANK_SNR_TOLERANCE = 0.01
 """The first this many O₂ A-band pixels keep nominal noise under the spatial-only flag in the archived early-A-band SIF window."""
 const ARCHIVE_EARLY_O2_SPATIAL_PIXELS = 100
 """Prior standard deviation of the log-continuum coefficients: the archive uses variance 10³⁰."""
-const LOG_CONTINUUM_LINEAR_SIGMA = 1e15
-"""Wet-to-dry mole fraction factor of the archived OCO atmosphere (CAtmosStateOCO.cpp)."""
-const OCO_V42_4_WET_MOLE_FRACTION_FACTOR = 1.6068
+const ARCHIVE_LOG_CONTINUUM_LINEAR_SIGMA = 1e15
+"""
+Factor from specific humidity `q` (kg kg⁻¹) to the wet H₂O mole fraction of
+the archived OCO atmosphere (CAtmosStateOCO.cpp): `x_wet = 1.6068 q`. It
+approximates the ratio of the dry-air and water molar masses (1.6078) and
+neglects the `1 - q` of the exact conversion `x_wet = (M_d/M_w) q / (1 + (M_d/M_w - 1) q)`.
+"""
+const ARCHIVE_WET_MOLE_FRACTION_PER_SPECIFIC_HUMIDITY = 1.6068
+"""
+Molar mass of water (kg mol⁻¹) of the archived H₂O slant-column anchor in
+kg m⁻². The same digits as `WATER_MOLAR_MASS_KG_MOL`; kept apart so that a
+change of the modern value does not change the archived anchor.
+"""
+const ARCHIVE_WATER_MOLAR_MASS_KG_MOL = 0.01801528
 """
 Avogadro constant (CODATA 2002, molecules mol⁻¹) of the archived OCO layer
 columns (CAtmosStateOCO.cpp). It differs from `AVOGADRO_PER_MOL` in the
@@ -195,6 +274,14 @@ const ARCHIVE_GAS_CONSTANT_J_MOL_K = 8.314472
 const ARCHIVE_DRY_AIR_GAS_CONSTANT_J_KG_K = 287.04
 """Virtual-temperature coefficient `Tv = T (1 + 0.608 q)` of the archived layer thickness."""
 const ARCHIVE_VIRTUAL_TEMPERATURE_FACTOR = 0.608
+"""Largest solar zenith angle (degrees, exclusive) of the archived OCO air mass."""
+const ARCHIVE_MAX_SOLAR_ZENITH_DEG = 85
+"""
+Excess H₂O self-broadening of the archived water subcolumns: the archive
+looks up and selects H₂O layers at the effective pressure `p (1 + 4 x)`, with
+`x` the H₂O dry-air mole fraction, i.e. self broadening `γ_self/γ_air ≈ 5`.
+"""
+const ARCHIVE_H2O_SELF_BROADENING_EXCESS = 4
 """Pressure (hPa) of the archived atmosphere's top interface."""
 const ARCHIVE_TOP_EDGE_HPA = 0.0001
 """Equatorial surface gravity (m s⁻²) of the archived latitude-dependent gravity formula."""
@@ -216,18 +303,13 @@ const ARCHIVE_AIR_MASS_COEFFICIENTS = (0.50572, 96.07995, 1.6364)
 const ARCHIVE_SPIKE_EOF_SCORE_THRESHOLD = 6
 """Factor by which the archive inflates the noise of a spike-triggered detector."""
 const ARCHIVE_SPIKE_EOF_NOISE_INFLATION = 1e6
-"""Relative tolerance that recognizes the archive's inflated noise value."""
-const SPIKE_EOF_INFLATION_RTOL = 1e-5
-"""
-A core channel corroborates K I emission only if its noise is below this
-multiple of the sounding's typical noise, which excludes archive-inflated channels.
-"""
-const POTASSIUM_CLEAN_NOISE_RATIO = 1e5
 """IDP cloud screen (postProcessing_OCO2.py): O₂ ratio below which a sounding is cloudy (category 0)."""
 const ARCHIVE_IDP_MIN_O2_RATIO = 0.9
-"""IDP cloud screen: CO₂ and H₂O ratio intervals of the loose test (outside: category 1)."""
+"""IDP cloud screen: CO₂ ratio interval of the loose test (outside: category 1)."""
 const ARCHIVE_IDP_LOOSE_CO2_RATIO = (0.98, 1.02)
+"""IDP cloud screen: H₂O ratio interval of the loose test (outside: category 1)."""
 const ARCHIVE_IDP_LOOSE_H2O_RATIO = (0.5, 1.5)
-"""IDP cloud screen: CO₂ and H₂O ratio intervals of the strict test (category 2 or 3)."""
+"""IDP cloud screen: CO₂ ratio interval of the strict test (outside either strict interval: category 2; strictly inside both: 3; on a boundary: unclassified)."""
 const ARCHIVE_IDP_STRICT_CO2_RATIO = (0.99, 1.01)
+"""IDP cloud screen: H₂O ratio interval of the strict test (outside either strict interval: category 2; strictly inside both: 3; on a boundary: unclassified)."""
 const ARCHIVE_IDP_STRICT_H2O_RATIO = (0.8, 1.2)

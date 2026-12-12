@@ -47,7 +47,7 @@ archived_water_provenance!(fixed_inputs,::HydrostaticOCOAtmosphere) = fixed_inpu
 function archived_water_provenance!(fixed_inputs,::ArchivedOCOAtmosphere)
     water = fixed_inputs["gas_vmr"]["H2O"]
     water["origin"] = archived_oco_water_origin(OCO_MET_HUMIDITY_FIELD)
-    water["setting"] = merge(water["setting"],Dict("wet_mole_fraction_per_specific_humidity"=>OCO_V42_4_WET_MOLE_FRACTION_FACTOR))
+    water["setting"] = merge(water["setting"],Dict("wet_mole_fraction_per_specific_humidity"=>ARCHIVE_WET_MOLE_FRACTION_PER_SPECIFIC_HUMIDITY))
     return fixed_inputs
 end
 
@@ -214,7 +214,7 @@ product rather than on every fit.
 """
 const PRODUCT_CONVENTIONS = (
     "prior_sigma_flat_prior" => "prior_sigma = Inf marks a flat (uninformative) prior",
-    "log_radiance_linear_regularization_sigma" => LOG_CONTINUUM_LINEAR_SIGMA,
+    "log_radiance_linear_regularization_sigma" => ARCHIVE_LOG_CONTINUUM_LINEAR_SIGMA,
     "continuum_radiance_units" => "continuum_*_radiance: scene radiance units, continuum_*_normalized times continuum_radiance_scale (OCO L1B: photons s-1 m-2 sr-1 um-1)",
     "continuum_normalized_units" => "continuum_*_normalized: fit radiance units per unit solar continuum (native OCO: fraction of the L1B band continuum)",
     "nonlinear_at_bound_meanings" => "nonlinear_at_bound (UInt8, one per nonlinear state in names order after the linear terms): " * STATE_BOUND_MEANINGS,

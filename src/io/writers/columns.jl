@@ -124,7 +124,7 @@ function fit_columns(g::GroupDescription, recipe, ws, storage::CovarianceStorage
                long_name="prior mean (0 for generated linear coefficients)", path="prior_mean"),
         column(n("prior_sigma"), Float64, OnStates(), v -> v.fit.prior_sigma; units=state_units(g),
                long_name="prior standard deviation; Inf marks a flat (uninformative) prior", path="prior_sigma",
-               log_radiance_linear_regularization_sigma=LOG_CONTINUUM_LINEAR_SIGMA),
+               log_radiance_linear_regularization_sigma=ARCHIVE_LOG_CONTINUUM_LINEAR_SIGMA),
         column(n("posterior_sigma"), Float32, OnStates(), v -> v.fit.posterior_sigma; units=state_units(g),
                long_name="posterior standard deviation, sqrt(diag(covariance))", path="posterior_sigma"),
         covariance_column(storage, g),

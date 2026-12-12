@@ -136,7 +136,7 @@ function check_line_sampling(line::PotassiumLine, λ, detector, telluric, window
             throw(ArgumentError("no detector coverage at the shifted potassium line over the allowed Doppler and calibration range"))
         first_cell = clamp(searchsortedlast(λ,center-hi),1,length(λ)-1)
         last_cell = clamp(searchsortedlast(λ,center-lo),first_cell,length(λ)-1)
-        max_spacing = max(line.gaussian_hwhm_nm,min_lorentz) * factor + 4eps(center)
+        max_spacing = max(line.gaussian_hwhm_nm,min_lorentz) * factor + LINE_SAMPLING_ULPS*eps(center)
         all(k -> λ[k+1]-λ[k] <= max_spacing,first_cell:last_cell) ||
             throw(ArgumentError("use a finer spectral grid to resolve the potassium line profile"))
     end
