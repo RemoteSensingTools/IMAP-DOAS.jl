@@ -293,6 +293,11 @@ Base.get(x::UnknownStateFit, s::Symbol, default) = hasproperty(x, s) ? getproper
         end
 
         @testset "SIF energy conversion tables follow the declared radiance units" begin
+            # h c / λ in mW m-2 sr-1 nm-1 per photons s-1 m-2 sr-1 um-1, and SIF from a product's amplitude.
+            @test IM.photon_to_mw_m2_sr_nm(757.0) == 2.6241028496022833e-19
+            @test IM.photon_to_mw_m2_sr_nm(771.0) == 2.5764537706211787e-19
+            a, s, λ = 0.0123, 3.1e19, 771.0
+            @test IM.sif_mw_m2_sr_nm(a, s, λ) == a * s * IM.photon_to_mw_m2_sr_nm(λ)
             # The bundled scene gives no radiance_scale_photons: its units are undeclared, so no conversion table.
             o = ColumnarOutput(RetrievalIO.CDF5(), NoSpectra())
             undeclared = only(IM.describe_product(job("units.nc", o), o).groups)

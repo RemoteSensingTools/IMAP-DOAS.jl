@@ -29,7 +29,7 @@ function stage_native(l1b, met, destination)
                         println(out,line)
                         count += 1
                     end
-                    count > 0 || error("no $gas lines in requested range $lo–$hi cm⁻¹")
+                    count > 0 || error("no $gas lines in requested range $(lo)–$(hi) cm⁻¹")
                 end
             end
         end

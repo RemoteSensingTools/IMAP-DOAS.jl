@@ -142,3 +142,12 @@ end
         @test sprint(inspect, recipe) isa String
     end
 end
+
+@testset "Every example Julia script parses" begin
+    scripts = [joinpath(root, file) for (root, _, files) in walkdir(EXAMPLES_ROOT) for file in files if endswith(file, ".jl")]
+    @test !isempty(scripts)
+    @testset "$(relpath(script, EXAMPLES_ROOT))" for script in scripts
+        parsed = Meta.parseall(read(script, String); filename=script)
+        @test !any(x -> x isa Expr && x.head in (:error, :incomplete), parsed.args)
+    end
+end

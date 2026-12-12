@@ -101,3 +101,19 @@ end
         end
     end
 end
+
+@testset "Detection keys core_sensitivity_fraction and clean_noise_ratio" begin
+    defaults = PotassiumDetection()
+    @test (defaults.core_sensitivity_fraction, defaults.clean_noise_ratio) == (0.25, 1e5)
+    custom = IMAPDOAS.potassium_detection(Dict("core_sensitivity_fraction" => 1.0, "clean_noise_ratio" => 2.0), "detection")
+    @test (custom.core_sensitivity_fraction, custom.clean_noise_ratio) == (1.0, 2.0)
+    @test custom.min_snr == defaults.min_snr
+    for fraction in (0.0, -0.1, 1.5)
+        @test_throws "core_sensitivity_fraction must be in (0, 1]" PotassiumDetection(core_sensitivity_fraction=fraction)
+    end
+    for ratio in (1.0, 0.5, Inf, NaN)
+        @test_throws "clean_noise_ratio must be finite and greater than one" PotassiumDetection(clean_noise_ratio=ratio)
+    end
+    @test_throws "invalid potassium detection settings" PotassiumDetection(clean_noise_ratio=true)
+    @test_throws "invalid potassium detection settings" PotassiumDetection(core_sensitivity_fraction="0.5")
+end
