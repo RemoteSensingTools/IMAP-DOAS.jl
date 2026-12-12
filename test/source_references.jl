@@ -70,3 +70,20 @@ end
         @test file in cited
     end
 end
+
+"""Source files whose code, with comments removed, contains an `isa` test."""
+files_with_isa() = filter(source_files()) do file
+    any(line -> occursin(r"\bisa\b", first(split(line, '#'))), eachline(joinpath(REPOSITORY_ROOT, file)))
+end
+
+@testset "The source map names every file with an isa test" begin
+    text = read(joinpath(REPOSITORY_ROOT, "docs", "source-map.md"), String)
+    heading = "\n## Remaining isa tests\n"
+    @test occursin(heading, text)
+    section = first(split(last(split(text, heading; limit=2)), "\n#"; limit=2))
+    named = Set(normpath(joinpath("docs", target)) for target in linked_paths(section)
+                if startswith(target, "../src/") || startswith(target, "../ext/"))
+    found = Set(files_with_isa())
+    @test isempty(setdiff(found, named))
+    @test isempty(setdiff(named, found))
+end
