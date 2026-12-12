@@ -59,6 +59,11 @@ The fixed FP32 reduction changes rounding relative to cuSPARSE. Existing
 `backend = "cuda"` runs select cuSPARSE. FP64 and native responses with gaps
 use cuSPARSE automatically. Select `NVIDIA(FootprintConvolution())` for
 the footprint kernel from Julia; `NVIDIA()` is `NVIDIA(SparseConvolution())`.
+cuSPARSE products are not bitwise repeatable: two `cuda` runs of the same
+input and source differ in fitted values by up to about 4 × 10⁻⁴ relative.
+The footprint kernel sums in a fixed order, so a `cuda_footprint` run whose
+responses are all eligible repeats bitwise. Compare `cuda` products with a
+tolerance, and use `cuda_footprint` for a bitwise check of a GPU refactor.
 The product attribute `detector_convolution_requested` (`cusparse` or
 `footprint_kernel`) records the backend preference. Eligibility is determined
 from each actual response, so the product also counts what ran:

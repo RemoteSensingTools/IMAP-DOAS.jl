@@ -9,8 +9,9 @@
 
 """
 One gas of one sounding, reduced to the weighted layer sums its window needs.
-Column `c` is `Σₖ wₖc σ(ν; pₖ, Tₖ, qₖ)`, where `wₖc` is the signed layer column
-times the state's layer weight. `slots[c]` is the column of the stacked layer
+Column `c` is `Σₖ wₖc σ(ν; pₖ, Tₖ, qₖ)` over layers `k` with pressure `pₖ`,
+temperature `Tₖ` and broadener abundance `qₖ` (for an ABSCO table the wet H₂O
+mole fraction), where `wₖc` is the signed layer column times the state's layer weight. `slots[c]` is the column of the stacked layer
 depths it adds to: 1 for the fixed optical depth and `1 + j` for state `j`. `data` holds the provider's reduction of the
 thermodynamic interpolation and `stencil` interpolates the provider's node
 sums to each absorption sample (`layer_sum_stencil`).

@@ -1,5 +1,6 @@
 # Layer optical depth of one gas: cross section times layer column, in the native
-# precision, including the archived OCO signed-column arithmetic.
+# precision, including the archived OCO signed-column arithmetic, and the virtual
+# dry O₂ layer below the Met surface of an effective O₂ path (`effective_oxygen_slab`).
 
 # `absco_interpolation` is the wavenumber interpolation of ABSCO tables onto
 # the absorption grid, the recipe's `Recipe.absco_interpolation`. Every
