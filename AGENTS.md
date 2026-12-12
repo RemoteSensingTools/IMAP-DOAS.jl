@@ -32,7 +32,7 @@ The [source map](docs/source-map.md) follows one sounding through the forward mo
 | Spectroscopy and vertical optical depth | [Cross sections](src/spectroscopy/cross_sections.jl), [window optics](src/spectroscopy/window_optics.jl) |
 | Radiance, continuum, SIF, or derivatives | [Fine-grid radiance](src/forward_model/radiance.jl), [detector integration](src/forward_model/window_design.jl), [radiance derivatives](src/jacobians/radiance_derivatives.jl) |
 | Prior center, uncertainty, or physical source | [Prior rules](src/model/priors.jl), [fixed physical inputs](src/model/physical_priors.jl), [prior audit](src/io/prior_audit.jl) |
-| Inverse problem or product fields | [Retrieval](src/retrieval/fit.jl), [product writers](src/io/writers). The numerical MAP solver belongs in OptimalEstimationRetrievals.jl. |
+| Inverse problem or product fields | [Retrieval](src/retrieval/retrieve.jl), [solver calls](src/retrieval/solve.jl), [fit products](src/retrieval/fit_result.jl), [product writers](src/io/writers). The numerical MAP solver belongs in OptimalEstimationRetrievals.jl. |
 
 For a change to priors, run the bundled case first. Check the state’s units, base center, effective center and initial value before investigating the numerical solver. Run the focused checks from the package root. They exercise physical inputs, sequence history and the HDF5 audit.
 
