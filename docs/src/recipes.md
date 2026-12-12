@@ -216,10 +216,13 @@ general wavelength calibration and near screening cutoffs.
 The line position, template widths, detector support and thresholds above are
 the defaults of `src/parameters/potassium.toml`, which names every
 parameter. All thresholds and support limits are nominal: none has been
-calibrated on real data yet. For Gaussian scores, the candidate threshold of 5
-would give at most about 0.05 false candidates per daylit orbit (about
-4.5 × 10⁴ soundings) and about one per day (about 10⁶ soundings); real
-residuals are not Gaussian, and the actual rate has not been measured. A run overrides single values in a `[potassium_quick]` table; the
+calibrated on real data yet. For Gaussian scores, one template exceeds the
+candidate threshold of 5 with one-sided probability 2.87 × 10⁻⁷, the best of
+the four widths at most 1.15 × 10⁻⁶ per sounding. That gives at most about
+0.05 false candidates per granule (about 4.5 × 10⁴ soundings) and about 0.8
+per day (about 6.6 × 10⁵ soundings in 14.6 orbits); a single template exceeds
+the weak threshold of 2.5 with probability 6.2 × 10⁻³. Real residuals are not
+Gaussian, and the actual rate has not been measured. A run overrides single values in a `[potassium_quick]` table; the
 table needs `detect_potassium_emission = true`, and unknown keys are errors.
 Its results are the `potassium_quick` fields; the HDF5 group
 `potassium_screen/<window>` belongs to the recipe's fitted potassium detection instead.

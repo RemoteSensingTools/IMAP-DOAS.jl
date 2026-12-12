@@ -68,19 +68,20 @@ Detector support
 Decision thresholds (signal-to-noise ratio of the fitted area)
 - `min_snr` (σ; 5.0, nominal): a candidate needs at least this score. If the
   scores were Gaussian with unit variance, one template would exceed 5 σ with
-  probability 2.9 × 10⁻⁷, and the best of the four trial widths at most
-  1.1 × 10⁻⁶ per sounding (less, because their scores are correlated). That
-  is at most about 0.05 false candidates per daylit orbit (about 4.5 × 10⁴
-  soundings) and about one per day (about 10⁶ soundings), before the
-  leave-one-out test. Real residuals are not Gaussian (solar and telluric
-  model errors, detector artefacts), so these rates are an assumption.
+  one-sided probability 2.87 × 10⁻⁷, and the best of the four trial widths
+  at most 1.15 × 10⁻⁶ per sounding (less, because their scores are
+  correlated). That is at most about 0.05 false candidates per granule
+  (about 4.5 × 10⁴ soundings) and about 0.8 per day (about 6.6 × 10⁵
+  soundings in 14.6 orbits), before the leave-one-out test. Real residuals
+  are not Gaussian (solar and telluric model errors, detector artefacts), so
+  these rates are an assumption.
 - `min_leave_one_out_snr` (σ; 2.0, nominal): and at least this score after removing
   the pixel that contributes most, so one pixel never carries a detection.
 - `weak_min_snr` (σ; 2.5), `weak_min_leave_one_out_snr` (σ; 1.5), both
   nominal: the same two tests for a weak candidate, reported separately for
   spatial follow-up. Under the same Gaussian assumption a single template
-  exceeds 2.5 σ with probability 6 × 10⁻³, so weak candidates are expected
-  in every orbit without any emission.
+  exceeds 2.5 σ with probability 6.2 × 10⁻³, so weak candidates are expected
+  in every granule without any emission.
 """
 struct PotassiumScreenParameters
     center_nm::Float64
