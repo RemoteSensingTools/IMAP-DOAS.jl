@@ -11,6 +11,8 @@ isdefined(@__MODULE__, :compare_with_hdf5) || include(joinpath(@__DIR__, "column
 const L1B_ORBIT = 58704
 const L1B_TARGET_FRAME = 3               # a target-mode frame: its spectra are always kept
 const L1B_FIRST_TIME = DateTime(2025, 7, 15, 11, 27, 19)
+# (footprint, frame) of undecodable operation-mode entries: two in rows the runs write, one outside them.
+const L1B_UNDECODABLE_MODES = ((8, 2), (1, 5), (4, 7))
 
 """The L1B fields of the columnar product, added to the offline L1B; footprint 2 of frame 1 keeps the L1B fill."""
 function add_l1b_fields!(path)
@@ -23,7 +25,11 @@ function add_l1b_fields!(path)
         h[g * "azimuth"] = grid((fp, t) -> Float32(200 - fp + t))
         h[g * "land_fraction"] = grid((fp, t) -> Float32(12.5fp))
         h[g * "land_water_indicator"] = grid((fp, t) -> Int8(mod(fp + t, 4)))
-        h[g * "operation_mode"] = grid((fp, t) -> t == L1B_TARGET_FRAME ? "TG" : "ND")
+        # Codes on a leading character axis, as some NetCDF conversions store them. The
+        # undecodable entries take the granule mode, ND, which is also their frames' own mode here.
+        code(fp, t) = (fp, t) in L1B_UNDECODABLE_MODES ? "N?" : t == L1B_TARGET_FRAME ? "TG" : "ND"
+        h[g * "operation_mode"] = [k <= 2 ? string(code(fp, t)[k]) : " " for k in 1:4, fp in 1:nf, t in 1:nt]
+        h["Metadata/OperationMode"] = reshape(["N", "D"], 2, 1)
         h[g * "time_tai93"] = grid((fp, t) -> 1.0e9 + 0.333t + 0.01fp)
         h[g * "time_string"] = grid((fp, t) -> Dates.format(L1B_FIRST_TIME + Millisecond(333t + 10fp), "yyyy-mm-ddTHH:MM:SS.sss") * "Z")
         # Band-1 vertices clockwise on even footprints: stored counterclockwise.
@@ -62,8 +68,14 @@ function check_l1b_fields(nc, l1)
         @test all(r -> time[r] == Dates.datetime2unix(L1B_FIRST_TIME + Millisecond(333frames[r] + 10fps[r])), eachindex(frames))
         modes = read_nc("operation_mode")
         @test all(r -> IMAPDOAS.OCO_OPERATION_MODES[modes[r]+1] == (frames[r] == L1B_TARGET_FRAME ? "TG" : "ND"), eachindex(frames))
-        # Every mode decoded: no sounding carries the granule mode instead of its own.
-        @test read_nc("operation_mode_substituted") == zeros(UInt8, length(frames))
+        # Each row that carries the granule mode instead of its own is marked, and the global
+        # count covers the whole input granule, including soundings the run did not write.
+        substituted = read_nc("operation_mode_substituted")
+        granule = IMAPDOAS.read_oco_l1b(l1).operation_mode_substituted
+        @test substituted == [UInt8(granule[fps[r], frames[r]]) for r in eachindex(frames)]
+        @test count(==(1), substituted) == 2
+        @test header.attributes["l1b_operation_mode_substituted_soundings"] == count(granule) ==
+              length(L1B_UNDECODABLE_MODES)
         # Bounds: the band-1 vertices, counterclockwise.
         lat, lon = read_nc("latitude_bounds"), read_nc("longitude_bounds")
         @test size(lat) == (4, length(frames))
