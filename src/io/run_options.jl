@@ -93,6 +93,12 @@ soundings fitted by one batched solve. Recipes with walking priors always fit
 one sounding at a time in acquisition order. `emission_screen` is the optional
 residual diagnostic evaluated on every fitted sounding ([`EmissionScreen`](@ref)).
 Derive a changed copy with `with_fields(run; output=…)`, which keeps every other field.
+
+Every construction, positional, by keyword (`Run(model; …)`), from a run file
+or by `with_fields`, runs the same checks and normalization: the precision is
+Float32 or Float64, the input names only windows of the recipe
+(`check_input_windows`), fire sounding IDs are distinct positive integers, the
+batch size is positive, and the output and a scene file path are made absolute.
 """
 struct Run{R,B,T,S,O<:AbstractLayerOptics,N<:TableNodePolicy,P<:ProductOutput,E<:EmissionScreen}
     recipe::R
@@ -107,11 +113,14 @@ struct Run{R,B,T,S,O<:AbstractLayerOptics,N<:TableNodePolicy,P<:ProductOutput,E<
     float32_table_nodes::N
     product::P
     emission_screen::E
-    function Run(recipe::R, recipe_path, scene::S, output, backend::B, precision::Type{T}, ids, layer_optics::O,
+    function Run(recipe::R, recipe_path, scene, output, backend::B, precision::Type{T}, ids, layer_optics::O,
                  sounding_batch_size, float32_table_nodes::N=WarnTableNodes(),
-                 product::P=SoundingGroupsHDF5(), emission_screen::E=NoEmissionScreen()) where {R,B,T,S,O<:AbstractLayerOptics,N<:TableNodePolicy,P<:ProductOutput,E<:EmissionScreen}
-        return new{R,B,T,S,O,N,P,E}(recipe,recipe_path,scene,output,backend,precision,ids,layer_optics,
-                              checked_sounding_batch_size(sounding_batch_size),float32_table_nodes,product,emission_screen)
+                 product::P=SoundingGroupsHDF5(), emission_screen::E=NoEmissionScreen()) where {R,B,T,O<:AbstractLayerOptics,N<:TableNodePolicy,P<:ProductOutput,E<:EmissionScreen}
+        precision in (Float32,Float64) || throw(ArgumentError("precision must be Float32 or Float64"))
+        input = check_input_windows(recipe,run_input(scene))
+        return new{R,B,T,typeof(input),O,N,P,E}(recipe,recipe_path,input,abspath(output),backend,precision,
+                              checked_fire_ids(ids),layer_optics,checked_sounding_batch_size(sounding_batch_size),
+                              float32_table_nodes,product,emission_screen)
     end
 end
 
@@ -130,3 +139,5 @@ function checked_fire_ids(ids)
     allunique(ids) || throw(ArgumentError("duplicate fire.sounding_ids"))
     return Set{Int64}(ids)
 end
+# The IDs of an existing run (`with_fields`) are checked again and kept as they are.
+checked_fire_ids(ids::Set{Int64}) = (checked_fire_ids(collect(ids)); ids)

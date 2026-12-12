@@ -26,12 +26,20 @@ include("offline_oco.jl")
         enabled = job("screen.nc",true,"netcdf")
         @test enabled.emission_screen === PotassiumResidualScreen()
         @test job("control-type.nc",false,"netcdf").emission_screen === NoEmissionScreen()
-        # A rebuilt run keeps its screen and every other field.
+        # A rebuilt run keeps its screen and every other field, and checks and
+        # normalizes like the keyword constructor: a relative output becomes absolute.
         rebuilt = I.with_fields(enabled;output="rebuild.nc")
-        @test rebuilt.emission_screen === enabled.emission_screen && rebuilt.output == "rebuild.nc"
+        @test rebuilt.emission_screen === enabled.emission_screen && rebuilt.output == abspath("rebuild.nc")
+        @test isabspath(rebuilt.output)
         @test all(k -> k === :output || getfield(rebuilt,k) === getfield(enabled,k),fieldnames(typeof(enabled)))
         @test_throws ArgumentError I.with_fields(enabled;colour="red")
         @test_throws ArgumentError I.with_fields(enabled;sounding_batch_size=0)
+        @test_throws "precision must be" I.with_fields(enabled;precision=Float16)
+        @test_throws "fire.sounding_ids" I.with_fields(enabled;fire_sounding_ids=[0])
+        @test I.with_fields(enabled;fire_sounding_ids=[7,3]).fire_sounding_ids == Set{Int64}([3,7])
+        # The input's pixel_ranges name window "a"; a recipe without it is rejected.
+        renamed = I.with_fields(enabled.recipe;windows=map(w -> I.with_fields(w;id="renamed"),enabled.recipe.windows))
+        @test_throws "names a window outside this model" I.with_fields(enabled;recipe=renamed)
         # Run parameters override single defaults, and are validated when the run is read.
         tuned = job("tuned.nc",true,"netcdf";overrides=Dict("min_snr"=>6.5,"weak_min_snr"=>3.0))
         @test tuned.emission_screen.parameters.min_snr == 6.5 && tuned.emission_screen.parameters.weak_min_snr == 3.0

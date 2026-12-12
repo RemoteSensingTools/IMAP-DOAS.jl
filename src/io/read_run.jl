@@ -177,7 +177,7 @@ end
     check_input_windows(model, input)
 
 The one model-dependent check of an input's window names, called by run files
-and by `Run(model; scene)`: every window named by a native OCO input's
+and by every `Run` constructor: every window named by a native OCO input's
 `pixel_ranges`, detector pixel map and `window_grid_step_nm` belongs to
 `model`. Scene files carry their own windows. Returns `input`.
 """

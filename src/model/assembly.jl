@@ -133,10 +133,12 @@ named fields and keep all others, so a field added to one of these types is
 never dropped by a hand-written rebuild. It does not rerun recipe validation,
 so a derived window (fire or screened selection) may switch its emission off
 while keeping the recipe's SIF shape. A `Run` is rebuilt through its checking
-constructor, for example `with_fields(run; output="other.h5")`. Every field not
-named is kept, including `sounding_batch_size`: when changing `backend`, also
-pass the batch size wanted there (`default_sounding_batch_size(backend)`).
-Unknown field names throw.
+constructor, for example `with_fields(run; output="other.h5")`, with the same
+checks and path normalization as `Run(model; …)`: a relative `output` becomes
+absolute, and a `recipe` whose windows the input does not name is an error.
+Every field not named is kept, including `sounding_batch_size`: when changing
+`backend`, also pass the batch size wanted there
+(`default_sounding_batch_size(backend)`). Unknown field names throw.
 """
 function with_fields(x::T; overrides...) where T<:Union{Window,State,Recipe,Run}
     unknown = setdiff(keys(overrides),fieldnames(T))
@@ -245,10 +247,10 @@ function Run(model::Recipe; scene::Union{AbstractString,OCOInput}, output::Abstr
              sounding_batch_size::Integer=default_sounding_batch_size(backend),
              float32_table_nodes::TableNodePolicy=WarnTableNodes(), product::ProductOutput=SoundingGroupsHDF5(),
              emission_screen::EmissionScreen=NoEmissionScreen())
+    # Checked here too, so that a value that is not a type gets the same message.
     precision in (Float32,Float64) || throw(ArgumentError("precision must be Float32 or Float64"))
-    ids = checked_fire_ids(collect(fire_sounding_ids))
-    input = check_input_windows(model,run_input(scene))
     path = isnothing(model.snapshot) ? nothing : model.snapshot.path
-    return Run(model,path,input,abspath(output),backend,precision,ids,layer_optics,sounding_batch_size,
+    # The positional constructor checks the fields and makes the paths absolute.
+    return Run(model,path,scene,output,backend,precision,collect(fire_sounding_ids),layer_optics,sounding_batch_size,
                float32_table_nodes,product,emission_screen)
 end
