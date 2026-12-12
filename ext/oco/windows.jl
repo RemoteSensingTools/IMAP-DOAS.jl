@@ -27,6 +27,21 @@ function native_atmosphere(::I.HydrostaticOCOAtmosphere, obs, coordinates)
               water_kg_m2=sum(water_mass))
 end
 
+"""
+    atmosphere_key(atmosphere, band)
+
+The key under which a sounding's native atmosphere is built once and shared by
+its windows: the band, since the hydrostatic atmosphere uses each band's Met
+surface pressure, or one key for all bands, since the archive integrates one
+atmosphere using the Met band-mean surface pressure.
+"""
+atmosphere_key(::I.HydrostaticOCOAtmosphere, band) = band
+atmosphere_key(::I.ArchivedOCOAtmosphere, band) = 0
+
+"""Whether the native atmosphere supplies the water profile (the archived v42_4 dry and wet mole fractions) instead of the H₂O binding's estimate."""
+supplies_water(::I.HydrostaticOCOAtmosphere) = false
+supplies_water(::I.ArchivedOCOAtmosphere) = true
+
 function native_atmosphere(::I.ArchivedOCOAtmosphere, obs, coordinates)
     p, t, q = obs.pressure_hpa, obs.temperature_k, obs.specific_humidity
     n = length(p)
@@ -100,6 +115,22 @@ function native_band_number(window, read_band, bands)
     return only(matches)
 end
 
+# The typed native window input (`NativeWindowInput`) and its prepared detector
+# response serve the non-scattering design with a built-in solar source; any
+# other combination receives the window as a generic scene `Dict`.
+"""Whether `transport` uses the typed native window input; a cached detector response is shared only then."""
+native_transport(::I.NonScattering) = true
+native_transport(::I.AbstractRadiativeTransfer) = false
+"""Whether a window's instrument response is one the native reader prepares and can cache: the scene matrix or a measured ILS."""
+native_response(::Union{I.PreparedResponse,I.MeasuredResponse}) = true
+native_response(instrument) = false
+"""Whether a solar source is one of the package's own, which the typed native window input supports."""
+native_solar(::Union{I.PreparedSolar,I.ToonSolar,I.TabulatedSolar,I.SolarBands,I.SolarSplineBands}) = true
+native_solar(::I.SolarSource) = false
+"""Whether `native_windows` returns a window as the typed `NativeWindowInput` rather than a generic `Dict`."""
+typed_native_window(transport,solar,instrument) =
+    native_transport(transport) && native_solar(solar) && native_response(instrument)
+
 function native_detector(window, input, read_band, bands, footprint,precision;
                          cache_instrument_response=false,measure=I.unmeasured,backend=I.CPU())
     lo,hi = window.range_nm
@@ -132,7 +163,7 @@ function native_detector(window, input, read_band, bands, footprint,precision;
     wavelength = collect(first_bin:last_bin) .* step
     op = IO.prepare_compact_ils(wavelength, detector_nm, ils, delta)
     normalized = I.NormalizedILS(precision.(I.response_matrix(op)))
-    response = cache_instrument_response && window.instrument isa Union{I.PreparedResponse,I.MeasuredResponse} ?
+    response = cache_instrument_response && native_response(window.instrument) ?
         cached_native_response(backend,window,normalized,wavelength,detector_nm,precision,measure) : normalized
     return (; number, pixels, fixed_detector_pixels=!isnothing(mapped), detector_nm, wavelength, response)
 end
@@ -367,7 +398,7 @@ function native_window_input(recipe,input,window,detector,band,atm,geometry,meta
     gas_storage isa Val{true} && (gas_grid = gas_grid::Vector{Float64})
     vmr, broadeners, origins = native_gas_maps(gas_storage)
     priors = Dict{String,Float64}()
-    archived = input.atmosphere isa I.ArchivedOCOAtmosphere
+    archived = supplies_water(input.atmosphere)
     full_level_pressure = any(state -> state.kind isa I.ArchivedOCOSubcolumn,states) ? atm.full_level_pressure : nothing
     humidity = nothing
     map(gas_bindings) do gas
@@ -472,18 +503,12 @@ function native_windows(recipe, input, obs, band_reader, cache; bands=1:3,
             native_detector(window,input,calibration_reader,bands,obs.footprint,precision;
                             cache_instrument_response,measure,backend)
         end
-        # The archive integrates one atmosphere using the Met band-mean surface pressure.
-        atmosphere_key = input.atmosphere isa I.ArchivedOCOAtmosphere ? 0 : detector.number
-        atm = get!(atmospheres,atmosphere_key) do
+        atm = get!(atmospheres,atmosphere_key(input.atmosphere,detector.number)) do
             build_atmosphere(native_atmosphere(input.atmosphere,observation_reader(detector.number),obs))
         end
         input_window = native_window_input(recipe,input,window,detector,read_band(detector.number),atm,geometry,
                                            window_metadata;precision)
-        builtin_solar = recipe.solar isa Union{I.PreparedSolar,I.ToonSolar,I.TabulatedSolar,I.SolarBands,I.SolarSplineBands}
-        if recipe.radiative_transfer isa I.NonScattering && builtin_solar &&
-                window.instrument isa Union{I.PreparedResponse,I.MeasuredResponse}
-            return input_window
-        end
-        return Dict{String,Any}(input_window)
+        return typed_native_window(recipe.radiative_transfer,recipe.solar,window.instrument) ?
+            input_window : Dict{String,Any}(input_window)
     end
 end

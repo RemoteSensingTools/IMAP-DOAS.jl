@@ -54,12 +54,11 @@ function native_oco_mapping(l1, met, atmosphere=I.HydrostaticOCOAtmosphere())
         "spacecraft_velocity" => "SoundingGeometry/sounding_relative_velocity",
         "solar_velocity" => "SoundingGeometry/sounding_solar_relative_velocity",
     )
-    if atmosphere isa I.ArchivedOCOAtmosphere
-        for name in ("latitude","altitude")
-            dataset = "SoundingGeometry/sounding_$name"
-            has_native_variable(l1,dataset) || throw(ArgumentError("oco.atmosphere = \"oco_v42_4\" requires $dataset"))
-            geometry[name] = dataset
-        end
+    for name in atmosphere_geometry_fields(atmosphere)
+        dataset = "SoundingGeometry/sounding_$name"
+        has_native_variable(l1,dataset) ||
+            throw(ArgumentError("oco.atmosphere = \"$(I.atmosphere_name(atmosphere))\" requires $dataset"))
+        geometry[name] = dataset
     end
     ils = Dict(
         "wave" => "InstrumentHeader/dispersion_coef_samp",
@@ -178,10 +177,9 @@ function with_oco(f, input)
             ids = sounding_grid(Int64,source.geometry["id"])
             quality = sounding_grid(UInt64,source.geometry["quality"])
             size(ids) == size(quality) || throw(ArgumentError("L1B sounding IDs and quality flags have different shapes"))
-            if input.atmosphere isa I.ArchivedOCOAtmosphere
-                size(source.geometry["latitude"]) == size(source.geometry["altitude"]) == size(ids) ||
-                    throw(DimensionMismatch("L1B latitude and altitude must match sounding IDs"))
-            end
+            fields = atmosphere_geometry_fields(input.atmosphere)
+            all(name -> size(source.geometry[name]) == size(ids), fields) ||
+                throw(DimensionMismatch("L1B $(join(fields," and ")) must match sounding IDs"))
             met_ids = native_met_ids(source.meteo)
             variables = native_variables(source)
             check_native_met(variables.meteo, size(met_ids))
@@ -207,6 +205,16 @@ native_scalar(variable,indices::Integer...) = variable[indices...]::eltype(varia
 native_surface_pressure(surface, band, fp, frame) = native_surface_pressure(surface, band, fp, frame, Val(ndims(surface)))
 native_surface_pressure(surface, band, fp, frame, ::Val{2}) = native_scalar(surface,fp,frame)
 native_surface_pressure(surface, band, fp, frame, ::Val{3}) = native_scalar(surface,band,fp,frame)
+
+"""
+    atmosphere_geometry_fields(atmosphere)
+
+The `SoundingGeometry/sounding_<name>` variables a native atmosphere reads
+beyond the common geometry: none for the hydrostatic atmosphere, the
+latitude and altitude for the archived v42_4 gravity.
+"""
+atmosphere_geometry_fields(::I.HydrostaticOCOAtmosphere) = ()
+atmosphere_geometry_fields(::I.ArchivedOCOAtmosphere) = ("latitude","altitude")
 
 native_surface_pressure(::I.HydrostaticOCOAtmosphere,surface,band,fp,frame) = native_surface_pressure(surface,band,fp,frame)
 function native_surface_pressure(::I.ArchivedOCOAtmosphere,surface,band,fp,frame)

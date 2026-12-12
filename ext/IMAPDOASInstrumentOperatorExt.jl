@@ -179,7 +179,7 @@ function I.visit_native_scenes(f, run, input::I.OCOInput; worker=_ -> identity,m
         all(in(axes(orbit.ids,2)),frames) || throw(ArgumentError("oco.frames outside L1B"))
         all(in(axes(orbit.ids,1)),footprints) || throw(ArgumentError("oco.footprints outside L1B"))
         check_selection(orbit.ids,frames,footprints)
-        native = recipe.radiative_transfer isa I.NonScattering
+        native = native_transport(recipe.radiative_transfer)
         layer_optics = I.native_layer_optics(run)
         sources = measure(() -> I.prepare_sources(recipe,recipe.spectroscopy,run.backend;measure,native,layer_optics,
                                                   run.precision,run.float32_table_nodes),
