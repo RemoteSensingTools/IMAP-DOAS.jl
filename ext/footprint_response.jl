@@ -8,7 +8,8 @@ fine samples starting at `first_sample[p]`:
     y[p] = Σₖ weights[offsets[p]+k] · spectrum[first_sample[p]+k]
 
 This is row `p` of the response matrix `R` (detector × fine wavelength, each
-row normalized to unit sum by the reader), stored without column indices
+row of unit sum: the reader checks the sums, `NormalizedILS`, but does not
+rescale them), stored without column indices
 because the row covers one contiguous run of fine samples. `nfine` is the
 length of the fine grid.
 """

@@ -15,10 +15,13 @@ defined at the sensor (`ApparentSIF`), and zero without emission.
 
 Vertical optical depth between the surface and the sensor at this sample.
 Without a separately prepared surface column (`nothing`) the emission crosses
-the same atmosphere as the reflected beam, so the result is `τ`. With a fitted
-reflecting pressure, `τ` ends at the reflector while surface emission still
-crosses the full meteorological column `surface_optical_depth`, interpolated
-with the window's scheme at the bracket `(k, f)` of sounding `b`.
+the same atmosphere as the reflected beam, so the result is `τ`. The column
+exists only in a window that fits the effective O₂-path reflecting pressure
+and has surface SIF or a surface K I line: `τ` then ends at the fitted
+reflector, while surface emission crosses the full meteorological column
+`surface_optical_depth` of the fixed gases (fitted gas states do not change
+it), interpolated with the window's scheme at the bracket `(k, f)` of
+sounding `b`.
 """
 @inline surface_depth(scheme,grid,::Nothing,k,f,b,τ) = τ
 @inline surface_depth(scheme,grid,surface_optical_depth,k,f,b,τ) = interpolant_value(scheme,grid,surface_optical_depth,k,f,b)
