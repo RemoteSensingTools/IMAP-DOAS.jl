@@ -215,7 +215,7 @@ general wavelength calibration and near screening cutoffs.
 
 The line position, template widths, detector support and thresholds above are
 the defaults of `src/parameters/potassium_screen.toml`, which names every
-parameter. A run overrides single values in a `[potassium_screen]` table; the
+parameter. A run overrides single values in a `[potassium_quick]` table; the
 table needs `detect_potassium_emission = true`, and unknown keys are errors.
 Its results are the `potassium_quick` fields; the HDF5 group
 `potassium_screen/<window>` belongs to the recipe's fitted potassium detection instead.
@@ -224,7 +224,7 @@ The product records the values used.
 ```toml
 detect_potassium_emission = true
 
-[potassium_screen]
+[potassium_quick]
 min_snr = 6.0
 lorentz_hwhm_nm = [0.0075, 0.015, 0.030]
 ```

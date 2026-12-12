@@ -17,7 +17,7 @@ include("offline_oco.jl")
                           "oco" => Dict("l1b" => l1, "met" => met, "footprints" => [1,8],
                                         "frames" => [1,2], "grid_step_nm" => 0.003,
                                         "pixel_ranges" => Dict("a" => [780,833])))
-            isnothing(overrides) || (config["potassium_screen"] = overrides)
+            isnothing(overrides) || (config["potassium_quick"] = overrides)
             path = joinpath(dir, name*".toml")
             open(io -> TOML.print(io,config),path,"w")
             return read_run(path)
@@ -36,8 +36,8 @@ include("offline_oco.jl")
         tuned = job("tuned.nc",true,"netcdf";overrides=Dict("min_snr"=>6.5,"weak_min_snr"=>3.0))
         @test tuned.emission_screen.parameters.min_snr == 6.5 && tuned.emission_screen.parameters.weak_min_snr == 3.0
         @test tuned.emission_screen.parameters.half_window_nm == I.DEFAULT_POTASSIUM_SCREEN_PARAMETERS.half_window_nm
-        @test_throws "run.potassium_screen" job("bad-key.nc",true,"netcdf";overrides=Dict("snr"=>6.5))
-        @test_throws "run.potassium_screen.min_snr" job("bad-value.nc",true,"netcdf";overrides=Dict("min_snr"=>-1))
+        @test_throws "run.potassium_quick" job("bad-key.nc",true,"netcdf";overrides=Dict("snr"=>6.5))
+        @test_throws "run.potassium_quick.min_snr" job("bad-value.nc",true,"netcdf";overrides=Dict("min_snr"=>-1))
         @test_throws "requires detect_potassium_emission" job("orphan.nc",false,"netcdf";overrides=Dict("min_snr"=>6.5))
 
         off = run_retrieval(job("control.nc",false,"netcdf"))

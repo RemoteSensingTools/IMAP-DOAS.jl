@@ -196,7 +196,7 @@ end
 function read_run(path)
     table = fields(parsefile(path), ("run_version", "recipe", "scene", "oco", "output", "backend", "precision", "fire",
         "layer_optics", "sounding_batch_size", "float32_table_nodes", "product", "detect_potassium_emission",
-        "potassium_screen"), "run")
+        "potassium_quick"), "run")
     get(table, "run_version", nothing) === 1 || throw(ArgumentError("expected run_version = 1"))
     directory = dirname(abspath(path))
     resolve(key) = normpath(joinpath(directory, required(table, key, "run")))
@@ -219,7 +219,7 @@ end
     emission_screen(run_table) -> EmissionScreen
 
 The residual screen a run TOML selects. `detect_potassium_emission = true`
-selects the quick K I D1 screen; an optional `[potassium_screen]` table
+selects the quick K I D1 screen; an optional `[potassium_quick]` table
 overrides single parameters of `src/parameters/potassium_screen.toml`
 (see `PotassiumScreenParameters`). The table without the switch is an error,
 so a run never carries parameters of a screen it does not evaluate.
@@ -227,16 +227,16 @@ so a run never carries parameters of a screen it does not evaluate.
 function emission_screen(table)
     enabled = get(table, "detect_potassium_emission", false)
     enabled isa Bool || throw(ArgumentError("detect_potassium_emission must be a boolean"))
-    overrides = get(table, "potassium_screen", nothing)
+    overrides = get(table, "potassium_quick", nothing)
     return emission_screen(Val(enabled), overrides)
 end
 # The TOML switch is a Bool; `Val` turns it into a type here, at the file
 # boundary, so the four combinations of switch and table are four methods.
 emission_screen(::Val{false}, ::Nothing) = NoEmissionScreen()
 emission_screen(::Val{false}, overrides) =
-    throw(ArgumentError("[potassium_screen] requires detect_potassium_emission = true"))
+    throw(ArgumentError("[potassium_quick] requires detect_potassium_emission = true"))
 emission_screen(::Val{true}, ::Nothing) = PotassiumResidualScreen()
 function emission_screen(::Val{true}, overrides)
-    overrides isa AbstractDict || throw(ArgumentError("potassium_screen must be a table"))
-    return PotassiumResidualScreen(potassium_screen_parameters(overrides, "run.potassium_screen"))
+    overrides isa AbstractDict || throw(ArgumentError("potassium_quick must be a table"))
+    return PotassiumResidualScreen(potassium_screen_parameters(overrides, "run.potassium_quick"))
 end

@@ -30,7 +30,7 @@ include_dependency(POTASSIUM_SCREEN_DEFAULTS_PATH)
 
 Science parameters of the quick K I D1 residual screen. Defaults are read from
 `src/parameters/potassium_screen.toml`; a run TOML overrides single keys in
-`[potassium_screen]`, and the product records the values used as
+`[potassium_quick]`, and the product records the values used as
 `potassium_quick_*` attributes.
 
 Line and template
@@ -87,12 +87,12 @@ struct PotassiumScreenParameters
 end
 
 """
-    PotassiumScreenParameters(table, path="potassium_screen")
+    PotassiumScreenParameters(table, path="potassium_quick")
 
 Validate a complete parameter table (TOML keys = field names). `path` names
 the table in error messages.
 """
-function PotassiumScreenParameters(table::AbstractDict, path="potassium_screen")
+function PotassiumScreenParameters(table::AbstractDict, path="potassium_quick")
     fields(table, string.(fieldnames(PotassiumScreenParameters)), path)
     function positive(key)
         value = required(table, key, path)
@@ -128,12 +128,12 @@ end
 const POTASSIUM_SCREEN_DEFAULT_TABLE = parsefile(POTASSIUM_SCREEN_DEFAULTS_PATH)
 
 """
-    potassium_screen_parameters(overrides=Dict(), path="potassium_screen")
+    potassium_screen_parameters(overrides=Dict(), path="potassium_quick")
 
 The default screen parameters with the keys of `overrides` replaced
-(a run's `[potassium_screen]` table). Unknown keys and invalid values throw.
+(a run's `[potassium_quick]` table). Unknown keys and invalid values throw.
 """
-potassium_screen_parameters(overrides::AbstractDict=Dict{String,Any}(), path="potassium_screen") =
+potassium_screen_parameters(overrides::AbstractDict=Dict{String,Any}(), path="potassium_quick") =
     PotassiumScreenParameters(merge(POTASSIUM_SCREEN_DEFAULT_TABLE, overrides), path)
 
 """Parameters of `src/parameters/potassium_screen.toml`."""
@@ -145,7 +145,7 @@ const DEFAULT_POTASSIUM_SCREEN_PARAMETERS = potassium_screen_parameters()
     PotassiumResidualScreen(parameters=DEFAULT_POTASSIUM_SCREEN_PARAMETERS)
 
 Screen every fitted sounding for K I D1 emission in its detector residuals
-(run key `detect_potassium_emission = true`, parameters in `[potassium_screen]`).
+(run key `detect_potassium_emission = true`, parameters in `[potassium_quick]`).
 """
 struct PotassiumResidualScreen <: EmissionScreen
     parameters::PotassiumScreenParameters

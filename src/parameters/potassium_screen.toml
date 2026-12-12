@@ -1,7 +1,7 @@
 # Default parameters of the quick K I D1 residual screen
 # (`PotassiumScreenParameters` in src/retrieval/quick_potassium.jl, which
 # documents every key). A run TOML overrides single keys in its
-# [potassium_screen] table; the values used are written to the product.
+# [potassium_quick] table; the values used are written to the product.
 
 # Line and template
 center_nm = 770.108
