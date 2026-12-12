@@ -8,7 +8,7 @@ function potassium_screen_noise(w)
         elseif !isnothing(w.spike) && w.spike.triggered[i,j]
             nominal = w.spike.nominal[i,j]
             noise[i,j] = isfinite(nominal) && nominal > 0 ?
-                max(noise[i,j], nominal * 1e6) : Inf
+                max(noise[i,j], nominal * ARCHIVE_SPIKE_EOF_NOISE_INFLATION) : Inf
         end
     end
     return noise
@@ -30,7 +30,7 @@ function potassium_core_support(w, profile, j)
     valid_noise = filter(s -> isfinite(s) && s > 0, view(w.noise,:,j))
     typical = partialsort!(valid_noise, cld(length(valid_noise),2))
     minimum_sensitivity = maximum(sensitivity)/4
-    clean = count(k -> w.noise[good[k],j] < 1e5 * typical &&
+    clean = count(k -> w.noise[good[k],j] < POTASSIUM_CLEAN_NOISE_RATIO * typical &&
                        sensitivity[k] >= minimum_sensitivity, eachindex(good))
     return (clean, count(triggered))
 end

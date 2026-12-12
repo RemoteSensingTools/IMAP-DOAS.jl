@@ -18,7 +18,7 @@ function checked_grid(v::Vector{Float64},k,min_length)
 end
 
 function check_response_normalization(a)
-    all(isapprox.(vec(sum(a;dims=2)),1;atol=2e-4)) ||
+    all(isapprox.(vec(sum(a;dims=2)),1;atol=RESPONSE_NORMALIZATION_ATOL)) ||
         throw(ArgumentError("instrument response does not preserve a constant spectrum"))
     return a
 end
@@ -55,9 +55,6 @@ function view_airmass(::DirectSun, g, b, T)
     return view
 end
 
-"""Rounding allowance, in units of eps of the support bounds, of `check_spectral_support`."""
-const SPECTRAL_SUPPORT_ULPS = 16
-
 """
     check_spectral_support(grid, required, name; fixed=true, reach=(0, 0))
 
@@ -77,13 +74,6 @@ function check_spectral_support(grid, required, name; fixed=true, reach=(0,0))
         throw(ArgumentError("$label needs $left nodes below $lo nm and $(right-1) beyond $hi nm for the spectral interpolation"))
     return nothing
 end
-
-"""
-Smallest node spacing of an interpolation grid relative to its mean spacing.
-Bessel tangents divide node differences by the spacing, so near-duplicate
-nodes would amplify rounding of the node values into the interpolant.
-"""
-const MIN_RELATIVE_NODE_SPACING = 1e-3
 
 # Visit adjacent samples directly. These grids have at least two nodes here.
 minimum_grid_spacing(v) = minimum(i -> v[i+1]-v[i],firstindex(v):lastindex(v)-1)
@@ -177,7 +167,7 @@ function spike_weights!(noise, y, g, w, d, selected, pixel, flags, footprint, is
         issubset(ids,pixel) || throw(ArgumentError("protected pixels for $(w.id) are outside its selected detector IDs"))
         protected .= in.(pixel,Ref(ids))
     end
-    triggered = isfinite.(score) .& (score .> 6)
+    triggered = isfinite.(score) .& (score .> ARCHIVE_SPIKE_EOF_SCORE_THRESHOLD)
     inflated = falses(n,b)
     retained = falses(n,b)
     for j in 1:b, i in 1:n
@@ -186,20 +176,20 @@ function spike_weights!(noise, y, g, w, d, selected, pixel, flags, footprint, is
         if available && !isnothing(policy) && !safe
             noise[i,j] = Inf
         elseif triggered[i,j] && safe
-            large = nominal[i,j] * 1e6
+            large = nominal[i,j] * ARCHIVE_SPIKE_EOF_NOISE_INFLATION
             if !isnothing(policy)
                 if protected[i] && (isempty(flags) || iszero(flags[i]))
                     # Only reverse the known SpikeEOF inflation. Preserve independently inflated weights.
-                    if isapprox(noise[i,j],large;rtol=1e-5)
+                    if isapprox(noise[i,j],large;rtol=SPIKE_EOF_INFLATION_RTOL)
                         noise[i,j] = nominal[i,j]
                     end
                 else
                     noise[i,j] = max(noise[i,j],large)
                 end
             end
-            inflated[i,j] = noise[i,j] >= large*(1-1e-5)
+            inflated[i,j] = noise[i,j] >= large*(1-SPIKE_EOF_INFLATION_RTOL)
             retained[i,j] = protected[i] && (isempty(flags) || iszero(flags[i])) &&
-                isapprox(noise[i,j],nominal[i,j];rtol=1e-5)
+                isapprox(noise[i,j],nominal[i,j];rtol=SPIKE_EOF_INFLATION_RTOL)
         end
     end
     return (; score, nominal, usable, protected, triggered, inflated, retained, available)
@@ -311,7 +301,7 @@ function read_window(g,w,states,::Type{T},sources; frame=0, footprint=0, soundin
         pressure_depth = hcat(pressure_depth,T.(slab))
         curvature = hcat(curvature,zeros(T,length(slab)))
     end
-    ref = sum(w.range_nm)/2
+    ref = window_center_nm(w)
     centered(x) = T.(x .- ref)
     # Interpolation grids must stay strictly increasing in the working
     # precision, where a repeated node would have no slope.

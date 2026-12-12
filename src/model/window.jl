@@ -139,7 +139,7 @@ function validate_window_options(window::Window)
     end
     policy = window.spike_eof
     if !isnothing(policy)
-        all(p -> 0 <= first(p) <= 8 && valid_spike_pixels(last(p)),policy.pixels) ||
+        all(p -> 0 <= first(p) <= OCO_FOOTPRINTS && valid_spike_pixels(last(p)),policy.pixels) ||
             throw(ArgumentError("$path.spike_eof requires OCO footprints and distinct positive native pixel IDs"))
     end
     return nothing

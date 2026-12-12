@@ -39,22 +39,24 @@ function native_atmosphere(::I.ArchivedOCOAtmosphere, obs, coordinates)
     for k in 1:n-1
         edges[k+1] = 2p[k] - edges[k]
     end
-    edges[1] = 0.0001
+    edges[1] = I.ARCHIVE_TOP_EDGE_HPA
     edges[end] = obs.surface_pressure_hpa
     all(x -> isfinite(x) && x > 0,edges) || throw(I.InvalidSounding(:invalid_meteorology))
 
     sin_lat_squared = sind(latitude)^2
-    gravity_surface = 9.780327 * (1 + 5.3024e-3 * sin_lat_squared - 5.8e-6 * sind(2latitude)^2)
-    earth_radius = 6378137.0 / (1.006803 - 0.006706 * sin_lat_squared)
+    gravity_surface = I.ARCHIVE_EQUATORIAL_GRAVITY_M_S2 *
+        (1 + I.ARCHIVE_GRAVITY_SIN2_LATITUDE * sin_lat_squared - I.ARCHIVE_GRAVITY_SIN2_TWICE_LATITUDE * sind(2latitude)^2)
+    radius_a, radius_b = I.ARCHIVE_EARTH_RADIUS_DIVISOR
+    earth_radius = I.ARCHIVE_EARTH_RADIUS_M / (radius_a - radius_b * sin_lat_squared)
     dry, water = zeros(n), zeros(n)
     water_wet = water_factor .* q
     height = altitude
     for k in n:-1:1
         gravity = gravity_surface * (earth_radius / (earth_radius + height))^2
-        dz = (287.04 * t[k] * (1 + 0.608q[k]) / gravity) * log(edges[k+1] / edges[k])
+        dz = (I.ARCHIVE_DRY_AIR_GAS_CONSTANT_J_KG_K * t[k] * (1 + I.ARCHIVE_VIRTUAL_TEMPERATURE_FACTOR*q[k]) / gravity) * log(edges[k+1] / edges[k])
         height += dz
         # Keep signed quadrature increments when a recursive interface reverses.
-        molecules = (100p[k] * 6.0221415e23 / (8.314472 * t[k] * 1e4)) * dz
+        molecules = (I.PASCAL_PER_HECTOPASCAL*p[k] * I.ARCHIVE_AVOGADRO_PER_MOL / (I.ARCHIVE_GAS_CONSTANT_J_MOL_K * t[k] * I.SQUARE_CM_PER_SQUARE_M)) * dz
         dry[k] = (1 - water_wet[k]) * molecules
         water[k] = water_wet[k] * molecules
     end
@@ -63,7 +65,7 @@ function native_atmosphere(::I.ArchivedOCOAtmosphere, obs, coordinates)
     humidity_field = get(obs,:humidity_field,I.OCO_MET_HUMIDITY_FIELD)
     context = I.GasProfileContext(q,humidity_field;pressure_hpa=p)
     water_dry = water_wet ./ (1 .- water_wet)
-    water_kg_m2 = sum(water) * (1e4 * 0.01801528 / 6.0221415e23)
+    water_kg_m2 = sum(water) * (I.SQUARE_CM_PER_SQUARE_M * I.WATER_MOLAR_MASS_KG_MOL / I.ARCHIVE_AVOGADRO_PER_MOL)
     water_origin = I.archived_oco_water_origin(humidity_field)
     return (; p,edges,t,dry,context,water_dry,water_wet,water_kg_m2,water_origin,full_level_pressure=p)
 end
@@ -142,7 +144,7 @@ cached_native_response(backend,window,normalized,wavelength,detector_nm,precisio
     I.CachedNativeResponse(normalized.matrix,normalized.matrix)
 function cached_native_response(::I.CPU,window,normalized,wavelength,detector_nm,precision,measure)
     measure(:prepare_instrument_operator) do
-        ref = sum(window.range_nm)/2
+        ref = I.window_center_nm(window)
         λ, d = precision.(wavelength .- ref), precision.(detector_nm .- ref)
         ready = I.backend_response(I.CPU(),window.instrument,normalized.matrix,λ,d)
         I.CachedNativeResponse(normalized.matrix,ready)

@@ -16,12 +16,6 @@ struct OCOGeometry end
 struct OCOMeteorology end
 
 struct DefaultDryOxygen end
-const NATIVE_O2_DRY_VMR = 0.2095
-const SPEED_OF_LIGHT_M_S = 299792458.0
-"""Largest accepted magnitude of an OCO sounding's spacecraft line-of-sight velocity in m/s."""
-const MAX_SPACECRAFT_LOS_VELOCITY_M_S = 1e4
-"""Largest accepted magnitude of an OCO sounding's solar relative velocity in m/s."""
-const MAX_SOLAR_RELATIVE_VELOCITY_M_S = 3.5e4
 const OCO_MET_HUMIDITY_FIELD = "Meteorology/specific_humidity_profile_met"
 
 """Native OCO velocity context, with both velocities in m/s."""
@@ -69,8 +63,8 @@ struct PressureTableVMR
         isnothing(expected_sha256) || digest == lowercase(expected_sha256) ||
             throw(ArgumentError("pressure table SHA-256 mismatch for $path"))
         pressure, vmr = Float64[], Float64[]
-        pdivisor = pressure_unit == "Pa" ? 100.0 : 1.0
-        vscale = vmr_unit == "ppm" ? 1e-6 : 1.0
+        pdivisor = pressure_unit == "Pa" ? Float64(PASCAL_PER_HECTOPASCAL) : 1.0
+        vscale = vmr_unit == "ppm" ? MOLE_FRACTION_PER_PPM : 1.0
         for (line_number,line) in enumerate(eachline(IOBuffer(bytes)))
             columns = split(first(split(line,r"[#;]";limit=2)))
             isempty(columns) && continue
@@ -154,7 +148,7 @@ function estimate(::PhysicalEstimate{OCOMeteorology}, target::GasVMR, ctx::GasPr
     q = ctx.specific_humidity
     all(x -> 0 <= x < 1,q) || throw(ArgumentError("specific humidity must be in [0, 1) kg/kg"))
     # Convert moist-air mass fraction to dry-air mole fraction.
-    value = (0.0289647 / 0.01801528) .* q ./ (1 .- q)
+    value = (DRY_AIR_MOLAR_MASS_KG_MOL / WATER_MOLAR_MASS_KG_MOL) .* q ./ (1 .- q)
     return (; value, units="1", uncertainty=nothing,
         origin=met_vmr_origin(ctx.humidity_field))
 end
@@ -213,7 +207,6 @@ end
 const NATIVE_GEOMETRY_INPUT = FixedInput(PhysicalEstimate(OCOGeometry()))
 const NATIVE_WATER_INPUT = FixedInput(PhysicalEstimate(OCOMeteorology()))
 const NATIVE_OXYGEN_INPUT = FixedInput(PhysicalEstimate(DefaultDryOxygen()))
-const OCO_V42_4_WET_MOLE_FRACTION_FACTOR = 1.6068
 archived_oco_water_origin(humidity_field) = "oco_atmosphere:oco_v42_4:$humidity_field"
 const NativeGasInput = Union{Float64,FixedInput}
 

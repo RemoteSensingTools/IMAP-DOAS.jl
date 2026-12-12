@@ -146,17 +146,19 @@ function idp_cloud(o,c,h; scene_status=:ready)
         return (;category=Int8(-1),status=:fit_failed)
     elseif o.numerator_status===:skipped && scene_status===:solar_zenith_limit
         return (;category=Int8(-2),status=:solar_zenith_limit)
-    elseif o.status===:ok && o.value < 0.9
+    elseif o.status===:ok && o.value < ARCHIVE_IDP_MIN_O2_RATIO
         return (;category=Int8(0),status=:classified)
     elseif any(r -> r.status!==:ok,ratios)
         return (;category=Int8(-127),status=:unavailable)
     end
     carbon,water = c.value,h.value
-    category = if !(0.98 <= carbon <= 1.02 && 0.5 <= water <= 1.5)
+    (loose_co2_lo, loose_co2_hi), (loose_h2o_lo, loose_h2o_hi) = ARCHIVE_IDP_LOOSE_CO2_RATIO, ARCHIVE_IDP_LOOSE_H2O_RATIO
+    (strict_co2_lo, strict_co2_hi), (strict_h2o_lo, strict_h2o_hi) = ARCHIVE_IDP_STRICT_CO2_RATIO, ARCHIVE_IDP_STRICT_H2O_RATIO
+    category = if !(loose_co2_lo <= carbon <= loose_co2_hi && loose_h2o_lo <= water <= loose_h2o_hi)
         1
-    elseif !(0.99 <= carbon <= 1.01 && 0.8 <= water <= 1.2)
+    elseif !(strict_co2_lo <= carbon <= strict_co2_hi && strict_h2o_lo <= water <= strict_h2o_hi)
         2
-    elseif 0.99 < carbon < 1.01 && 0.8 < water < 1.2
+    elseif strict_co2_lo < carbon < strict_co2_hi && strict_h2o_lo < water < strict_h2o_hi
         3
     else
         -2

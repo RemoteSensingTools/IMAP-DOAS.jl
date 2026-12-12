@@ -135,17 +135,6 @@ function float32_layer_depth(model,λ,p,t,column,broadener,archived; absco_inter
     return depth
 end
 
-"""Pascal per hPa."""
-const PASCAL_PER_HECTOPASCAL = 100
-"""Standard gravity in m s⁻²."""
-const STANDARD_GRAVITY_M_S2 = 9.80665
-"""Avogadro constant in molecules mol⁻¹."""
-const AVOGADRO_PER_MOL = 6.02214076e23
-"""Molar mass of dry air in kg mol⁻¹."""
-const DRY_AIR_MOLAR_MASS_KG_MOL = 0.0289647
-"""cm² per m²."""
-const SQUARE_CM_PER_SQUARE_M = 1e4
-
 # Moist air mass per area (kg m⁻²) of a hydrostatic slab `width_hpa` thick,
 # and its dry molecular column (molecules cm⁻²) at specific humidity `q`.
 hydrostatic_moist_mass(width_hpa) = (PASCAL_PER_HECTOPASCAL / STANDARD_GRAVITY_M_S2) * width_hpa

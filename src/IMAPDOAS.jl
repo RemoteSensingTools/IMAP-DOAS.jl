@@ -43,7 +43,7 @@ export RetrievalModel, Recipe, Window, State, Run, CPU, NVIDIA, DetectorConvolut
     catalog_entry, write_catalog
 
 # Numerical utilities and model components
-include("numerics/constants.jl")
+include("constants.jl")
 include("model/providers.jl")
 include("spectroscopy/solar.jl")
 include("model/priors.jl")

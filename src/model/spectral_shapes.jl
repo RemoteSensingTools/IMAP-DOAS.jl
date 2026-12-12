@@ -18,8 +18,6 @@ struct TabulatedShape
     end
 end
 
-"""Relative tolerance of a SIF shape's unit value at the reporting wavelength."""
-const SIF_SHAPE_NORMALIZATION_RTOL = 1e-8
 
 shape_at(::FlatShape,λ) = one(λ)
 function shape_at(shape::TabulatedShape,λ)
@@ -27,11 +25,6 @@ function shape_at(shape::TabulatedShape,λ)
     i,f = bracket(shape.wavelength_nm,λ)
     return lerp(shape.values[i],shape.values[i+1],f)
 end
-"""
-Multiple of the sample precision's `eps` accepted around unit SIF-shape
-amplitude, for scene-file templates stored in single precision.
-"""
-const SIF_SHAPE_NORMALIZATION_ULPS = 64
 
 # The shape as the forward model evaluates it with `scheme`.
 shape_at(shape::TabulatedShape,λ,scheme::SpectralInterpolant) = shape_at(shape.wavelength_nm,shape.values,λ,scheme)

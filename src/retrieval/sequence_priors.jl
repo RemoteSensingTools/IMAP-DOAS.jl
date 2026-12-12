@@ -81,13 +81,6 @@ function apply_walk_prior!(initial,lo,hi,prior_trace,states,group,shift,
 end
 
 """
-Fraction of a finite state interval at each end that counts as at the bound:
-a fit there seeds neither a walking prior nor a carried first guess, and its
-product flags the state in `nonlinear_at_bound`.
-"""
-const WALK_BOUND_MARGIN_FRACTION = 0.025
-
-"""
 Where a fitted nonlinear state ends relative to its interval, as written in a
 product's `nonlinear_at_bound` (UInt8): `BoundInterior` (0), `BoundLower` (1),
 `BoundUpper` (2), or `BoundUndefined` (3) for a non-finite state (failed fit).

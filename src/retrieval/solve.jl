@@ -139,8 +139,6 @@ function batch_solve(design!,group,args,alg,backend,affine_offset;jacobian)
     return OE.solve_batch(design!,put(args.y),put(args.noise),put(zeros(T,p,b)),put(linear_sigma),put(args.μ),put(args.σ);
                           options...,jacobian_options(jacobian,args,b,put)...)
 end
-"""Prior standard deviation of the log-continuum coefficients: the archive uses variance 10³⁰."""
-const LOG_CONTINUUM_LINEAR_SIGMA = 1e15
 # Linear coefficients are free in radiance space and weakly constrained in log space.
 linear_prior_sigma(::LogRadianceSpace,::Type{T}) where T = T(LOG_CONTINUUM_LINEAR_SIGMA)
 linear_prior_sigma(space,::Type{T}) where T = T(Inf)

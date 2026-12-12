@@ -31,7 +31,7 @@ end
 @inline next_term(::Legendre,n,x,a,b) = ((2n+1)*x*b-n*a)/(n+1)
 @inline next_term(::Chebyshev,n,x,a,b) = 2x*b-a
 @inline next_term(::Monomial,n,x,a,b) = x*b
-@inline next_term(::DetectorPolynomial,n,x,a,b) = (x/oftype(x,1000))*b
+@inline next_term(::DetectorPolynomial,n,x,a,b) = (x/oftype(x,DETECTOR_POLYNOMIAL_PIXEL_SCALE))*b
 # Each recurrence is linear in the two previous terms and enters x only as x·b,
 # so its derivative recurs with the term derivatives da, db plus ∂/∂x at fixed a, b.
 # A family with another recurrence defines its own method.
@@ -47,7 +47,7 @@ function basis_value(basis::PolynomialBasis,n,x)
     return b
 end
 # Keep the historical rounding and scaling for archived detector polynomials.
-basis_value(::DetectorPolynomial,n,x) = n == 0 ? one(x) : x*(x/oftype(x,1000))^(n-1)
+basis_value(::DetectorPolynomial,n,x) = n == 0 ? one(x) : x*(x/oftype(x,DETECTOR_POLYNOMIAL_PIXEL_SCALE))^(n-1)
 legendre(n,x) = basis_value(Legendre(),n,x)
 
 const POLYNOMIAL_BASES = Dict("legendre"=>Legendre(), "chebyshev"=>Chebyshev(),

@@ -5,7 +5,7 @@ An IMAP-DOAS fit starts with a typed model and an observation. Preparation puts 
 | What to read or change | Where to start |
 | --- | --- |
 | Physical choices and typed constructors | [State kinds](../src/model/state_kinds.jl), [states](../src/model/state.jl), [windows](../src/model/window.jl), [window options](../src/model/window_options.jl), [model assembly](../src/model/assembly.jl) |
-| Named technical constants and default science parameters | [Constants](../src/numerics/constants.jl), [potassium diagnostic defaults](../src/parameters/potassium.toml) |
+| Named technical constants and default science parameters | [Constants](../src/constants.jl), [potassium diagnostic defaults](../src/parameters/potassium.toml) |
 | TOML, prepared scenes, and native OCO L1B/Met | [Input and output](../src/io), [OCO file reader](../ext/oco/reader.jl) |
 | Solar spectra and gas cross sections | [Spectroscopy](../src/spectroscopy), [file-backed sources](../src/io/spectroscopy_sources.jl) |
 | Generic interpolation and polynomial bases | [Numerical utilities](../src/numerics) |
@@ -106,4 +106,4 @@ The rest of the code base does not yet follow this rule everywhere. The exceptio
 | Shared native responses and preparation workers | `CPU`, `NVIDIA` | `shares_responses`, `default_preparation_workers` in [IMAPDOASInstrumentOperatorExt.jl](../ext/IMAPDOASInstrumentOperatorExt.jl); `cached_native_response` in [windows.jl](../ext/oco/windows.jl) |
 | Scratch memory per preparation worker | `BatchedLayerOptics` or other layer optics | `preparation_slots` in [IMAPDOASInstrumentOperatorExt.jl](../ext/IMAPDOASInstrumentOperatorExt.jl) |
 
-Science thresholds live in TOML with a typed parameter struct that documents every value (`PotassiumScreenParameters`). Technical constants (kernel launch shapes, numerical tolerances) are named in [constants.jl](../src/numerics/constants.jl) with one line of justification each.
+Science thresholds live in TOML with a typed parameter struct that documents every value (`PotassiumScreenParameters`). Technical constants (kernel launch shapes, numerical tolerances) are named in [constants.jl](../src/constants.jl) with one line of justification each; physical constants, unit conversions and `ARCHIVE_*` heritage values from the archived OCO code live there too.

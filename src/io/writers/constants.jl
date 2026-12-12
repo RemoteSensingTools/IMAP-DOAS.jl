@@ -107,7 +107,7 @@ const SPECTRA_SELECTION_BITS = (systematic=0x01, not_accepted=0x02, chi2=0x04, s
 const SPECTRA_DEFAULT_EVERY_NTH_FRAME = 100
 """Footprints of a frame are sampled at frames staggered by N ÷ this, not all at one along-track time
 (the 8 OCO footprints)."""
-const SPECTRA_FOOTPRINT_STAGGER_DIVISOR = 8
+const SPECTRA_FOOTPRINT_STAGGER_DIVISOR = OCO_FOOTPRINTS
 """Default reduced χ² above which a fit's spectra are candidates. Orbit 58704a: median 0.93,
 99th percentile 1.54, so about 0.5 % of fits exceed 2."""
 const SPECTRA_DEFAULT_CHI2_THRESHOLD = 2.0

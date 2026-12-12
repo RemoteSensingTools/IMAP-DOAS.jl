@@ -2,7 +2,7 @@ function intrinsic_fwhm(gaussian,lorentz)
     isfinite(lorentz) && lorentz >= 0 || return NaN
     half_peak = potassium_profile(0.0,gaussian,lorentz) / 2
     lo,hi = 0.0,2*(gaussian+lorentz)
-    for _ in 1:54
+    for _ in 1:INTRINSIC_FWHM_BISECTION_STEPS
         mid = (lo+hi)/2
         if potassium_profile(mid,gaussian,lorentz) > half_peak
             lo = mid
@@ -26,7 +26,7 @@ function potassium_product(w, i, names, state, covariance, averaging_kernel, acc
     area = state[i]
     sigma = sqrt(max(zero(area),covariance[i,i]))
     line = w.window.potassium
-    factor = w.radiance_scale * (6.62607015e-34 * 299792458) / (line.center_nm*1e-9)
+    factor = w.radiance_scale * (PLANCK_CONSTANT_J_S * SPEED_OF_LIGHT_M_S) / (line.center_nm*METERS_PER_NANOMETER)
     width_id = findfirst(s -> s.kind isa PotassiumWidth,w.states)
     fitted = !isnothing(width_id)
     gaussian = Float64(line.gaussian_hwhm_nm)
@@ -51,7 +51,7 @@ function potassium_product(w, i, names, state, covariance, averaging_kernel, acc
             fwhm_sigma = abs(derivative)*lorentz_sigma_pm
             area_fwhm_covariance = derivative*covariance[i,j]
             width_response = averaging_kernel[j,j]
-            tol = max(s.step*1e-3,16eps(eltype(state))*max(abs(z),1))
+            tol = max(s.step*WIDTH_BOUND_STEP_FRACTION,WIDTH_BOUND_ULPS*eps(eltype(state))*max(abs(z),1))
             width_at_bound = z <= s.lower+tol || z >= w.priors[s.id].upper-tol
             width_interval_in_bounds = s.lower < z-lorentz_sigma_pm && z+lorentz_sigma_pm < w.priors[s.id].upper
             width_usable = accepted && !width_at_bound && width_interval_in_bounds && isfinite(fwhm_sigma) &&

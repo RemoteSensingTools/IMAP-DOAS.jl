@@ -47,7 +47,7 @@ end
 function parse_potassium(table, path)
     fields(table, ("center_nm", "gaussian_hwhm_nm", "lorentz_hwhm_nm", "plane", "fire_only", "detection"), path)
     # The D1 line center is a vacuum wavelength in the terrestrial rest frame.
-    center = Float64(get(table,"center_nm",770.108))
+    center = Float64(get(table,"center_nm",POTASSIUM_D1_VACUUM_NM))
     g = Float64(required(table,"gaussian_hwhm_nm",path))
     l = Float64(required(table,"lorentz_hwhm_nm",path))
     plane = choice(EMISSION_PLANES, get(table,"plane","surface"), "$path.plane")
@@ -70,8 +70,8 @@ function spike_policy(value, name)
     overrides isa AbstractDict || throw(ArgumentError("$name.footprints must be a table"))
     for (key,ids) in overrides
         fp = tryparse(Int,key)
-        !isnothing(fp) && 1 <= fp <= 8 && string(fp) == key ||
-            throw(ArgumentError("$name.footprints requires OCO footprint IDs 1 through 8"))
+        !isnothing(fp) && 1 <= fp <= OCO_FOOTPRINTS && string(fp) == key ||
+            throw(ArgumentError("$name.footprints requires OCO footprint IDs 1 through $OCO_FOOTPRINTS"))
         policy[fp] = spike_pixels(ids,"$name.footprints.$key")
     end
     return SpikeEOFPolicy(policy,fire_only)

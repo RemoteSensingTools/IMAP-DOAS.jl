@@ -60,7 +60,7 @@ function detector_pixel_map(source, directory, recipe, ranges, footprints)
         if haskey(entry,"range_nm")
             declared = interval(entry["range_nm"], "$name.range_nm")
             nominal = only(w.range_nm for w in recipe.windows if w.id == id)
-            all(isapprox.(declared,nominal;rtol=0,atol=1e-9)) ||
+            all(isapprox.(declared,nominal;rtol=0,atol=RANGE_MATCH_ATOL_NM)) ||
                 throw(ArgumentError("$name.range_nm does not match the science recipe"))
         end
         selected = Dict{Int,UnitRange{Int}}()
@@ -70,11 +70,11 @@ function detector_pixel_map(source, directory, recipe, ranges, footprints)
         overrides isa AbstractDict || throw(ArgumentError("$name.footprints must be a table"))
         for (key,bounds) in overrides
             fp = tryparse(Int,key)
-            !isnothing(fp) && 1 <= fp <= 8 && key == string(fp) ||
-                throw(ArgumentError("$name.footprints requires OCO footprint IDs 1 through 8"))
+            !isnothing(fp) && 1 <= fp <= OCO_FOOTPRINTS && key == string(fp) ||
+                throw(ArgumentError("$name.footprints requires OCO footprint IDs 1 through $OCO_FOOTPRINTS"))
             selected[fp] = detector_range(bounds, "$name.footprints.$key")
         end
-        required_footprints = isnothing(footprints) ? (1:8) : footprints
+        required_footprints = isnothing(footprints) ? (1:OCO_FOOTPRINTS) : footprints
         haskey(selected,0) || all(fp -> haskey(selected,fp),required_footprints) ||
             throw(ArgumentError("$name lacks a pixel range for a requested footprint"))
         pixels[id] = selected

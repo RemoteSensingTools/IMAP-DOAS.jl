@@ -284,10 +284,10 @@ function native_calibration(orbit::NativeOCOOrbit, band::Integer, footprint)
     return get!(orbit.calibration, (band, footprint)) do
         variables = orbit.variables
         coefficients = Float64.(native_vector(variables.ils.wave,footprint,band))
-        delta_nm = 1000 .* Float64.(native_matrix(variables.ils.delta,footprint,band))
+        delta_nm = I.NANOMETERS_PER_MICROMETER .* Float64.(native_matrix(variables.ils.delta,footprint,band))
         ils = Float64.(native_matrix(variables.ils.relative,footprint,band))
         flags = native_vector(variables.ils.flags,footprint,band)
-        wave_nm = [1000 * evalpoly(pixel, coefficients) for pixel in eachindex(flags)]
+        wave_nm = [I.NANOMETERS_PER_MICROMETER * evalpoly(pixel, coefficients) for pixel in eachindex(flags)]
         snr = Float64.(native_matrix(variables.noise.snr,footprint,band))
         max_signal = Float64(native_scalar(variables.noise.max_signal,band))
         isfinite(max_signal) && max_signal > 0 ||
