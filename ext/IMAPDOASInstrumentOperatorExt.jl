@@ -192,8 +192,9 @@ function I.visit_native_scenes(f, run, input::I.OCOInput; worker=_ -> identity,m
         metadata = map(w -> native_window_metadata(recipe,input,w;typed_gas_maps=true),recipe.windows)
         check_native_coverage(recipe,input,orbit,frames,footprints,cache,sources,metadata,run.precision;
                               cache_instrument_response=reuse_response,measure,run.backend)
-        pixels = native_window_pixels(recipe,input,orbit,footprints,cache,run.precision;
-                                      cache_instrument_response=reuse_response,measure,run.backend)
+        # Block reads need the detector pixels each band's windows read.
+        pixels() = native_window_pixels(recipe,input,orbit,frames,footprints,cache,run.precision;
+                                        cache_instrument_response=reuse_response,measure,run.backend)
         with_native_reads(reads,orbit,frames,footprints,pixels) do source
             selected_bands = Dict{Int,Vector{Int}}()
             function read_inputs(fp,frame)

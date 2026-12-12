@@ -185,9 +185,11 @@ fill_band(::Nothing,variables,band,layout,frames) = variables
 fill_band(buffers,variables,band,layout,frames) =
     (; radiance=fill_spectra(variables.radiance,layout.radiance_ranges[band],buffers.radiance,layout.footprints,frames),
        continuum=fill_field(variables.continuum,buffers.continuum,layout.footprints,frames),
-       spike=fill_spike(variables.spike,buffers.spike,layout.spike_ranges[band],layout.footprints,frames))
-fill_spike(::Nothing,buffers,ranges,footprints,frames) = nothing
-fill_spike(variable,buffers,ranges,footprints,frames) = fill_spectra(variable,ranges,buffers,footprints,frames)
+       spike=fill_spike(variables.spike,buffers.spike,layout,band,frames))
+# An L1B without the spike EOF residual has no spike ranges.
+fill_spike(::Nothing,buffers,layout,band,frames) = nothing
+fill_spike(variable,buffers,layout,band,frames) =
+    fill_spectra(variable,layout.spike_ranges[band],buffers,layout.footprints,frames)
 
 """
     block_orbit(orbit, layout, buffers, frames, met_frames)
@@ -231,9 +233,6 @@ function native_block_layout(orbit::NativeOCOOrbit,frames,footprints,pixels)
     return layout, plan
 end
 
-"""Reused buffer sets of the block reader: one being read while the caller uses the other."""
-const NATIVE_BLOCK_BUFFERS = 2
-
 """
     with_native_reads(f, reads, orbit, frames, footprints, pixels)
 
@@ -241,25 +240,36 @@ Call `f(source)`, where `source(frame)` returns an orbit whose variables
 serve the soundings of `frame`. Frames must be requested in the selection's
 order. `SoundingReads` returns `orbit` itself. `BlockReads` reads block after
 block on a background task into two reused sets of buffers: while the
-caller prepares the soundings of one block, the next is read.
+caller prepares the soundings of one block, the next is read. `pixels()`
+returns the detector pixels of each band that the blocks must hold
+(`native_window_pixels`); only `BlockReads` calls it.
+
+The reader task needs no lock of its own: NCDatasets holds one lock around
+every netCDF-C call, which serializes its reads with the other tasks' reads
+and with the netCDF-4 product writer (RetrievalIO takes the same lock), and
+the libhdf5 below netCDF-C, which HDF5.jl shares, is a thread-safe build that
+locks every call (test/native_blocks.jl checks both).
 """
 with_native_reads(f,::SoundingReads,orbit,frames,footprints,pixels) = f(frame -> orbit)
 
 function with_native_reads(f,::BlockReads,orbit::NativeOCOOrbit,frames,footprints,pixels)
     isempty(frames) && return f(frame -> orbit)
-    layout, plan = native_block_layout(orbit,frames,footprints,pixels)
-    sets = [block_buffers(orbit,layout) for _ in 1:NATIVE_BLOCK_BUFFERS]
-    Set = eltype(sets)
-    View = typeof(block_orbit(orbit,layout,first(sets),1:0,1:0))
-    free = Channel{Set}(length(sets))
+    # Without a footprint to read (no accepted spacecraft velocity) no sounding reads a spectrum.
+    read_pixels = pixels()
+    isempty(read_pixels) && return f(frame -> orbit)
+    layout, plan = native_block_layout(orbit,frames,footprints,read_pixels)
+    sets = [block_buffers(orbit,layout) for _ in 1:I.NATIVE_BLOCK_BUFFERS]
+    BufferSet = eltype(sets)
+    BlockView = typeof(block_orbit(orbit,layout,first(sets),1:0,1:0))
+    free = Channel{BufferSet}(length(sets))
     foreach(s -> put!(free,s),sets)
-    ready = Channel{Tuple{View,Set,UnitRange{Int}}}(1)
+    ready = Channel{Tuple{BlockView,BufferSet,UnitRange{Int}}}(1)
     reader = Threads.@spawn for (block_frames,met_frames) in $plan
         buffers = take!($free)
         put!($ready,(block_orbit($orbit,$layout,buffers,block_frames,met_frames),buffers,block_frames))
     end
     bind(ready,reader)
-    current = Ref{Union{Nothing,Tuple{View,Set,UnitRange{Int}}}}(nothing)
+    current = Ref{Union{Nothing,Tuple{BlockView,BufferSet,UnitRange{Int}}}}(nothing)
     function source(frame)
         block = current[]
         if isnothing(block) || !(frame in block[3])
@@ -279,19 +289,25 @@ function with_native_reads(f,::BlockReads,orbit::NativeOCOOrbit,frames,footprint
 end
 
 """
-    native_window_pixels(recipe, input, orbit, footprints, cache, metadata; kwargs...)
+    native_window_pixels(recipe, input, orbit, frames, footprints, cache, precision; kwargs...)
 
 Detector pixels each band's windows read, over the selected footprints, from
 the detectors `native_windows` uses (the cache is filled as it would be).
+A footprint without an accepted spacecraft velocity in `frames` is skipped,
+as in `check_native_coverage`: its soundings fail before any radiance is read.
 """
-function native_window_pixels(recipe,input,orbit,footprints,cache,precision;cache_instrument_response,measure,backend)
+function native_window_pixels(recipe,input,orbit,frames,footprints,cache,precision;cache_instrument_response,measure,backend)
     pixels = Dict{Int,Vector{Int}}()
-    for fp in footprints, window in recipe.windows
-        detector = get!(cache,(fp,window.id)) do
-            native_detector(window,input,b->native_calibration(orbit,b,fp),native_bands(orbit),fp,precision;
-                            cache_instrument_response,measure,backend)
+    velocity = orbit.variables.geometry.spacecraft_velocity
+    for fp in footprints
+        isnothing(native_doppler_bounds(velocity,fp,frames)) && continue
+        for window in recipe.windows
+            detector = get!(cache,(fp,window.id)) do
+                native_detector(window,input,b->native_calibration(orbit,b,fp),native_bands(orbit),fp,precision;
+                                cache_instrument_response,measure,backend)
+            end
+            append!(get!(() -> Int[],pixels,detector.number),detector.pixels)
         end
-        append!(get!(() -> Int[],pixels,detector.number),detector.pixels)
     end
     foreach(p -> unique!(sort!(p)),values(pixels))
     return pixels

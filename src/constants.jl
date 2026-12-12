@@ -133,6 +133,9 @@ of an OCO-2 B11 radiance chunk.
 """
 const NATIVE_CONTIGUOUS_BLOCK_FRAMES = 419
 
+"""Reused buffer sets of the native block reader: one being read while the caller uses the other."""
+const NATIVE_BLOCK_BUFFERS = 2
+
 ## Plausibility limits of native meteorology and geometry
 # A native sounding outside these limits is not fitted
 # (`InvalidSounding(:invalid_meteorology)`); in `effective_oxygen_slab` a

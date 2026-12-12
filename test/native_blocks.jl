@@ -1,9 +1,12 @@
 # Standalone: julia --project=test test/native_blocks.jl
 # The native block reader (ext/oco/blocks.jl) prepares the same scenes, bit for
-# bit, as the per-sounding reader, on a chunked and compressed synthetic L1B.
+# bit, as the per-sounding reader, on a chunked and compressed synthetic L1B,
+# also while product rows are written on other tasks. The concurrency is real
+# only with more than one Julia thread (the test runner passes its own on).
 module NativeBlockCheck
-using HDF5: h5open, delete_object
+using HDF5: h5open, delete_object, API
 import IMAPDOAS as I
+import IMAPDOAS.RetrievalIO as RIO
 import InstrumentOperator
 using Test
 import TOML
@@ -54,6 +57,35 @@ function prepared_scenes(run,reads)
     return scenes
 end
 
+# Scenes through a chunk stream, as GPU runs prepare them, while two writer
+# tasks write each delivered sounding ID to a netCDF-4 product, as the columnar
+# writer does, and the block reader reads. Returns the scenes and the IDs read
+# back from the product.
+function streamed_scenes(run,reads,path)
+    scenes = I.SpectralScene[]
+    schema = RIO.ProductSchema("sounding",RIO.Dimension[],[RIO.Variable("sounding_id",Int64)])
+    product = RIO.create(RIO.NetCDF4(),path,schema,length(run.scene.frames)*length(run.scene.footprints))
+    writer = RIO.BackgroundWriter(product;tasks=2)
+    chunk = (; size=3, fit=part -> fill(nothing,length(part)))
+    I.visit_native_scenes(run,run.scene;reads,chunk) do (scene,_)
+        push!(scenes,scene)
+        batch = RIO.RowBatch(schema,[length(scenes)])
+        RIO.set_row!(batch,schema,"sounding_id",1,scene.sounding_id)
+        put!(writer,batch)
+    end
+    RIO.finalize!(close(writer))
+    return scenes, RIO.read_variable(RIO.NetCDF4(),path,"sounding_id")
+end
+
+function native_run(dir,l1,met,frames,footprints,T)
+    config = Dict("run_version"=>1,"recipe"=>"science.toml","output"=>"out.nc","precision"=>string(T),
+        "oco"=>Dict("l1b"=>l1,"met"=>met,"frames"=>frames,"footprints"=>footprints,"workers"=>2,
+                    "grid_step_nm"=>0.002,"pixel_ranges"=>Dict("a"=>[780,833])))
+    path = joinpath(dir,"run.toml")
+    open(io -> TOML.print(io,config),path,"w")
+    return I.read_run(path)
+end
+
 @testset "Block reads prepare the scenes of per-sounding reads" begin
     mktempdir() do dir
         l1, met = joinpath(dir,"l1b.h5"), joinpath(dir,"met.h5")
@@ -61,17 +93,12 @@ end
         chunk_spectra!(l1;frames=3)
         offline_met(met,ids;reduced=true)          # Met frames run backwards
         recipe_files(dir)
-        # Whole chunks, a partial last chunk, a gap, a revisited chunk and
-        # footprints that do not start at one. The values read do not depend
-        # on the precision; the extended group repeats them in Float32.
-        selections = ((collect(1:11),collect(1:8)), ([2,3,5,9,10,11],[2,5,7]), ([7,8,1,2,10],[8,3]))
+        # Whole chunks, a partial last chunk, a gap, frames out of order,
+        # a revisited chunk and footprints that do not start at one. The values
+        # read do not depend on the precision; the extended group repeats them in Float32.
+        selections = ((collect(1:11),collect(1:8)), ([2,3,5,9,10,11],[2,5,7]), ([7,8,1,2,10],[8,3]), ([1,7,2],[1,4]))
         for (frames,footprints) in selections, T in comparison_precisions()
-            config = Dict("run_version"=>1,"recipe"=>"science.toml","output"=>"out.nc","precision"=>string(T),
-                "oco"=>Dict("l1b"=>l1,"met"=>met,"frames"=>frames,"footprints"=>footprints,"workers"=>2,
-                            "grid_step_nm"=>0.002,"pixel_ranges"=>Dict("a"=>[780,833])))
-            path = joinpath(dir,"run.toml")
-            open(io -> TOML.print(io,config),path,"w")
-            run = I.read_run(path)
+            run = native_run(dir,l1,met,frames,footprints,T)
             sounding = prepared_scenes(run,Blocks.SoundingReads())
             block = prepared_scenes(run,Blocks.BlockReads())
             @test length(sounding) == length(frames)*length(footprints)
@@ -79,6 +106,23 @@ end
             @test all(s -> !isnothing(only(only(s.groups)).spike),filter(s -> s.status == :ready,sounding))
             @test same_bits(sounding,block)
         end
+        # A Float32 chunked stream with netCDF-4 product writes on two tasks while
+        # the blocks are read. The reader holds no lock of its own: every
+        # netCDF-C call, the reader's and the writers', holds NCDatasets' lock,
+        # and the libhdf5 below netCDF-C, shared with HDF5.jl (whose finalizers
+        # may close handles on any thread), takes its own lock on every call.
+        @test API.h5_is_library_threadsafe()
+        run = native_run(dir,l1,met,collect(1:11),collect(1:8),Float32)
+        sounding = prepared_scenes(run,Blocks.SoundingReads())
+        streamed, written = streamed_scenes(run,Blocks.BlockReads(),joinpath(dir,"written.nc"))
+        @test same_bits(sounding,streamed)
+        @test written == [s.sounding_id for s in sounding]
+        # Radiance that is not chunked is read NATIVE_CONTIGUOUS_BLOCK_FRAMES frames
+        # at a time; this L1B also has no spike EOF residual.
+        plain = joinpath(dir,"plain.h5")
+        offline_l1(plain;frames=11)
+        run = native_run(dir,plain,met,[3,4,9],collect(1:8),Float64)
+        @test same_bits(prepared_scenes(run,Blocks.SoundingReads()),prepared_scenes(run,Blocks.BlockReads()))
     end
 end
 
