@@ -1,6 +1,6 @@
 # Test groups. The default suite runs Float64 and one Float32 representative of
 # each large retrieval family; the opt-in extended group adds the remaining
-# Float32 repeats:
+# precision repeats:
 #
 #     Pkg.test("IMAPDOAS"; test_args=["extended"])
 #

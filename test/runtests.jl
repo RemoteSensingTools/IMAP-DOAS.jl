@@ -16,8 +16,13 @@ using Printf: @printf
 include("run_file.jl")
 include("test_groups.jl")
 
-"""Test files, slowest first so that the longest ones start at once."""
+"""
+Test files: quality.jl first, so that its JET analysis of the package sees no
+methods added by other test files; then slowest first, so that the longest
+ones start at once.
+"""
 const TEST_FILES = [
+    "quality.jl",
     "analytic_jacobian.jl",
     "analytic_fits.jl",
     "jacobian_choice.jl",
@@ -63,7 +68,6 @@ const TEST_FILES = [
     "example_recipes.jl",
     "prepared_retrieval.jl",
     "wavelength_calibration.jl",
-    "quality.jl",
     "scene_fields.jl",
     "direct_sun.jl",
     "continuum_model.jl",
@@ -78,8 +82,14 @@ const TEST_FILES = [
     "software_provenance.jl",
 ]
 
-"""Memory of one worker: the largest peak resident set of a test file, with margin."""
-const MEMORY_PER_JOB_BYTES = 4 * 2^30
+"""Files in this directory that are not test files: helpers and the CUDA suites."""
+const HELPER_FILES = ["runtests.jl", "run_file.jl", "test_groups.jl", "fixtures.jl", "columnar_equivalence.jl",
+                      "cuda.jl", "cuda_fp32.jl", "footprint_response.jl", "batched_layer_run.jl"]
+unlisted = setdiff(filter(endswith(".jl"), readdir(@__DIR__)), TEST_FILES, HELPER_FILES)
+isempty(unlisted) || error("add $(unlisted) to TEST_FILES or HELPER_FILES in runtests.jl")
+
+"""Memory of one worker: the largest peak resident set of a test file (3.1 GiB), with margin."""
+const MEMORY_PER_JOB_BYTES = round(Int, 3.5 * 2^30)
 
 const JOBS_ARGUMENT = r"^--jobs=(\d+)$"
 
@@ -110,8 +120,8 @@ function run_files(files, jobs)
     # Workers run with this process's threads, one BLAS thread and its arguments.
     # JET's package analysis (quality.jl) uses Revise, which initializes on a
     # worker only when asked to.
-    pool = WorkerPool(addprocs(jobs; exeflags="--threads=$(Threads.nthreads())",
-                               env=["JULIA_REVISE_WORKER_ONLY" => "1"]))
+    workers = addprocs(jobs; exeflags="--threads=$(Threads.nthreads())", env=["JULIA_REVISE_WORKER_ONLY" => "1"])
+    pool = WorkerPool(workers)
     setup = quote
         include($(joinpath(@__DIR__, "run_file.jl")))
         using LinearAlgebra: BLAS
@@ -119,17 +129,22 @@ function run_files(files, jobs)
         append!(empty!(ARGS), $ARGS)
     end
     try
-        foreach(w -> remotecall_wait(Core.eval, w, Main, setup), pool.workers)
+        foreach(w -> remotecall_wait(Core.eval, w, Main, setup), workers)
         logs = mktempdir()
         return asyncmap(files, paths; ntasks=jobs) do file, path
             log = joinpath(logs, file * ".log")
-            seconds = @elapsed passed = remotecall_fetch(run_test_file, pool, path, log)
-            println("━━ ", file)
-            print(read(log, String))
+            seconds = @elapsed passed = try
+                remotecall_fetch(run_test_file, pool, path, log)
+            catch err   # the worker died (out of memory, say)
+                open(io -> showerror(io, err), log, "a")
+                false
+            end
+            # One call, so the blocks of two files do not interleave.
+            print(stdout, "━━ ", file, "\n", read(log, String))
             (; file, passed, seconds)
         end
     finally
-        rmprocs(pool.workers)
+        rmprocs(workers)
     end
 end
 

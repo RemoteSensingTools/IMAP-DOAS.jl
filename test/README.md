@@ -12,22 +12,26 @@ From the package root:
 julia --project=. -e 'using Pkg; Pkg.test()'                                  # every file, in parallel
 julia --project=. -e 'using Pkg; Pkg.test(test_args=["--jobs=1"])'            # serially, in one process
 julia --project=. -e 'using Pkg; Pkg.test(test_args=["priors.jl"])'           # one file (or several)
-julia --project=. -e 'using Pkg; Pkg.test(test_args=["extended"])'            # add the Float32 repeats
+julia --project=. -e 'using Pkg; Pkg.test(test_args=["extended"])'            # add the remaining precision repeats
 ```
 
 [runtests.jl](runtests.jl) runs each file in a module of its own, so files
-share no names and their order does not matter. By default it starts one
+share no names. A file sets up everything it uses, so the files can run in
+any order; quality.jl runs first, before other files add methods for their
+test types to IMAPDOAS functions. By default the runner starts one
 worker process (stdlib `Distributed`) per CPU thread that fits in memory, at
 most one per file, and prints each file's output whole when it finishes,
 then a table of files, outcomes and times. `--jobs=N` sets the number of
 workers; `--jobs=1` runs in the test process itself. Every process uses one
-BLAS thread, so a file computes the same serially and in parallel.
+BLAS thread, so a file computes the same serially and in parallel. Workers
+inherit the test process's Julia threads. A new test file must be added to
+`TEST_FILES` in runtests.jl, which refuses to run while a file is unlisted.
 
 Shared scenes, recipes and checks are plain functions in
 [fixtures.jl](fixtures.jl); a file that uses them includes it. The groups of
 [test_groups.jl](test_groups.jl) select precisions: the default runs Float64
 and one Float32 representative of each retrieval family, `extended` adds the
-remaining Float32 repeats.
+remaining precision repeats.
 
 The CUDA suites are run by hand on a GPU (instantiate `examples/cuda` first):
 
@@ -54,7 +58,7 @@ files' own test sets, and run those checks on the device.
 | Prepared file fields keep their precision and ownership | [scene_fields.jl](scene_fields.jl) |
 | A known state is recovered from an independent synthetic spectrum, for each state family | [truth_recovery.jl](truth_recovery.jl), [continuum_polynomial.jl](continuum_polynomial.jl), [spectral_shapes.jl](spectral_shapes.jl), [wavelength_calibration.jl](wavelength_calibration.jl), [solar_stretch.jl](solar_stretch.jl), [transport.jl](transport.jl), [profile_modes_physics.jl](profile_modes_physics.jl), [profile_prior.jl](profile_prior.jl), [archived_oco_subcolumns.jl](archived_oco_subcolumns.jl), [effective_oxygen_pressure.jl](effective_oxygen_pressure.jl), [effective_surface_emission.jl](effective_surface_emission.jl), [historical_sif.jl](historical_sif.jl), [direct_sun_recovery.jl](direct_sun_recovery.jl), [direct_sun.jl](direct_sun.jl) |
 | The fitted continuum is rebuilt from a product alone | [continuum_model.jl](continuum_model.jl), [column_ratios.jl](column_ratios.jl) |
-| The analytic Jacobian is the derivative of the forward model, for each state kind, placement and fit space | [analytic_jacobian.jl](analytic_jacobian.jl) |
+| The analytic Jacobian is the derivative of the forward model, for each state kind, continuum basis, placement and fit space | [analytic_jacobian.jl](analytic_jacobian.jl) |
 | Analytic and finite-difference Jacobians reach the same fit; a scheme defined outside IMAPDOAS runs through retrieval and products | [analytic_fits.jl](analytic_fits.jl) |
 | The Jacobian is a typed choice; a fallback to finite differences is recorded with its reason | [jacobian_choice.jl](jacobian_choice.jl) |
 | A line-search trial reaches every window's response; the CPU evaluates every sounding | [trial_design.jl](trial_design.jl) |

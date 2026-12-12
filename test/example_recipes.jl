@@ -17,7 +17,7 @@ TOML files under examples/ that are neither recipes nor runs, with what reads
 them. A new example TOML must be a recipe, a run, or listed here with a reason.
 """
 const AUXILIARY_EXAMPLE_TOMLS = Dict(
-    "oco2/analytic_reference.toml" => "recorded golden fits read by OCO2GoldenCheck.compare_reference (test/runtests.jl)",
+    "oco2/analytic_reference.toml" => "recorded golden fits read by OCO2GoldenCheck.compare_reference (test/golden_oco2.jl)",
     "oco2/mechanistic_reference.toml" => "recorded reference of examples/oco2/study_red_layers.jl",
     "oco2/potassium_fp4.toml" => "recipe fragment merged into the golden recipe by test/cuda.jl and examples/oco2/check_potassium.jl",
     "oco2/replay_detector.toml" => "detector pixel map named by a run's oco.detector_pixel_map",
@@ -73,7 +73,7 @@ end
     @test auxiliary == sort!(collect(keys(AUXILIARY_EXAMPLE_TOMLS)))
     # Examples that need solar spline bands are parsed next to staged bands in the next testset.
     parsed_in_place = setdiff(tomls, auxiliary, SOLAR_SPLINE_EXAMPLES)
-    @test length(parsed_in_place) >= 15
+    @test length(parsed_in_place) >= 16
     @testset "$file" for file in parsed_in_place
         @test readers[file](joinpath(EXAMPLES_ROOT, file)) isa Union{Recipe,Run}
     end

@@ -1,5 +1,5 @@
 using Test, IMAPDOAS, HDF5
-isdefined(@__MODULE__, :width_observation) || include("fixtures.jl")
+isdefined(@__MODULE__, :stacked_scenes) || include("fixtures.jl")
 
 @testset "One candidate in a two-spectrum scene" begin
     table,inputs = width_observation()
