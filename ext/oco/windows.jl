@@ -153,7 +153,8 @@ end
 
 # The archived early-A-band SIF window used nominal noise on spatial-flagged pixels.
 native_pixel_eligible(flag,pixel,band,quality) =
-    iszero(flag) || (quality in (:early_o2_spatial,:oco_v42_4) && band == 1 && pixel <= 100 && flag == 2)
+    iszero(flag) || (I.keeps_early_o2_spatial_flag(quality) && band == I.OCO_O2_BAND &&
+                     pixel <= I.ARCHIVE_EARLY_O2_SPATIAL_PIXELS && flag == I.OCO_SPATIAL_ONLY_FLAG)
 
 # Fixed native fields keep their types through the scene reader. String paths
 # remain available to physical providers and to the dictionary adapter used by examples.
@@ -340,7 +341,8 @@ function native_window_input(recipe,input,window,detector,band,atm,geometry,meta
     radiance = Float64.(band.radiance[pixels]) ./ scale
     noise = Float64.(band.noise[pixels]) ./ scale
     # Dark gas-band channels can have negative calibrated radiance after background subtraction.
-    signed = input.detector_quality === :oco_v42_4 && detector.number in (2,3) && window.fit_space isa I.RadianceSpace
+    signed = I.keeps_signed_gas_radiance(input.detector_quality) && detector.number in I.OCO_GAS_BANDS &&
+        I.accepts_signed_radiance(window.fit_space)
     for i in eachindex(noise)
         if !native_pixel_eligible(flags[i],pixels[i],detector.number,input.detector_quality) ||
                 !isfinite(radiance[i]) || (!signed && radiance[i] <= 0) || !(0 < noise[i] < Inf)

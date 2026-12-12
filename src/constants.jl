@@ -75,6 +75,12 @@ Divisor of the detector-polynomial coordinate per order: the archived OCO
 continuum polynomial in pixel offset `x` uses `x·(x/1000)ⁿ⁻¹` for order `n`.
 """
 const DETECTOR_POLYNOMIAL_PIXEL_SCALE = 1000
+"""OCO band number of the O₂ A band; bands 2 and 3 are the weak and strong CO₂ bands."""
+const OCO_O2_BAND = 1
+"""OCO band numbers of the two gas bands (weak and strong CO₂)."""
+const OCO_GAS_BANDS = (2, 3)
+"""L1B detector quality flag value that marks a spatial-only anomaly."""
+const OCO_SPATIAL_ONLY_FLAG = 2
 
 ## Numerical tolerances
 
@@ -170,6 +176,8 @@ const QUICK_POTASSIUM_BANK_SNR_TOLERANCE = 0.01
 # These reproduce the archive on purpose. Where a modern value exists it is
 # defined above and is not used in their place.
 
+"""The first this many O₂ A-band pixels keep nominal noise under the spatial-only flag in the archived early-A-band SIF window."""
+const ARCHIVE_EARLY_O2_SPATIAL_PIXELS = 100
 """Prior standard deviation of the log-continuum coefficients: the archive uses variance 10³⁰."""
 const LOG_CONTINUUM_LINEAR_SIGMA = 1e15
 """Wet-to-dry mole fraction factor of the archived OCO atmosphere (CAtmosStateOCO.cpp)."""

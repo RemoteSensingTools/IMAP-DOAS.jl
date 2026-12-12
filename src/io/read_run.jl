@@ -14,7 +14,7 @@ struct OCOInput
     detector_pixels::Dict{String,Dict{Int,UnitRange{Int}}}
     detector_pixel_map_path::Union{String,Nothing}
     detector_pixel_map_sha256::Union{String,Nothing}
-    detector_quality::Symbol
+    detector_quality::DetectorQuality
     geometry::Union{PlaneParallelAirMass,ArchivedOCOAirMass}
     atmosphere::Union{HydrostaticOCOAtmosphere,ArchivedOCOAtmosphere}
     workers::Union{Int,Nothing}
@@ -33,7 +33,7 @@ struct OCOInput
 end
 
 OCOInput(l1b,met,frames,footprints,step,ranges,vmr,pixels,path,digest) =
-    OCOInput(l1b,met,frames,footprints,step,ranges,vmr,pixels,path,digest,:strict)
+    OCOInput(l1b,met,frames,footprints,step,ranges,vmr,pixels,path,digest,StrictDetectorQuality())
 OCOInput(l1b,met,frames,footprints,step,ranges,vmr) =
     OCOInput(l1b,met,frames,footprints,step,ranges,vmr,Dict{String,Dict{Int,UnitRange{Int}}}(),nothing,nothing)
 
@@ -154,14 +154,13 @@ function oco_input(table, directory, recipe)
     end
     footprints = native_indices(table,"footprints")
     pixels,map_path,map_hash = detector_pixel_map(get(table,"detector_pixel_map",nothing),directory,recipe,ranges,footprints)
-    quality = get(table,"detector_quality","strict")
-    quality in ("strict","early_o2_spatial","oco_v42_4") || throw(ArgumentError("unknown oco.detector_quality: $quality"))
+    quality = choice(DETECTOR_QUALITIES,get(table,"detector_quality","strict"),"oco.detector_quality")
     geometry = choice(OCO_GEOMETRIES,get(table,"geometry","plane_parallel"),"oco.geometry")
     atmosphere = choice(OCO_ATMOSPHERES,get(table,"atmosphere","hydrostatic"),"oco.atmosphere")
     predecessor = prior_string(table,"continue_from","oco")
     continue_from = isnothing(predecessor) ? nothing : normpath(joinpath(directory,predecessor))
     input = OCOInput(path("l1b"),path("met"),native_indices(table,"frames"),footprints,
-                     step,ranges,vmr,pixels,map_path,map_hash,Symbol(quality),geometry,atmosphere,get(table,"workers",nothing),window_steps,continue_from)
+                     step,ranges,vmr,pixels,map_path,map_hash,quality,geometry,atmosphere,get(table,"workers",nothing),window_steps,continue_from)
     return check_input_windows(recipe,input)
 end
 

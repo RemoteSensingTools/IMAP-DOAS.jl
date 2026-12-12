@@ -12,7 +12,7 @@ function input_provenance!(a, input::OCOInput)
     end
     settings = Dict{String,Any}("grid_step_nm"=>input.grid_step_nm,
                     "gas_vmr"=>Dict(gas=>native_gas_setting(source) for (gas,source) in input.gas_vmr),
-                    "detector_quality"=>String(input.detector_quality), "geometry"=>geometry_name(input.geometry),
+                    "detector_quality"=>detector_quality_name(input.detector_quality), "geometry"=>geometry_name(input.geometry),
                     "atmosphere"=>atmosphere_name(input.atmosphere),
                     "pixel_ranges"=>Dict(k=>[first(v),last(v)] for (k,v) in input.pixel_ranges))
     isempty(input.window_grid_step_nm) || (settings["window_grid_step_nm"] = input.window_grid_step_nm)

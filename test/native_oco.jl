@@ -509,13 +509,13 @@ end
 @testset "Early O₂ spatial-flag exception" begin
     ext = Base.get_extension(I,:IMAPDOASInstrumentOperatorExt)
     good = ext.native_pixel_eligible
-    @test good(0,101,2,:strict)
-    @test !good(2,100,1,:strict)
-    @test good(2,100,1,:early_o2_spatial)
-    @test !good(2,101,1,:early_o2_spatial)
-    @test !good(2,100,2,:early_o2_spatial)
-    @test !good(1,100,1,:early_o2_spatial)
-    @test !good(3,100,1,:early_o2_spatial)
+    @test good(0,101,2,I.StrictDetectorQuality())
+    @test !good(2,100,1,I.StrictDetectorQuality())
+    @test good(2,100,1,I.EarlyO2SpatialQuality())
+    @test !good(2,101,1,I.EarlyO2SpatialQuality())
+    @test !good(2,100,2,I.EarlyO2SpatialQuality())
+    @test !good(1,100,1,I.EarlyO2SpatialQuality())
+    @test !good(3,100,1,I.EarlyO2SpatialQuality())
 end
 
 @testset "Signed calibrated gas radiance survives the archived detector mask" begin

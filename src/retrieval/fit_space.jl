@@ -1,3 +1,6 @@
+# A log-radiance likelihood needs positive measured radiance; radiance space accepts signed values.
+accepts_signed_radiance(::RadianceSpace) = true
+accepts_signed_radiance(::LogRadianceSpace) = false
 # The likelihood transforms detector samples after convolution. Its weights
 # depend only on the measured radiance and stay fixed throughout the inversion.
 fit_measurements(::RadianceSpace,y,noise) = (;y,noise)

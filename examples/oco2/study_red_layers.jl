@@ -43,7 +43,7 @@ end
 
 function oco_input(l1b,met,maps=Dict{String,Dict{Int,UnitRange{Int}}}())
     IMAP.OCOInput(l1b,met,nothing,nothing,GRID_STEP_NM,Dict{String,UnitRange{Int}}(),Dict{String,Float64}(),
-                  maps,nothing,nothing,:strict,IMAP.ArchivedOCOAirMass(),IMAP.HydrostaticOCOAtmosphere())
+                  maps,nothing,nothing,IMAP.StrictDetectorQuality(),IMAP.ArchivedOCOAirMass(),IMAP.HydrostaticOCOAtmosphere())
 end
 
 function fixed_maps(orbit)
