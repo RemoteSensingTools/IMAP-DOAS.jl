@@ -88,6 +88,7 @@ files' own test sets, and run those checks on the device.
 | The Jacobian is a typed choice; a fallback to finite differences is recorded with its reason | [jacobian_choice.jl](jacobian_choice.jl) |
 | A line-search trial reaches every window's response; the CPU evaluates every sounding | [trial_design.jl](trial_design.jl) |
 | Soundings fitted together in one batched solve equal their independent fits | [stacked_retrieval.jl](stacked_retrieval.jl) |
+| Chunks fitted on several tasks reach the writer once each, in acquisition order, and a failed fit stops them all | [host_pipeline.jl](host_pipeline.jl) |
 | Batched device layer sums equal the host layer optics | [batched_layer_optics.jl](batched_layer_optics.jl) |
 | Spectroscopy inputs: ABSCO lookups and subcolumns, Float32 layer depths, isotopologues, providers; line-by-line in [model.jl](model.jl) | [absorption.jl](absorption.jl), [layer_optics.jl](layer_optics.jl), [isotopologues.jl](isotopologues.jl), [providers.jl](providers.jl) |
 | Solar spectra from a recipe | [solar.jl](solar.jl) |

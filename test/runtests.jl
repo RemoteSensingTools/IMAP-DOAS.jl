@@ -70,6 +70,7 @@ const TEST_FILES = [
     "prepared_retrieval.jl",
     "physical_priors.jl",
     "fire_footprints.jl",
+    "host_pipeline.jl",
     "components.jl",
     "recipe_snapshot.jl",
     "l1b_operation_mode.jl",

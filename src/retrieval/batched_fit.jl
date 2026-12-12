@@ -13,6 +13,8 @@
 shared_response!(cache,backend,w) = shared_response!(cache,backend,w,w.response)
 shared_response!(cache,backend,w,R) = design_response(backend,w)
 shared_response!(cache,backend,w,R::CachedNativeResponse) = get!(() -> design_response(backend,w),cache,(backend,R))
+# Concurrent fitting tasks share one locked cache, so each response is built once.
+shared_response!(cache::Base.Lockable,backend,w,R::CachedNativeResponse) = @lock cache shared_response!(cache[],backend,w,R)
 
 same_response(a,b) = a === b || a == b
 # The native reader caches one read-only response per footprint and window.
@@ -224,11 +226,29 @@ while the writes stay interleaved with the preparation of later scenes.
 const CHUNK_WRITES_PER_SCENE = 2
 
 """
-Full sounding groups that may wait for the fitting task. Eight holds one group
+Full sounding groups that may wait for the fitting tasks. Eight holds one group
 per OCO footprint, so footprints that fill together do not stall preparation.
 When fitting falls further behind, adding a group blocks the preparing task.
 """
 const CHUNK_QUEUE_DEPTH = 8
+
+"""
+Fitting tasks of a chunk stream whose chunks are independent. While one task
+assembles a design on the host, another keeps the device busy. Results are
+stored by sequence number, so the delivery order does not depend on which
+task fits a chunk.
+"""
+const CHUNK_FITTERS = 2
+
+"""
+    chunk_fitters(first_guess)
+
+Fitting tasks for a run's chunks: `CHUNK_FITTERS` when the chunks are
+independent, one when a [`FirstGuessMemory`](@ref) carries values from each
+chunk to the next.
+"""
+chunk_fitters(::Nothing) = CHUNK_FITTERS
+chunk_fitters(::FirstGuessMemory) = 1
 
 """
 Scenes likely to share detector sampling and therefore one batched solve. An
@@ -243,8 +263,9 @@ const SequencedScenes = Vector{Tuple{Int,SpectralScene}}
     ChunkStream(deliver, chunk)
 
 Accumulate prepared scenes by `batch_group` and fit each group once it
-holds `chunk.size` scenes, with `chunk.fit(scenes)` on one fitting task. The
-caller keeps preparing scenes meanwhile. `deliver((scene, results))` runs on
+holds `chunk.size` scenes, with `chunk.fit(scenes)` on `chunk.fitters`
+fitting tasks (one when `chunk` names none). The caller keeps preparing
+scenes meanwhile. `deliver((scene, results))` runs on
 the calling task in acquisition order, so output writers need not be thread
 safe. Call `finish!` after the last scene.
 """
@@ -253,7 +274,7 @@ mutable struct ChunkStream{F,C}
     chunk::C
     groups::Dict{Int,SequencedScenes}
     jobs::Channel{SequencedScenes}
-    fitter::Task
+    fitters::Vector{Task}
     completed::Dict{Int,Any}
     guard::ReentrantLock
     cancelled::Threads.Atomic{Bool}
@@ -261,20 +282,20 @@ mutable struct ChunkStream{F,C}
     written::Int
 end
 
-# The bounded queue is bound to the fitting task: a failed fit closes it, so
-# the preparing task's next `put!` raises instead of waiting. The fitting task
-# never waits on the caller, which therefore cannot deadlock by pushing.
+# The bounded queue is bound to the fitting tasks: a failed fit closes it, so
+# the preparing task's next `put!` raises instead of waiting. The fitting tasks
+# never wait on the caller, which therefore cannot deadlock by pushing.
 function ChunkStream(deliver,chunk)
     jobs = Channel{SequencedScenes}(CHUNK_QUEUE_DEPTH)
     completed = Dict{Int,Any}()
     guard = ReentrantLock()
     cancelled = Threads.Atomic{Bool}(false)
-    fitter = Threads.@spawn fit_jobs!($completed,$guard,$cancelled,$jobs,$(chunk.fit))
-    bind(jobs,fitter)
-    return ChunkStream(deliver,chunk,Dict{Int,SequencedScenes}(),jobs,fitter,completed,guard,cancelled,0,0)
+    fitters = [Threads.@spawn fit_jobs!($completed,$guard,$cancelled,$jobs,$(chunk.fit)) for _ in 1:get(chunk,:fitters,1)]
+    foreach(fitter -> bind(jobs,fitter),fitters)
+    return ChunkStream(deliver,chunk,Dict{Int,SequencedScenes}(),jobs,fitters,completed,guard,cancelled,0,0)
 end
 
-# One task fits the queued groups in order and stores results by sequence
+# Each task takes the next queued group and stores its results by sequence
 # number. After cancellation the remaining queued groups are dropped unfitted.
 function fit_jobs!(completed,guard,cancelled,jobs,fit)
     for job in jobs
@@ -291,7 +312,9 @@ end
 
 function write_ready!(stream::ChunkStream,limit)
     # A failed fit must not leave the caller preparing scenes indefinitely.
-    istaskfailed(stream.fitter) && wait(stream.fitter)
+    for fitter in stream.fitters
+        istaskfailed(fitter) && wait(fitter)
+    end
     for _ in 1:limit
         item = lock(stream.guard) do
             pop!(stream.completed,stream.written+1,nothing)
@@ -322,17 +345,17 @@ function finish!(stream::ChunkStream)
     end
     empty!(stream.groups)
     close(stream.jobs)
-    wait(stream.fitter)
+    foreach(wait,stream.fitters)
     write_ready!(stream,stream.pushed-stream.written)
     stream.written == stream.pushed || error("chunked retrieval lost $(stream.pushed-stream.written) scenes")
     return nothing
 end
 
-# A failed reader or writer cancels queued fits and joins the fitting task.
+# A failed reader or writer cancels queued fits and joins the fitting tasks.
 function abandon!(stream::ChunkStream)
     stream.cancelled[] = true
     close(stream.jobs)
-    Base.waitall([stream.fitter];failfast=false,throw=false)
+    Base.waitall(stream.fitters;failfast=false,throw=false)
     return nothing
 end
 

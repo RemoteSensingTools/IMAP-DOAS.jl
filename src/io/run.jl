@@ -115,15 +115,16 @@ function write_retrieval(r::Run,cache_instrument_response::Bool; measure=unmeasu
             batch = effective_sounding_batch_size(r)
             # Device copies of read-only footprint responses serve the chunks of
             # this run only. One entry exists per cached footprint and window.
-            responses = IdDict{Any,Any}()
+            responses = Base.Lockable(IdDict{Any,Any}())
             # Every device response operator built for this run's soundings.
             tally = ConvolutionTally()
             # Run-level attributes known only after the soundings are fitted.
             late_attributes = Dict{String,Any}()
             # Chunk fits report their own stages; an outer timer would count them twice.
-            # One fitting task fits the chunks in order, so it alone uses this memory.
+            # With carried first guesses one fitting task fits the chunks in order
+            # (`chunk_fitters`), so it alone uses this memory.
             chunk_first_guess = first_guess_memory(r.recipe)
-            chunk = batch == 1 ? nothing : (; size=batch,
+            chunk = batch == 1 ? nothing : (; size=batch, fitters=chunk_fitters(chunk_first_guess),
                 fit=scenes -> retrieve_chunk(r.recipe,scenes,r.backend;responses,measure,batch_size=batch,precision=r.precision,
                                              first_guess=chunk_first_guess))
             screen = r.emission_screen
@@ -142,7 +143,7 @@ function write_retrieval(r::Run,cache_instrument_response::Bool; measure=unmeasu
                 end
                 merge!(late_attributes,detector_convolution_counts(r.backend,tally))
             finally
-                empty!(responses)
+                @lock responses empty!(responses[])
             end
             finish_product!(f,r.recipe,ids,prior_sources,checkpoint,late_attributes)
     end
