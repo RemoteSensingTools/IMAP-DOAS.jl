@@ -355,7 +355,28 @@ Window(id,range_nm,reference_nm,degree,continuum,emission,states,fixed_gases,ins
     Window(id,range_nm,reference_nm,degree,continuum,emission,states,fixed_gases,instrument,path,potassium,spike_eof,RadianceSpace())
 
 
-"""One-sided D1 screen across a fixed bank of intrinsic Lorentz half-widths."""
+const POTASSIUM_DEFAULTS_PATH = joinpath(@__DIR__, "..", "parameters", "potassium.toml")
+include_dependency(POTASSIUM_DEFAULTS_PATH)
+"""
+Default parameters of the K I D1 diagnostics, `src/parameters/potassium.toml`:
+the shared trial Lorentz half widths (`lorentz_hwhm_pm`, pm), the quick
+residual screen (`quick`) and the fitted detection (`detection`).
+"""
+const POTASSIUM_DEFAULTS = parsefile(POTASSIUM_DEFAULTS_PATH)
+
+"""
+    PotassiumDetection(; lorentz_hwhm_pm, min_snr, min_core_pixels)
+
+One-sided K I D1 screen of a recipe window across a bank of intrinsic Lorentz
+half widths, before the line fit. Defaults come from
+`src/parameters/potassium.toml`; a recipe overrides single keys in
+`[windows.<id>.potassium.detection]`.
+
+- `lorentz_hwhm_pm` (pm; 7.5, 15, 30, 45): trial intrinsic Lorentz half
+  widths, the bank shared with the quick residual screen.
+- `min_snr` (σ; 3.0): one-sided score a template needs for a candidate.
+- `min_core_pixels` (pixels; 2, at least 2): clean line-core pixels required.
+"""
 struct PotassiumDetection
     lorentz_hwhm_pm::Vector{Float64}
     min_snr::Float64
@@ -367,7 +388,9 @@ function potassium_detection(table, path)
     return PotassiumDetection(; (Symbol(k)=>v for (k,v) in table)...)
 end
 
-function PotassiumDetection(;lorentz_hwhm_pm=(7.5,15.,30.,45.), min_snr=3., min_core_pixels=2)
+function PotassiumDetection(;lorentz_hwhm_pm=POTASSIUM_DEFAULTS["lorentz_hwhm_pm"],
+                            min_snr=POTASSIUM_DEFAULTS["detection"]["min_snr"],
+                            min_core_pixels=POTASSIUM_DEFAULTS["detection"]["min_core_pixels"])
     lorentz_hwhm_pm isa Union{Tuple,AbstractVector} || throw(ArgumentError("lorentz_hwhm_pm requires an array of widths"))
     widths = collect(lorentz_hwhm_pm)
     all(x -> x isa Real && !(x isa Bool),widths) && min_snr isa Real && !(min_snr isa Bool) &&

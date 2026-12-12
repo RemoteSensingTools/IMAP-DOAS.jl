@@ -22,14 +22,12 @@
 
 #### Parameters
 
-const POTASSIUM_SCREEN_DEFAULTS_PATH = joinpath(@__DIR__, "..", "parameters", "potassium_screen.toml")
-include_dependency(POTASSIUM_SCREEN_DEFAULTS_PATH)
-
 """
     PotassiumScreenParameters
 
 Science parameters of the quick K I D1 residual screen. Defaults are read from
-`src/parameters/potassium_screen.toml`; a run TOML overrides single keys in
+the `[quick]` table and the shared `lorentz_hwhm_pm` of
+`src/parameters/potassium.toml`; a run TOML overrides single keys in
 `[potassium_quick]`, and the product records the values used as
 `potassium_quick_*` attributes.
 
@@ -39,9 +37,10 @@ Line and template
 - `gaussian_hwhm_nm` (nm; 0.002): Gaussian (Doppler) half width at half maximum
   of the Voigt template, for potassium near flame temperatures; far below the
   instrument resolution, so the result is insensitive to it.
-- `lorentz_hwhm_nm` (nm; 0.0075, 0.015, 0.030, 0.045): trial Lorentz half
-  widths. Fire lines are pressure-broadened and widened by optical thickness
-  (self-absorption) by an unknown amount, so
+- `lorentz_hwhm_pm` (pm; 7.5, 15, 30, 45): trial intrinsic Lorentz half
+  widths, the bank shared with the fitted detection (`PotassiumDetection`);
+  the templates convert them to nm. Fire lines are pressure-broadened and
+  widened by optical thickness (self-absorption) by an unknown amount, so
   the screen tries each width that the fine grid resolves and keeps the best.
 
 Detector support
@@ -73,7 +72,7 @@ Decision thresholds (signal-to-noise ratio of the fitted area)
 struct PotassiumScreenParameters
     center_nm::Float64
     gaussian_hwhm_nm::Float64
-    lorentz_hwhm_nm::Vector{Float64}
+    lorentz_hwhm_pm::Vector{Float64}
     half_window_nm::Float64
     flank_fraction::Float64
     min_flank_pixels::Int
@@ -110,10 +109,10 @@ function PotassiumScreenParameters(table::AbstractDict, path="potassium_quick")
         value <= 1 || throw(ArgumentError("$path.$key must be in (0, 1]"))
         return value
     end
-    widths = required(table, "lorentz_hwhm_nm", path)
+    widths = required(table, "lorentz_hwhm_pm", path)
     widths isa AbstractVector && !isempty(widths) &&
         all(w -> w isa Real && !(w isa Bool) && isfinite(w) && w > 0, widths) && allunique(widths) ||
-        throw(ArgumentError("$path.lorentz_hwhm_nm must list distinct positive half widths in nm"))
+        throw(ArgumentError("$path.lorentz_hwhm_pm must list distinct positive half widths in pm"))
     parameters = PotassiumScreenParameters(positive("center_nm"), positive("gaussian_hwhm_nm"), Float64.(widths),
         positive("half_window_nm"), fraction("flank_fraction"), pixel_count("min_flank_pixels"),
         pixel_count("min_detector_pixels"), fraction("core_sensitivity_fraction"), pixel_count("min_core_pixels"),
@@ -125,7 +124,9 @@ function PotassiumScreenParameters(table::AbstractDict, path="potassium_quick")
     return parameters
 end
 
-const POTASSIUM_SCREEN_DEFAULT_TABLE = parsefile(POTASSIUM_SCREEN_DEFAULTS_PATH)
+"""The complete default table of the quick screen: `[quick]` and the shared Lorentz half widths."""
+const POTASSIUM_SCREEN_DEFAULT_TABLE =
+    merge(POTASSIUM_DEFAULTS["quick"], Dict("lorentz_hwhm_pm" => POTASSIUM_DEFAULTS["lorentz_hwhm_pm"]))
 
 """
     potassium_screen_parameters(overrides=Dict(), path="potassium_quick")
@@ -136,7 +137,7 @@ The default screen parameters with the keys of `overrides` replaced
 potassium_screen_parameters(overrides::AbstractDict=Dict{String,Any}(), path="potassium_quick") =
     PotassiumScreenParameters(merge(POTASSIUM_SCREEN_DEFAULT_TABLE, overrides), path)
 
-"""Parameters of `src/parameters/potassium_screen.toml`."""
+"""Default parameters of the quick screen (`src/parameters/potassium.toml`)."""
 const DEFAULT_POTASSIUM_SCREEN_PARAMETERS = potassium_screen_parameters()
 
 #### Whether a run screens its soundings
@@ -638,7 +639,8 @@ function detect_potassium_emission(w,fit,rows,k;parameters=DEFAULT_POTASSIUM_SCR
     # Banked profiles assume one constant shift and a unit Doppler factor.
     near_unit_doppler = length(calibration) == 1 && abs(telluric-1) <= QUICK_POTASSIUM_BANK_DOPPLER_LIMIT
     best = quick_potassium_insufficient()
-    for width in parameters.lorentz_hwhm_nm
+    for width_pm in parameters.lorentz_hwhm_pm
+        width = width_pm*NANOMETERS_PER_PICOMETER
         spacing <= width || continue
         probe = quick_potassium_trial(template,data,offset,center,width,parameters,near_unit_doppler)::QuickPotassiumResult
         quick_potassium_preference(probe) > quick_potassium_preference(best) && (best = probe)

@@ -214,7 +214,7 @@ by footprint at 0.5 pm intervals. It evaluates the exact profile for more
 general wavelength calibration and near screening cutoffs.
 
 The line position, template widths, detector support and thresholds above are
-the defaults of `src/parameters/potassium_screen.toml`, which names every
+the defaults of `src/parameters/potassium.toml`, which names every
 parameter. A run overrides single values in a `[potassium_quick]` table; the
 table needs `detect_potassium_emission = true`, and unknown keys are errors.
 Its results are the `potassium_quick` fields; the HDF5 group
@@ -226,14 +226,14 @@ detect_potassium_emission = true
 
 [potassium_quick]
 min_snr = 6.0
-lorentz_hwhm_nm = [0.0075, 0.015, 0.030]
+lorentz_hwhm_pm = [7.5, 15, 30]
 ```
 
 | Key | Default | Meaning |
 | --- | --- | --- |
 | `center_nm` | 770.108 | Vacuum rest wavelength of K I D1 |
 | `gaussian_hwhm_nm` | 0.002 | Gaussian (thermal) half-width of the emission template |
-| `lorentz_hwhm_nm` | 0.0075, 0.015, 0.030, 0.045 | Lorentz half-widths tried, one template each |
+| `lorentz_hwhm_pm` | 7.5, 15, 30, 45 | Intrinsic Lorentz half-widths tried, one template each (the bank of the fitted detection below) |
 | `half_window_nm` | 0.22 | Half-width of the detector interval fitted around the line |
 | `flank_fraction` | 0.5 | Pixels farther from the line than this fraction of the half-window are flank pixels, which constrain the baseline |
 | `min_flank_pixels` | 2 | Usable flank pixels required on each side |
@@ -256,7 +256,7 @@ Place exact integer L1B sounding IDs from an external fire classification in the
 sounding_ids = [2020090720562104]
 ```
 
-The OCO example `examples/oco2/potassium_detection.toml` also screens spectra independently of the catalog. Add a `potassium_width` state to the window's `states` list and configure the search in pm. The nonlinear state fits the intrinsic Lorentz half-width. The Gaussian half-width is fixed in the potassium table.
+The OCO example `examples/oco2/potassium_detection.toml` also screens spectra independently of the catalog. Add a `potassium_width` state to the window's `states` list and configure the search in pm. The nonlinear state fits the intrinsic Lorentz half-width. The Gaussian half-width is fixed in the potassium table. The detection keys default to the `[detection]` table and the shared `lorentz_hwhm_pm` of `src/parameters/potassium.toml`, the values shown below.
 
 ```toml
 [windows.w770.potassium.detection]

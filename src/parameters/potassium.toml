@@ -1,0 +1,37 @@
+# Default parameters of the two K I D1 emission diagnostics. Their types
+# document every key: `PotassiumScreenParameters` in
+# src/retrieval/quick_potassium.jl and `PotassiumDetection` in
+# src/model/components.jl.
+
+# Trial intrinsic Lorentz half widths (pm) of the K I D1 line, shared by both
+# diagnostics. The fitted detection uses them in pm; the quick screen converts
+# them to nm where it builds its templates.
+lorentz_hwhm_pm = [7.5, 15.0, 30.0, 45.0]
+
+# Quick residual screen of a run. A run TOML overrides single keys, including
+# `lorentz_hwhm_pm`, in its [potassium_quick] table; the values used are
+# written to the product.
+[quick]
+# Line and template
+center_nm = 770.108
+gaussian_hwhm_nm = 0.002
+
+# Detector support
+half_window_nm = 0.22
+flank_fraction = 0.5
+min_flank_pixels = 2
+min_detector_pixels = 7
+core_sensitivity_fraction = 0.25
+min_core_pixels = 2
+
+# Decision thresholds
+min_snr = 5.0
+min_leave_one_out_snr = 2.0
+weak_min_snr = 2.5
+weak_min_leave_one_out_snr = 1.5
+
+# Fitted detection of a recipe window. A recipe overrides single keys,
+# including `lorentz_hwhm_pm`, in [windows.<id>.potassium.detection].
+[detection]
+min_snr = 3.0
+min_core_pixels = 2

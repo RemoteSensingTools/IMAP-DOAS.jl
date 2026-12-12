@@ -119,7 +119,11 @@ end
     p = I.DEFAULT_POTASSIUM_SCREEN_PARAMETERS
     # The shipped defaults are the values the screen was introduced with.
     @test p.center_nm == 770.108 && p.gaussian_hwhm_nm == 0.002
-    @test p.lorentz_hwhm_nm == [0.0075,0.015,0.030,0.045]
+    @test p.lorentz_hwhm_pm == [7.5,15.0,30.0,45.0]
+    # One width bank in pm: the templates' nm widths, and the fitted detection's default.
+    @test p.lorentz_hwhm_pm .* I.NANOMETERS_PER_PICOMETER == [0.0075,0.015,0.030,0.045]
+    @test PotassiumDetection().lorentz_hwhm_pm == p.lorentz_hwhm_pm
+    @test (PotassiumDetection().min_snr,PotassiumDetection().min_core_pixels) == (3.0,2)
     @test (p.half_window_nm,p.flank_fraction,p.core_sensitivity_fraction) == (0.22,0.5,0.25)
     @test (p.min_flank_pixels,p.min_detector_pixels,p.min_core_pixels) == (2,7,2)
     @test (p.min_snr,p.min_leave_one_out_snr,p.weak_min_snr,p.weak_min_leave_one_out_snr) == (5.0,2.0,2.5,1.5)
@@ -127,12 +131,13 @@ end
     @test fieldcount(PotassiumScreenParameters) == length(I.POTASSIUM_SCREEN_DEFAULT_TABLE)
     @test all(isconcretetype,fieldtypes(PotassiumScreenParameters))
 
-    stricter = potassium_screen_parameters(Dict("min_snr"=>6,"lorentz_hwhm_nm"=>[0.01]))
-    @test stricter.min_snr === 6.0 && stricter.lorentz_hwhm_nm == [0.01] && stricter.weak_min_snr == p.weak_min_snr
+    stricter = potassium_screen_parameters(Dict("min_snr"=>6,"lorentz_hwhm_pm"=>[10.0]))
+    @test stricter.min_snr === 6.0 && stricter.lorentz_hwhm_pm == [10.0] && stricter.weak_min_snr == p.weak_min_snr
     @test_throws "unknown" potassium_screen_parameters(Dict("minimum_snr"=>6))
     for bad in (Dict("min_snr"=>-1),Dict("min_snr"=>true),Dict("min_snr"=>"5"),Dict("min_snr"=>Inf),
                 Dict("min_core_pixels"=>0),Dict("min_core_pixels"=>2.5),Dict("flank_fraction"=>1.5),
-                Dict("lorentz_hwhm_nm"=>Float64[]),Dict("lorentz_hwhm_nm"=>[0.01,0.01]),Dict("lorentz_hwhm_nm"=>0.01),
+                Dict("lorentz_hwhm_pm"=>Float64[]),Dict("lorentz_hwhm_pm"=>[10.0,10.0]),Dict("lorentz_hwhm_pm"=>10.0),
+                Dict("lorentz_hwhm_nm"=>[0.01]),
                 Dict("weak_min_snr"=>7.0),Dict("weak_min_leave_one_out_snr"=>3.0))
         @test_throws ArgumentError potassium_screen_parameters(bad)
     end
@@ -155,7 +160,7 @@ end
     I.screen_provenance!(attributes,NoEmissionScreen())
     @test isempty(attributes)
     I.screen_provenance!(attributes,PotassiumResidualScreen(stricter))
-    @test attributes["potassium_quick_min_snr"] == 6.0 && attributes["potassium_quick_lorentz_hwhm_nm"] == [0.01]
+    @test attributes["potassium_quick_min_snr"] == 6.0 && attributes["potassium_quick_lorentz_hwhm_pm"] == [10.0]
     @test count(startswith("potassium_quick_"),keys(attributes)) == fieldcount(PotassiumScreenParameters)+1
 
     # A threshold from the run parameters decides the status.

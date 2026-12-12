@@ -121,7 +121,7 @@ function screen_provenance!(a,screen::PotassiumResidualScreen)
     a["potassium_quick_center_nm"] = p.center_nm
     a["potassium_quick_min_snr"] = p.min_snr
     a["potassium_quick_gaussian_hwhm_nm"] = p.gaussian_hwhm_nm
-    a["potassium_quick_lorentz_hwhm_nm"] = copy(p.lorentz_hwhm_nm)
+    a["potassium_quick_lorentz_hwhm_pm"] = copy(p.lorentz_hwhm_pm)
     a["potassium_quick_half_window_nm"] = p.half_window_nm
     a["potassium_quick_min_core_pixels"] = p.min_core_pixels
     a["potassium_quick_leave_one_out_snr"] = p.min_leave_one_out_snr

@@ -5,7 +5,7 @@ An IMAP-DOAS fit starts with a typed model and an observation. Preparation puts 
 | What to read or change | Where to start |
 | --- | --- |
 | Physical choices and typed constructors | [Window and state components](../src/model/components.jl), [model assembly](../src/model/assembly.jl) |
-| Named technical constants and default science parameters | [Constants](../src/numerics/constants.jl), [potassium screen defaults](../src/parameters/potassium_screen.toml) |
+| Named technical constants and default science parameters | [Constants](../src/numerics/constants.jl), [potassium diagnostic defaults](../src/parameters/potassium.toml) |
 | TOML, prepared scenes, and native OCO L1B/Met | [Input and output](../src/io), [OCO file reader](../ext/oco/reader.jl) |
 | Solar spectra and gas cross sections | [Spectroscopy](../src/spectroscopy), [file-backed sources](../src/io/spectroscopy_sources.jl) |
 | Generic interpolation and polynomial bases | [Numerical utilities](../src/numerics) |

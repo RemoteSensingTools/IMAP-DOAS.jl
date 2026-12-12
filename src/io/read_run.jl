@@ -220,7 +220,7 @@ end
 
 The residual screen a run TOML selects. `detect_potassium_emission = true`
 selects the quick K I D1 screen; an optional `[potassium_quick]` table
-overrides single parameters of `src/parameters/potassium_screen.toml`
+overrides single parameters of `src/parameters/potassium.toml`
 (see `PotassiumScreenParameters`). The table without the switch is an error,
 so a run never carries parameters of a screen it does not evaluate.
 """
