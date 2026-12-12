@@ -20,7 +20,7 @@ function physical_fit(fit,group,k,noise)
         modeled[rows] .= detector_radiance(w.window.fit_space,view(fit.modeled,rows))
         if w.window.fit_space isa LogRadianceSpace
             for degree in 0:w.window.degree
-                units[only(findall(==(w.window.id*".P$degree"),fit.names))] = "log_continuum_coefficient"
+                units[only(findall(==(continuum_term_name(w.window.id,degree)),fit.names))] = "log_continuum_coefficient"
             end
         end
         first_row += length(rows)
@@ -56,7 +56,7 @@ end
 function sif_product(::RadianceSpace,w,names,x,covariance,status,accepted)
     quality = sif_quality(w,status,accepted)
     missing_value = eltype(x)(NaN)
-    i = findfirst(==(w.window.id * ".sif"),names)
+    i = findfirst(==(sif_term_name(w.window.id)),names)
     amplitude = quality.usable && !isnothing(i) ? x[i] : missing_value
     sigma = quality.usable && !isnothing(i) ? sqrt(max(0,covariance[i,i])) : missing_value
     return (;quality...,amplitude,sigma)
@@ -78,7 +78,7 @@ function sif_product(::LogRadianceSpace,w,names,x,covariance,status,accepted)
     family = w.window.polynomial.basis
     half = eltype(w.detector_offset_nm)(window_half_width_nm(w.window))
     u = continuum_coordinate(family,w,mid,half)
-    indices = [only(findall(==(w.window.id*".P$k"),names)) for k in 0:w.window.degree]
+    indices = [only(findall(==(continuum_term_name(w.window.id,k)),names)) for k in 0:w.window.degree]
     terms = [basis_value(family,k,u) for k in 0:w.window.degree]
     continuum = exp(dot(terms,view(x,indices)))
     relative_amplitude = x[j]

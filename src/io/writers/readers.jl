@@ -130,15 +130,14 @@ function row_continuum_model(p::ColumnarProduct, meta, row, window, scheme)
     space = choice(FIT_SPACES, meta["fit_space"], "$CONTINUUM_WINDOWS_ATTRIBUTE $window fit_space")
     names, kinds, owners = stored(p, n(STATE_SUFFIX)), stored(p, n("state_kind")), stored(p, n("state_window"))
     fitted = view(stored(p, n("state_fitted")), :, row) .== 1
-    polynomial = [fitted_state(names, fitted, "$window.P$k", row) for k in 0:meta["degree"]]
+    polynomial = [fitted_state(names, fitted, continuum_term_name(window, k), row) for k in 0:meta["degree"]]
     position = only(findall(==(window), stored(p, n(WINDOW_SUFFIX))))
     fluorescence, extra = columnar_fluorescence(space, p, g, meta, window, position, row, names, kinds, owners, fitted, scheme)
-    indices = [polynomial; extra]
     scale = stored(p, n("continuum_radiance_scale"), "the product leaves out the continuum content")[position, row]
-    covariance = Float64.(row_covariance(stored(p, n("covariance")), row))[indices, indices]
+    covariance = Float64.(row_covariance(stored(p, n("covariance")), row))
     range_nm = meta["range_nm"]
-    return ContinuumModel(basis, space, columnar_coordinate(basis, p, g, meta, position, row), fluorescence,
-                          stored(p, n("state"))[indices, row], covariance, scale, (range_nm[1], range_nm[2]))
+    return assemble_continuum_model(basis, space, columnar_coordinate(basis, p, g, meta, position, row), fluorescence, extra, polynomial,
+                                    view(stored(p, n("state")), :, row), covariance, scale, (range_nm[1], range_nm[2]))
 end
 function fitted_state(names, fitted, name, row)
     i = findfirst(==(name), names)
@@ -150,7 +149,7 @@ row_covariance(stored::AbstractMatrix, row) = RetrievalIO.unpack_lower(view(stor
 row_covariance(stored::AbstractArray{<:Any,3}, row) = permutedims(stored[:, :, row])
 
 function columnar_fluorescence(::RadianceSpace, p, g, meta, window, position, row, names, kinds, owners, fitted, scheme)
-    i = findfirst(==("$window.sif"), names)
+    i = findfirst(==(sif_term_name(window)), names)
     (isnothing(i) || !fitted[i]) && return NoFluorescence(), Int[]
     return AdditiveFluorescence(columnar_sif_shape(p, g, meta, window, position, row, scheme)), [i]
 end

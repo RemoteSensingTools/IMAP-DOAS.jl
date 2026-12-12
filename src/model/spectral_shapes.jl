@@ -48,7 +48,7 @@ struct DetectorOffset{S<:Union{FlatShape,TabulatedShape}}
     shape::S
     function DetectorOffset(id,shape::S=FlatShape()) where {S<:Union{FlatShape,TabulatedShape}}
         name = String(id)
-        occursin(r"^[A-Za-z][A-Za-z0-9_]*$",name) && !(name in ("sif","potassium_area")) &&
+        occursin(r"^[A-Za-z][A-Za-z0-9_]*$",name) && !(name in (SIF_TERM,POTASSIUM_AREA_TERM)) &&
             !occursin(r"^P\d+$",name) || throw(ArgumentError("invalid or reserved detector offset ID $id"))
         new{S}(name,shape)
     end

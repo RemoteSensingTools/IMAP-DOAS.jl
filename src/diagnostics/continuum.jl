@@ -155,6 +155,19 @@ struct ContinuumModel{B<:PolynomialBasis,S<:FitSpace,X<:ContinuumCoordinate,F<:F
 end
 polynomial_degree(m::ContinuumModel) = length(m.coefficients) - 1 - fluorescence_count(m.fluorescence)
 
+# The one assembly of a `ContinuumModel` from a full fitted state: the
+# coefficients at the `polynomial` indices, then the fluorescence term's own
+# indices, with their covariance block. Fits, sounding HDF5 products and
+# columnar products differ only in where `state` and `covariance` come from.
+# `fluorescence` is a separate argument, not part of a tuple, so that a union
+# of fluorescence shapes is split at the call.
+function assemble_continuum_model(basis,space,coordinate,fluorescence,fluorescence_indices,polynomial,state,covariance,
+                                  radiance_scale,range_nm)
+    indices = [polynomial; fluorescence_indices]
+    return ContinuumModel(basis,space,coordinate,fluorescence,state[indices],covariance[indices,indices],
+                          radiance_scale,range_nm)
+end
+
 check_continuum_wavelength(::Extrapolate,m,λ) = nothing
 function check_continuum_wavelength(::WithinWindow,m,λ)
     m.range_nm[1] <= λ <= m.range_nm[2] ||
@@ -263,15 +276,14 @@ The [`ContinuumModel`](@ref) of a prepared `window` (an element of
 function continuum_model(fit,w)
     names = fit.names
     id = w.window.id
-    polynomial = [only(findall(==(id*".P$k"),names)) for k in 0:w.window.degree]
+    polynomial = [only(findall(==(continuum_term_name(id,k)),names)) for k in 0:w.window.degree]
+    basis = w.window.polynomial.basis
     fluorescence, extra = fluorescence_term(w,names)
-    indices = [polynomial; extra]
-    return ContinuumModel(w.window.polynomial.basis,w.window.fit_space,window_coordinate(w.window.polynomial.basis,w),fluorescence,
-                          Float64.(fit.product_state[indices]),Float64.(fit.covariance[indices,indices]),
-                          scene_radiance_scale(w.radiance_scale),w.window.range_nm)
+    return assemble_continuum_model(basis,w.window.fit_space,window_coordinate(basis,w),fluorescence,extra,polynomial,
+                                    fit.product_state,fit.covariance,scene_radiance_scale(w.radiance_scale),w.window.range_nm)
 end
 window_coordinate(::PolynomialBasis,w) =
-    WavelengthCoordinate(Float64(w.center_nm),(Float64(w.window.range_nm[2]) - Float64(w.window.range_nm[1]))/2)
+    WavelengthCoordinate(Float64(w.center_nm),window_half_width_nm(w.window))
 window_coordinate(::DetectorPolynomial,w) =
     DetectorCoordinate(Float64(w.center_nm) .+ Float64.(w.detector_offset_nm),w.detector_ids,middle_detector_id(w.detector_ids))
 
@@ -281,7 +293,7 @@ window_coordinate(::DetectorPolynomial,w) =
 fluorescence_term(w,names) = fluorescence_term(w.window.fit_space,w.window.emission,w,names)
 fluorescence_term(space,::NoEmission,w,names) = NoFluorescence(), Int[]
 function fluorescence_term(::RadianceSpace,::Union{ApparentSIF,SurfaceSIF},w,names)
-    return AdditiveFluorescence(window_sif_shape(w.window.sif_shape,w)), [only(findall(==(w.window.id*".sif"),names))]
+    return AdditiveFluorescence(window_sif_shape(w.window.sif_shape,w)), [only(findall(==(sif_term_name(w.window.id)),names))]
 end
 # The same shape types a product records: flat, the recipe table, or the scene's
 # shape (flat when the scene supplies ones, as `write_fit_sif_shape` stores none).

@@ -31,7 +31,7 @@ function result(group, args, k, x, covariance, A, modeled, outcome)
 
     p = length(args.linear)
     names = vcat(args.linear, [s.id for s in args.states])
-    units = vcat([endswith(id,".potassium_area") ? "radiance_nm" : "radiance_coefficient" for id in args.linear],
+    units = vcat([is_potassium_area_term(id) ? "radiance_nm" : "radiance_coefficient" for id in args.linear],
                  [s.unit for s in args.states])
     # The full state: the solver's linear block, then the nonlinear states, in
     # reported coordinates with priors, kinds and owning windows.
@@ -65,7 +65,7 @@ function result(group, args, k, x, covariance, A, modeled, outcome)
     accepted = accepted_fit(args.acceptance,status,newton_decrement,chi2)
     sif_products = map(w -> sif_product(w.window.fit_space,w,names,x,covariance,status,accepted),group)
     potassium_products = Dict{String,PotassiumProduct{T}}(
-        w.window.id => potassium_product(w,only(findall(==(w.window.id*".potassium_area"),names)),names,x,covariance,A,accepted)
+        w.window.id => potassium_product(w,only(findall(==(potassium_area_term_name(w.window.id)),names)),names,x,covariance,A,accepted)
         for w in group if !isnothing(w.window.potassium))
     counter = @NamedTuple{iterations::Union{Int32,Int}}((iterations,))
     fit = (; names, units, sif_products, potassium_products, state=x, product_state, covariance, averaging_kernel=A, modeled, residual, mask,

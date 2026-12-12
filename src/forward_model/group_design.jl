@@ -10,6 +10,17 @@ function ordered_states(group)
     return unique!(s -> s.id,State[s for w in group for s in w.states])
 end
 
+# Names of the generated linear coefficients, `<window id>.<term>`: the
+# continuum orders `P0, P1, …`, the fluorescence amplitude and the potassium
+# line area. Products, product readers and detector-offset validation use
+# these names, so they are written only here.
+const SIF_TERM = "sif"
+const POTASSIUM_AREA_TERM = "potassium_area"
+continuum_term_name(id,k) = "$id.P$k"
+sif_term_name(id) = "$id.$SIF_TERM"
+potassium_area_term_name(id) = "$id.$POTASSIUM_AREA_TERM"
+is_potassium_area_term(name) = endswith(name,"."*POTASSIUM_AREA_TERM)
+
 """
     linear_terms(group)
 
@@ -19,15 +30,15 @@ line area and the detector offsets. Each term has its `name`, the product
 label of its `kind` and the `window` that owns it.
 """
 emission_terms(::NoEmission,id) = ()
-emission_terms(::Union{ApparentSIF,SurfaceSIF},id) = ((name="$id.sif",kind="emission",window=id),)
+emission_terms(::Union{ApparentSIF,SurfaceSIF},id) = ((name=sif_term_name(id),kind="emission",window=id),)
 line_terms(::Nothing,id) = ()
-line_terms(::PotassiumLine,id) = ((name="$id.potassium_area",kind="potassium_area",window=id),)
+line_terms(::PotassiumLine,id) = ((name=potassium_area_term_name(id),kind="potassium_area",window=id),)
 
 function linear_terms(group)
     terms = @NamedTuple{name::String,kind::String,window::String}[]
     for w in group
         id = w.window.id
-        append!(terms,[(name="$id.P$k",kind="continuum_polynomial",window=id) for k in 0:w.window.degree])
+        append!(terms,[(name=continuum_term_name(id,k),kind="continuum_polynomial",window=id) for k in 0:w.window.degree])
         append!(terms,emission_terms(linear_emission_plane(w.window),id))
         append!(terms,line_terms(w.window.potassium,id))
         append!(terms,((name="$id.$(offset.id)",kind="detector_offset",window=id) for offset in w.window.detector_offsets))

@@ -112,16 +112,15 @@ function continuum_model(g::Group,window::AbstractString;spectral_interpolant::U
     space = choice(FIT_SPACES,read(a["fit_space"]),"continuum_windows/$window fit_space")
     degree = read(a["degree"])
     names, kinds, owners = read_product(g,"names"), read_product(g,"kinds"), read_product(g,"state_window")
-    polynomial = [only(findall(==("$window.P$k"),names)) for k in 0:degree]
+    polynomial = [only(findall(==(continuum_term_name(window,k)),names)) for k in 0:degree]
     fluorescence, extra = product_fluorescence(space,g,meta,window,names,kinds,owners,spectral_interpolant)
-    indices = [polynomial; extra]
     # Fit groups are soundings/<sounding>/<window>[+<window>…]/<slot>.
     windows = split(split(HDF5.name(g),"/")[end-1],"+")
     position = only(findall(==(window),windows))
     scale = read_product(g,"continuum_radiance_scale")[position]
     range_nm = read(a["range_nm"])
-    return ContinuumModel(basis,space,product_coordinate(basis,g,a,window),fluorescence,
-                          read_product(g,"state")[indices],Float64.(read_product(g,"covariance"))[indices,indices],scale,(range_nm[1],range_nm[2]))
+    return assemble_continuum_model(basis,space,product_coordinate(basis,g,a,window),fluorescence,extra,polynomial,
+                                    read_product(g,"state"),Float64.(read_product(g,"covariance")),scale,(range_nm[1],range_nm[2]))
 end
 # A dataset of a product group; groups and named datatypes are not read here.
 read_product(g,name) = read(g[name]::Dataset)
@@ -131,7 +130,7 @@ function product_coordinate(::DetectorPolynomial,g,a,window)
     return DetectorCoordinate(read_product(g,path * "detector_nm"),read_product(g,path * "detector_id"),read_product(g,path * "reference_id"))
 end
 function product_fluorescence(::RadianceSpace,g,meta,window,names,kinds,owners,scheme)
-    i = findfirst(==("$window.sif"),names)
+    i = findfirst(==(sif_term_name(window)),names)
     isnothing(i) && return NoFluorescence(), Int[]
     return AdditiveFluorescence(product_sif_shape(g,meta,window,scheme)), [i]
 end
