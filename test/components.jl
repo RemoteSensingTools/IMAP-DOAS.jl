@@ -71,3 +71,25 @@ struct ComponentPriorProvider end
     legacy = IMAPDOAS.parse_state("f",Dict("kind"=>"relative_sif"))
     @test legacy.legacy_prior && (legacy.mean,legacy.sigma) == (relative.mean,relative.sigma)
 end
+
+@testset "Detector convolution counts of a run" begin
+    I = IMAPDOAS
+    # Operators are labelled by type: any operator without its own method is a sparse product.
+    @test I.convolution_of(zeros(Float32,2,3)) === SparseConvolution()
+    @test map(I.convolution_name,I.DETECTOR_CONVOLUTIONS) == ("cusparse","footprint_kernel")
+    tally = I.ConvolutionTally()
+    operator = zeros(Float32,2,3)
+    # Outside a run and on the CPU nothing is counted; the operator passes through.
+    @test I.counted_response!(NVIDIA(),operator) === operator && isempty(tally.counts)
+    Base.ScopedValues.with(I.CONVOLUTION_TALLY => tally) do
+        @test I.counted_response!(CPU(),operator) === operator
+        # Tasks started inside the run inherit its tally.
+        fetch(Threads.@spawn I.counted_response!(NVIDIA(FootprintConvolution()),operator))
+        I.counted_response!(NVIDIA(),operator)
+    end
+    @test tally.counts == Dict("cusparse" => 2)
+    # Every known convolution is reported, zero when unused.
+    @test I.detector_convolution_counts(NVIDIA(),tally) ==
+          Dict{String,Any}("detector_convolution_cusparse_responses" => 2,"detector_convolution_footprint_kernel_responses" => 0)
+    @test isempty(I.detector_convolution_counts(CPU(),tally))
+end

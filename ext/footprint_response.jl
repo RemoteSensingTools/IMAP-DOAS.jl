@@ -19,7 +19,7 @@ struct FootprintResponse{I,W}
     nfine::Int
 end
 
-IMAPDOAS.uses_footprint_kernel(::FootprintResponse) = true
+IMAPDOAS.convolution_of(::FootprintResponse) = FootprintConvolution()
 
 # First fine sample of each detector row of `rows` (the transposed response,
 # one column per pixel), or `nothing` when a row has a gap in its support.

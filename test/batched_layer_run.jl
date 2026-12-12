@@ -130,9 +130,9 @@ end
             "oxygen"=>Dict("kind"=>"scale","species"=>"O2","mean"=>1.0,"sigma"=>1.0,"lower"=>0.1,"upper"=>3.0))
         open(io -> TOML.print(io,recipe;sorted=true),file,"w")
         footprints = collect(1:8)
-        function job(name,backend,precision)
+        function job(name,backend,precision;batch=8)
             config = Dict("run_version"=>1,"recipe"=>"science.toml","output"=>name*".h5","backend"=>backend,
-                          "precision"=>precision,"sounding_batch_size"=>8,
+                          "precision"=>precision,"sounding_batch_size"=>batch,
                           "oco"=>Dict("l1b"=>l1,"met"=>met,"frames"=>[1,2],"footprints"=>footprints,
                                       "grid_step_nm"=>0.002,"pixel_ranges"=>Dict("a"=>[780,833])))
             path = joinpath(dir,name*".toml")
@@ -143,6 +143,7 @@ end
         @test kernel.backend === NVIDIA(FootprintConvolution()) && sparse.backend === NVIDIA(SparseConvolution())
         candidate, reference = product_fits(IRun.run_retrieval(kernel)), product_fits(IRun.run_retrieval(sparse))
         check_same_fits(candidate,reference,FOOTPRINT_RUN_STATE_TOLERANCE)
+        reference_fits32 = reference
         # One cached response per footprint of the single window; all of them ran in the kernel.
         @test convolution_attributes(kernel.output) == (; requested="footprint_kernel",footprint_kernel=length(footprints),cusparse=0)
         @test convolution_attributes(sparse.output) == (; requested="cusparse",footprint_kernel=0,cusparse=length(footprints))
@@ -152,5 +153,12 @@ end
         candidate, reference = product_fits(IRun.run_retrieval(fallback)), product_fits(IRun.run_retrieval(double))
         check_same_fits(candidate,reference,FOOTPRINT_RUN_STATE_TOLERANCE)
         @test convolution_attributes(fallback.output) == (; requested="footprint_kernel",footprint_kernel=0,cusparse=length(footprints))
+
+        # Fitted one at a time, each sounding uploads its own editable response,
+        # which the kernel does not take: one cuSPARSE operator per fit is counted.
+        single = job("single","cuda_footprint","Float32";batch=1)
+        fits = product_fits(IRun.run_retrieval(single))
+        @test !isempty(fits) && keys(fits) == keys(reference_fits32)
+        @test convolution_attributes(single.output) == (; requested="footprint_kernel",footprint_kernel=0,cusparse=length(fits))
     end
 end

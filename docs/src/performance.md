@@ -62,12 +62,17 @@ the footprint kernel from Julia; `NVIDIA()` is `NVIDIA(SparseConvolution())`.
 The product attribute `detector_convolution_requested` (`cusparse` or
 `footprint_kernel`) records the backend preference. Eligibility is determined
 from each actual response, so the product also counts what ran:
+`detector_convolution_<name>_responses`, here
 `detector_convolution_footprint_kernel_responses` and
-`detector_convolution_cusparse_responses` are the numbers of cached native
-responses (one per footprint and window) integrated by each operator in the
-batched solves. A `cuda_footprint` run with a nonzero cuSPARSE count fell back
-for those responses. Soundings fitted one at a time (walking priors) upload
-their response with each fit and are not counted.
+`detector_convolution_cusparse_responses`, are the numbers of device response
+operators the run built for each convolution. Batched solves share one cached
+native response per footprint and window and count it once. Soundings fitted
+one at a time (walking priors, `sounding_batch_size = 1`, screened potassium
+windows, prepared radiative-transfer models) build an operator per window and
+fit and count each. Only cached native Float32 responses are eligible for the
+kernel, so a run with batch size 1 counts cuSPARSE operators only. A
+`cuda_footprint` run with a nonzero cuSPARSE count fell back for those
+responses.
 
 On the L40S, the three-window FP32 retrieval with four warmed workers completed
 the same 12 JJA granules (540,480 sounding slots) in 172.45 s with

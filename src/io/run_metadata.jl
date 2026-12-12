@@ -135,22 +135,24 @@ function screen_provenance!(a,screen::PotassiumResidualScreen)
 end
 
 """
-    detector_convolution_counts(backend, responses) -> attributes
+    detector_convolution_counts(backend, tally) -> attributes
 
-Count the device responses of a finished run by the operator that integrated
-them: `detector_convolution_footprint_kernel_responses` and
-`detector_convolution_cusparse_responses`. `responses` is the run's cache of
-read-only native responses, one per footprint and window used by a batched
-solve. A `cuda_footprint` run whose responses have gaps therefore reports
-them under cuSPARSE, whatever `detector_convolution_requested` says.
-Soundings fitted one at a time (walking priors) upload their response with
-each fit and are not counted; CPU runs record nothing.
+The device response operators a finished run built, by the convolution that
+integrated them (`ConvolutionTally`): `detector_convolution_<name>_responses`
+for every convolution of `DETECTOR_CONVOLUTIONS` (zero when unused), e.g.
+`detector_convolution_footprint_kernel_responses` and
+`detector_convolution_cusparse_responses`. A batched solve counts one cached
+operator per footprint and window; a sounding fitted on its own (walking
+priors, batch size 1, screened potassium windows, prepared radiative-transfer
+models) counts one operator per window and fit. A `cuda_footprint` run whose
+responses are not eligible for the kernel therefore reports them under
+cuSPARSE, whatever `detector_convolution_requested` says. CPU runs record
+nothing.
 """
-detector_convolution_counts(::CPU,responses) = Dict{String,Any}()
-function detector_convolution_counts(::NVIDIA,responses)
-    footprint = count(uses_footprint_kernel,values(responses))
-    return Dict{String,Any}("detector_convolution_footprint_kernel_responses" => footprint,
-                            "detector_convolution_cusparse_responses" => length(responses)-footprint)
+detector_convolution_counts(::CPU,tally) = Dict{String,Any}()
+function detector_convolution_counts(::NVIDIA,tally::ConvolutionTally)
+    labels = union(convolution_name.(DETECTOR_CONVOLUTIONS),keys(tally.counts))
+    return Dict{String,Any}("detector_convolution_$(label)_responses" => get(tally.counts,label,0) for label in labels)
 end
 
 function record_run_metadata!(a,r)

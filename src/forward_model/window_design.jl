@@ -198,7 +198,8 @@ backend_response(::CPU,instrument,response::CachedNativeResponse,λ,d) = respons
 backend_response(backend,instrument,response::CachedNativeResponse,λ,d) =
     backend_response(backend,instrument,response.matrix,λ,d)
 
-design_response(backend,w) = design_response(backend,w.w.instrument,w.R,w.λ,w.d)
+# Every design of a run builds its response here, so the run counts what each one uses.
+design_response(backend,w) = counted_response!(backend,design_response(backend,w.w.instrument,w.R,w.λ,w.d))
 design_response(backend,instrument,R,λ,d) = backend_response(backend,instrument,R,λ,d)
 
 """
@@ -214,13 +215,34 @@ convolve_response!(out,R,spectra) = mul!(out,R,spectra)
 convolve_response!(out,R,spectra,trial,nsources) = convolve_response!(out,R,spectra)
 
 """
-    uses_footprint_kernel(R) -> Bool
+    ConvolutionTally()
 
-Whether the device operator `R` is integrated by the CUDA footprint kernel
-rather than a matrix product. The run counts both kinds in its product
-attributes (`detector_convolution_counts`).
+Number of device response operators built during one run, by the label
+(`convolution_name`) of the convolution that integrates them
+(`convolution_of`). `run_retrieval` sets one for its soundings
+(`CONVOLUTION_TALLY`); every design built for them records its operator in
+`design_response`, whether it serves a batched solve (one cached operator per
+footprint and window, shared by all batches) or a sounding fitted on its own
+(one operator per window and fit). Tasks started by the run inherit it.
 """
-uses_footprint_kernel(R) = false
+struct ConvolutionTally
+    counts::Dict{String,Int}
+    lock::ReentrantLock
+end
+ConvolutionTally() = ConvolutionTally(Dict{String,Int}(),ReentrantLock())
+
+"""The tally of the running `run_retrieval`; `nothing` outside a run, where nothing is counted."""
+const CONVOLUTION_TALLY = Base.ScopedValues.ScopedValue{Union{Nothing,ConvolutionTally}}(nothing)
+
+counted_response!(backend,operator) = counted_response!(CONVOLUTION_TALLY[],backend,operator)
+counted_response!(::Nothing,backend,operator) = operator
+# CPU runs convolve on the host and record nothing.
+counted_response!(::ConvolutionTally,::CPU,operator) = operator
+function counted_response!(tally::ConvolutionTally,::NVIDIA,operator)
+    label = convolution_name(convolution_of(operator))
+    @lock tally.lock tally.counts[label] = get(tally.counts,label,0) + 1
+    return operator
+end
 
 function window_design(transport::PreparedTransport,w,ids,backend,cols)
     T = eltype(w.λ)

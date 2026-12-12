@@ -109,6 +109,8 @@ function write_retrieval(r::Run,cache_instrument_response::Bool; measure=unmeasu
             # Device copies of read-only footprint responses serve the chunks of
             # this run only. One entry exists per cached footprint and window.
             responses = IdDict{Any,Any}()
+            # Every device response operator built for this run's soundings.
+            tally = ConvolutionTally()
             # Run-level attributes known only after the soundings are fitted.
             late_attributes = Dict{String,Any}()
             # Chunk fits report their own stages; an outer timer would count them twice.
@@ -120,17 +122,18 @@ function write_retrieval(r::Run,cache_instrument_response::Bool; measure=unmeasu
             screen = r.emission_screen
             cache_of_screen = screen_cache(screen)
             try
-                visit_scenes(r,r.scene;worker,measure,check_selection,chunk,scene_options...) do (scene,results)
-                    push!(ids,scene.sounding_id)
-                    i = length(ids)
-                    # Derived products are evaluated once here and read by every product writer.
-                    potassium = timed_screen_product(measure,screen,scene,results,r.recipe.acceptance,cache_of_screen)
-                    measure(() -> write_sounding!(f,i,scene,results;prior_sources,recipe=r.recipe,
-                                                  products=sounding_products(r.recipe,scene,results,potassium)),:write_sounding)
-                    isnothing(checkpoint) || checkpoint_frame!(checkpoint,scene.frame,scene.footprint)
+                Base.ScopedValues.with(CONVOLUTION_TALLY => tally) do
+                    visit_scenes(r,r.scene;worker,measure,check_selection,chunk,scene_options...) do (scene,results)
+                        push!(ids,scene.sounding_id)
+                        i = length(ids)
+                        # Derived products are evaluated once here and read by every product writer.
+                        potassium = timed_screen_product(measure,screen,scene,results,r.recipe.acceptance,cache_of_screen)
+                        measure(() -> write_sounding!(f,i,scene,results;prior_sources,recipe=r.recipe,
+                                                      products=sounding_products(r.recipe,scene,results,potassium)),:write_sounding)
+                        isnothing(checkpoint) || checkpoint_frame!(checkpoint,scene.frame,scene.footprint)
+                    end
                 end
-                # Record which operator integrated each cached response before releasing them.
-                merge!(late_attributes,detector_convolution_counts(r.backend,responses))
+                merge!(late_attributes,detector_convolution_counts(r.backend,tally))
             finally
                 empty!(responses)
             end
