@@ -92,7 +92,7 @@ function layer_sections_in_wavenumber_order(model,wavelength_nm,pressure_hpa,tem
     ν = reverse(nm_to_cm1.(wavelength_nm))
     σ = cross_section_layers(model,ν,pressure_hpa,temperature_k,broadener_vmr,absco_interpolation,nodes)
     # A host array is returned as it is (possibly shared with the provider); a
-    # device array is copied to the host (`host_array`, src/retrieval/fit.jl).
+    # device array is copied to the host (`host_array`, src/retrieval/solve.jl).
     return reshape(host_array(σ),length(ν),length(pressure_hpa))
 end
 

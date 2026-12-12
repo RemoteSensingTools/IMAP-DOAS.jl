@@ -15,7 +15,7 @@ that integrates them (`detector_convolution_<name>_responses`, see
 
 1. define a subtype, give it a `convolution_name` (its label in product
    attributes) and add it to `DETECTOR_CONVOLUTIONS` and to `BACKENDS` in
-   `src/io/read_recipe.jl`;
+   `src/io/recipe_labels.jl`;
 2. add a `backend_response` method for `NVIDIA{<:YourConvolution}` that
    returns its device operator, a `convolve_response!` method for that
    operator, and a `convolution_of` method that labels the operator with the
