@@ -54,15 +54,7 @@ end
         offline_met(met,ids;reduced=true)
         recipe_files(dir)
         synthetic_oxygen_absco(joinpath(dir,"oxygen.absco"))
-        file = joinpath(dir,"science.toml")
-        recipe = TOML.parsefile(file)
-        recipe["spectroscopy"]["O2"] = Dict("source"=>"absco","file"=>"oxygen.absco")
-        delete!(recipe["windows"]["a"],"fixed_gases")
-        recipe["windows"]["a"]["states"] = ["shift","oxygen"]
-        recipe["states"] = Dict(
-            "shift"=>Dict("kind"=>"shift","lower"=>-5.0,"upper"=>5.0,"mean"=>0.0,"sigma"=>1.0),
-            "oxygen"=>Dict("kind"=>"scale","species"=>"O2","mean"=>1.0,"sigma"=>1.0,"lower"=>0.1,"upper"=>3.0))
-        open(io -> TOML.print(io,recipe;sorted=true),file,"w")
+        shift_oxygen_recipe!(dir; spectroscopy=Dict("O2"=>Dict("source"=>"absco","file"=>"oxygen.absco")))
         function job(name,optics)
             config = Dict("run_version"=>1,"recipe"=>"science.toml","output"=>name*".h5","backend"=>"cuda",
                           "precision"=>"Float32","layer_optics"=>optics,"sounding_batch_size"=>8,
@@ -120,15 +112,7 @@ end
         ids = offline_l1(l1;frames=2)
         offline_met(met,ids;reduced=true)
         recipe_files(dir)
-        # A wavelength shift and an O₂ column scale, so the batched nonlinear solver and its line search run.
-        file = joinpath(dir,"science.toml")
-        recipe = TOML.parsefile(file)
-        delete!(recipe["windows"]["a"],"fixed_gases")
-        recipe["windows"]["a"]["states"] = ["shift","oxygen"]
-        recipe["states"] = Dict(
-            "shift"=>Dict("kind"=>"shift","lower"=>-5.0,"upper"=>5.0,"mean"=>0.0,"sigma"=>1.0),
-            "oxygen"=>Dict("kind"=>"scale","species"=>"O2","mean"=>1.0,"sigma"=>1.0,"lower"=>0.1,"upper"=>3.0))
-        open(io -> TOML.print(io,recipe;sorted=true),file,"w")
+        shift_oxygen_recipe!(dir)
         footprints = collect(1:8)
         function job(name,backend,precision;batch=8)
             config = Dict("run_version"=>1,"recipe"=>"science.toml","output"=>name*".h5","backend"=>backend,

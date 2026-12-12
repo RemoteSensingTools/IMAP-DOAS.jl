@@ -3,18 +3,8 @@
         l1, met = joinpath(dir,"l1b.h5"), joinpath(dir,"met.h5")
         ids = offline_l1(l1;frames=8)
         offline_met(met,ids;reduced=true)
-        file = joinpath(dir,"science.toml")
         recipe_files(dir)
-        recipe = TOML.parsefile(file)
-        recipe["windows"]["a"]["states"] = ["shift","water"]
-        recipe["spectroscopy"]["H2O"] = Dict("source"=>"hitran","file"=>"water.par","edition"=>"HITRAN2024")
-        recipe["states"] = Dict(
-            "shift"=>Dict("kind"=>"shift","lower"=>-5.0,"upper"=>5.0,"mean"=>0.0,"sigma"=>1.0,
-                          "sequence"=>Dict("kind"=>"previous_accepted","process_sigma"=>0.25,"accept_chi2"=>2.0)),
-            "water"=>Dict("kind"=>"log_scale","species"=>"H2O","mean"=>0.0,"sigma"=>1.0,"lower"=>-3.0,"upper"=>3.0))
-        open(io -> TOML.print(io,recipe;sorted=true),file,"w")
-        write(joinpath(dir,"water.par"), rpad(@sprintf("%2d1%12.6f%10.3e%10.3e%5.3f%5.3f%10.3e%4.2f%8.5f",
-            1,1e7/770.22,1.0e-22,1.0,0.06,0.09,100.,0.7,0.0),160) * "\n")
+        file = walking_water_recipe!(dir)
 
         fire = ids[1,5]
         function job(name,frames,fps; prior=nothing,fires=[fire],l1b=l1,metfile=met,precision="Float32",step=0.002)

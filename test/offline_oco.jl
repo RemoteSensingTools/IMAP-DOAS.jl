@@ -1,6 +1,7 @@
 # Offline OCO L1B, Met and recipe files shared by the native ingestion tests.
 using HDF5: h5open
 using Printf: @sprintf
+import TOML
 
 # A recipe-controlled solar feature and terrestrial line keep the ingestion test
 # offline. The real-file mode tests L1B/Met and ILS parity, not an operational SIF product.
@@ -26,6 +27,39 @@ function recipe_files(dir)
         emission = "apparent"
         fixed_gases = ["O2"]
         """)
+end
+
+# Rewrite the recipe of `recipe_files` in `dir`: a walking (previous-accepted)
+# shift and an H₂O log scale with an offline water line list.
+function walking_water_recipe!(dir)
+    file = joinpath(dir,"science.toml")
+    recipe = TOML.parsefile(file)
+    recipe["windows"]["a"]["states"] = ["shift","water"]
+    recipe["spectroscopy"]["H2O"] = Dict("source"=>"hitran","file"=>"water.par","edition"=>"HITRAN2024")
+    recipe["states"] = Dict(
+        "shift"=>Dict("kind"=>"shift","lower"=>-5.0,"upper"=>5.0,"mean"=>0.0,"sigma"=>1.0,
+                      "sequence"=>Dict("kind"=>"previous_accepted","process_sigma"=>0.25,"accept_chi2"=>2.0)),
+        "water"=>Dict("kind"=>"log_scale","species"=>"H2O","mean"=>0.0,"sigma"=>1.0,"lower"=>-3.0,"upper"=>3.0))
+    open(io -> TOML.print(io,recipe;sorted=true),file,"w")
+    write(joinpath(dir,"water.par"), rpad(@sprintf("%2d1%12.6f%10.3e%10.3e%5.3f%5.3f%10.3e%4.2f%8.5f",
+        1,1e7/770.22,1.0e-22,1.0,0.06,0.09,100.,0.7,0.0),160) * "\n")
+    return file
+end
+
+# Rewrite the recipe of `recipe_files` in `dir` to fit a wavelength shift and an
+# O₂ column scale, so the batched nonlinear solver and its line search run.
+# `spectroscopy` replaces entries of the recipe's spectroscopy table.
+function shift_oxygen_recipe!(dir; spectroscopy=Dict{String,Any}())
+    file = joinpath(dir,"science.toml")
+    recipe = TOML.parsefile(file)
+    merge!(recipe["spectroscopy"],spectroscopy)
+    delete!(recipe["windows"]["a"],"fixed_gases")
+    recipe["windows"]["a"]["states"] = ["shift","oxygen"]
+    recipe["states"] = Dict(
+        "shift"=>Dict("kind"=>"shift","lower"=>-5.0,"upper"=>5.0,"mean"=>0.0,"sigma"=>1.0),
+        "oxygen"=>Dict("kind"=>"scale","species"=>"O2","mean"=>1.0,"sigma"=>1.0,"lower"=>0.1,"upper"=>3.0))
+    open(io -> TOML.print(io,recipe;sorted=true),file,"w")
+    return file
 end
 
 function offline_l1(path; frames=2)

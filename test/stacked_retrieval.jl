@@ -258,34 +258,10 @@ end
 
 # Soundings with their own Met surface pressure, layer edges, humidity and
 # geometry fit an effective O₂ reflecting boundary, surface SIF and a K I line.
+# The window, tables and recipe are those of `effective_surface_setup`
+# (effective_surface_emission.jl, included first).
 function effective_surface_scenes(; precision=Float64)
-    center, gaussian_hwhm = 770.108, 0.002
-    λ = collect(769.6:0.001:770.3)
-    detector = λ[30:8:end-30]
-    R = [exp(-0.5*((w-d)/0.012)^2) for d in detector, w in λ]
-    R ./= sum(R;dims=2)
-    solar_shape(x) = 1 - 0.25*exp(-((x-769.94)/0.022)^2)
-    receding, c = 2275.,299792458.
-    solar_factor = 1+receding/c
-    solar_grid = collect(769.53:0.0001:770.37) ./ solar_factor
-    pressure_grid = [100., 450., 800., 1000., 1200.]
-    T_grid = repeat([220., 310.],1,length(pressure_grid))
-    σ(w,p,t) = 1.5e-25*((0.3+p/1400)*exp(-((w-769.80)/0.040)^2) + (0.5+t/500)*exp(-((w-center)/0.085)^2))
-    # One table node beyond each end of the window, read by the default Catmull–Rom lookup.
-    λtable = [2λ[1]-λ[2]; λ; 2λ[end]-λ[end-1]]
-    lookup = [σ(λtable[k],p,t) for k in reverse(eachindex(λtable)), _ in (0.,), t in T_grid[:,1], p in pressure_grid]
-    atlas = IStack.AA.AbscoLUT(IStack.AA.resolve_molecule("O2"),-1,reverse(1e7 ./ λtable),pressure_grid,
-                               T_grid,[0.0],lookup;architecture=IStack.AA.CPU())
-    p_state = State(:pressure,ReflectorPressure(EffectiveOxygenPath());lower=100.,step=1.,
-        prior=GaussianPrior(SceneField("prior_mean/pressure"),Specified(300.0)))
-    width = State(:width,PotassiumWidth();prior=Uninformative(10.0),lower=1.,upper=60.,step=0.1)
-    velocity = State(:velocity,ResidualSolarVelocity();prior=Uninformative(0.),lower=-4000.,upper=4000.)
-    line = PotassiumLine(center,gaussian_hwhm,0.015,SurfaceSIF(),false)
-    w = Window(:red;range_nm=extrema(λ),reference_nm=771.,continuum_degree=0,
-        emission=SurfaceSIF(),states=(:pressure,:width,:velocity),fixed_gases=("O2",),potassium=line)
-    tol = precision === Float32 ? 1e-5 : 1e-8
-    recipe = RetrievalModel((w,p_state,width,velocity);spectroscopy=Dict("O2"=>atlas),
-        algorithm=OE.SafeguardedGaussNewton(max_iter=40,tol=tol))
+    (; λ, detector, R, solar_shape, receding, solar_grid, p_state, recipe) = effective_surface_setup(; precision)
     scenes = map(1:3) do k
         met = 980. + 15k
         upper = p_state.kind.policy.maximum_pressure_factor * met
