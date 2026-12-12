@@ -1,153 +1,19 @@
 # Analytic nonlinear Jacobians against sixth-order central differences of the
-# same design, for every state kind with an analytic derivative.
+# same design, for every state kind with an analytic derivative, each fit
+# space, emission, placement and continuum basis, with the recipe's
+# Catmull–Rom scheme; the smoothed slopes of the linear interpolant on the
+# cases that exercise them. The reference machinery (`analytic_jacobian_errors`,
+# `BoxSmoothedLinear`) is in fixtures.jl.
 using IMAPDOAS, LinearAlgebra, Test, HDF5
 import OptimalEstimationRetrievals as OE
 const IJac = IMAPDOAS
 isdefined(Main, :TestFixtures) || Base.include(Main, joinpath(@__DIR__, "fixtures.jl"))
 using Main.TestFixtures
 
-"""
-Largest column error of the Float64 analytic Jacobian, relative to the
-column's largest finite-difference value. With `LinearInterpolant`,
-wavelength states (shift, calibration, solar stretch and velocity) use slopes
-smoothed over one node spacing (`interpolant_slope`), so their columns are
-compared with differences of the forward model built with `BoxSmoothedLinear`,
-whose exact derivative those slopes are.
-"""
-const ANALYTIC_JACOBIAN_RTOL = 1e-6
-"""
-Fraction of each state's recipe step used for the reference differences. The
-linear interpolants of the solar, gas and emission inputs have kinks at their
-nodes; a short step keeps few samples straddling one.
-"""
-const REFERENCE_STEP_FRACTION = 1e-5
-"""
-Reference step fraction for states evaluated on kinks. The samples sit within
-rounding, about 1e-10 of a grid step, of a node; central differences see the
-symmetric slope only with a step far beyond that offset.
-"""
-const KINK_REFERENCE_STEP_FRACTION = 1e-3
-"""Largest column error of the Float32 device Jacobian against the CPU Float64 analytic Jacobian."""
-const FLOAT32_JACOBIAN_RTOL = 1e-4
 # Rounding allowances, in units of eps, of an interpolated quadratic and its slope.
 const CUBIC_VALUE_ULPS = 4
 const CUBIC_SLOPE_ULPS = 64
 const SMOOTHED_SLOPE_ULPS = 8
-
-"""
-Linear interpolant smoothed with a box of one node spacing on a uniform grid,
-held constant outside the grid. Its exact derivative is the slope of
-`LinearInterpolant` (`interpolant_slope`), so differences of a forward model
-built with it check the wavelength columns of the analytic Jacobian exactly.
-"""
-struct BoxSmoothedLinear <: IJac.SpectralInterpolant end
-IJac.prepare_interpolant(::BoxSmoothedLinear,grid,lengths,values) = values
-IJac.stencil_reach(::BoxSmoothedLinear) = (1,2)
-IJac.interpolant_slope(::BoxSmoothedLinear,args...) = IJac.interpolant_slope(LinearInterpolant(),args...)
-function IJac.interpolant_value(::BoxSmoothedLinear,grid,values,k,f,b)
-    v(i) = IJac.at_sounding(values,clamp(i,1,length(grid)),b)
-    half = one(f)/2
-    # Average of the interpolant over [u - 1/2, u + 1/2] in node units.
-    if f >= half
-        a = f-half
-        return (1-a)*v(k) + (v(k+1)-v(k))*(1-a^2)/2 + a*v(k+1) + (v(k+2)-v(k+1))*a^2/2
-    else
-        c = half-f
-        return c*v(k-1) + (v(k)-v(k-1))*(1-(1-c)^2)/2 + (1-c)*v(k) + (v(k+1)-v(k))*(1-c)^2/2
-    end
-end
-
-"""Scheme whose forward model has the exact derivative used for wavelength states of `scheme`."""
-slope_reference(scheme) = scheme
-slope_reference(::LinearInterpolant) = BoxSmoothedLinear()
-
-"""The same prepared windows, evaluated with interpolation scheme `scheme`."""
-with_interpolant(group,::Nothing) = group
-with_interpolant(group,scheme) = map(w -> (; w..., interpolant=scheme),group)
-
-"""Whether a state moves the sample wavelengths, so its derivative uses the smoothed slopes."""
-wavelength_state(kind) = kind isa Union{Shift,WavelengthCalibration,IJac.SolarWavelengthState}
-
-# Sixth-order central differences of the group model D(θ)c + offset(θ).
-function reference_jacobian(design!,D,θ,c,steps,affine)
-    n, q, b = size(D,1), size(θ,1), size(θ,2)
-    p = size(c,1)
-    model(x) = (design!(D,x); m = similar(D,n,b); for k in 1:b
-                    m[:,k] = view(D,:,1:p,k)*view(c,:,k) .+ (affine ? view(D,:,p+1,k) : zero(view(D,:,1,k))) end; m)
-    G = zeros(eltype(D),n,q,b)
-    for s in 1:q, k in 1:b
-        # A step exactly representable at θ keeps the stencil symmetric.
-        h = (θ[s,k] + steps[s]) - θ[s,k]
-        shifted(δ) = (x = copy(θ); x[s,k] += δ; model(x)[:,k])
-        G[:,s,k] .= (45 .* (shifted(h) .- shifted(-h)) .- 9 .* (shifted(2h) .- shifted(-2h)) .+ (shifted(3h) .- shifted(-3h))) ./ (60h)
-    end
-    return G
-end
-
-"""
-Per-state errors of the analytic Jacobian of every group of `scene` on
-`backend`, relative to the largest reference value of each column, on measured
-channels. The reference is sixth-order central differences of the CPU design,
-or, with `reference_scene` (the same setup in Float64), its CPU analytic Jacobian.
-With `interpolant`, the windows use that interpolation scheme; `state`
-replaces the evaluated state matrix.
-"""
-function analytic_jacobian_errors(recipe, scene; backend=CPU(), reference_scene=nothing, offset=STATE_OFFSET_FRACTION,
-                                  interpolant=nothing, state=nothing)
-    errors = Dict{String,Float64}()
-    reference = something(reference_scene,scene)
-    for (prepared,prepared_base) in zip(scene.groups,reference.groups)
-        group, base = with_interpolant(prepared,interpolant), with_interpolant(prepared_base,interpolant)
-        args = IJac.group_inputs(base,reference,IJac.walk_history(eltype(first(base).y));acceptance=IJac.DEFAULT_FIT_ACCEPTANCE)
-        ids = String[s.id for s in args.states]
-        affine = any(IJac.requires_affine,group)
-        R = eltype(args.y)
-        n, p, q, b = size(args.y,1), length(args.linear), length(ids), size(args.y,2)
-        # Fixture states can sit on interpolation nodes or layer edges, where
-        # the model has kinks; evaluate a little off them unless `offset` is zero.
-        θ = isnothing(state) ? clamp.(args.initial .+ offset .* args.steps,args.lo,args.hi) : state
-        # Against a Float64 reference both Jacobians see the state rounded to the
-        # tested precision, which isolates the arithmetic from the quantization
-        # of the state itself (such as a Float32 solar stretch near one).
-        isnothing(reference_scene) || (θ = R.(eltype(first(group).y).(θ)))
-        reference_designs = IJac.window_designs(base,ids,CPU(),1:b)
-        reference_design = IJac.group_design(reference_designs,base,CPU();affine_offset=affine)
-        D = reference_design(zeros(R,n,p+affine,b),θ)
-        # Least-squares coefficients make the contracted derivatives realistic.
-        c = reduce(hcat,map(1:b) do k
-            mask = IJac.valid_channel.(args.y[:,k],args.noise[:,k])
-            target = args.y[mask,k] .- (affine ? D[mask,p+1,k] : zero(args.y[mask,k]))
-            D[mask,1:p,k] \ target
-        end)
-        # The tested Jacobian, in the scene's precision on `backend`.
-        T = eltype(first(group).y)
-        put(x) = IJac.to_backend(backend,T.(x))
-        designs = IJac.window_designs(group,ids,backend,1:b)
-        design! = IJac.group_design(designs,group,backend;affine_offset=affine)
-        jacobian! = IJac.group_jacobian(designs,group,ids,backend;affine_offset=affine)
-        expected = Array(design!(put(zeros(T,n,p+affine,b)),put(θ)))
-        Dj, G = put(zeros(T,n,p+affine,b)), put(zeros(T,n,q,b))
-        jacobian!(Dj,G,put(θ),put(c))
-        @test isequal(Array(Dj),expected)
-        Ga = Array(G)
-        Gr = if isnothing(reference_scene)
-            fraction = iszero(offset) ? KINK_REFERENCE_STEP_FRACTION : REFERENCE_STEP_FRACTION
-            reference_jacobian(reference_design,zeros(R,n,p+affine,b),θ,c,fraction .* args.steps,affine)
-        else
-            Gref = zeros(R,n,q,b)
-            IJac.group_jacobian(reference_designs,base,ids,CPU();affine_offset=affine)(zeros(R,n,p+affine,b),Gref,θ,c)
-            Gref
-        end
-        mask = IJac.valid_channel.(args.y,args.noise)
-        for (s,id) in pairs(ids)
-            ref = [Gr[i,s,k] for k in 1:b for i in 1:n if mask[i,k]]
-            got = [Ga[i,s,k] for k in 1:b for i in 1:n if mask[i,k]]
-            scale = maximum(abs,ref)
-            errors[id] = max(get(errors,id,0.0),iszero(scale) ? maximum(abs,got) : maximum(abs,got .- ref)/scale)
-        end
-    end
-    return errors
-end
 
 # Fixtures for every analytic derivative, as functions of the scene precision:
 # each state kind, emission, placement and fit space once, and each continuum
@@ -155,59 +21,71 @@ end
 # calibrated wavelengths, so its derivative enters the wavelength columns.
 function analytic_jacobian_cases()
     cases = Pair{String,Function}[]
-    for (basis,emission) in ((Legendre(),SurfaceSIF()),(Legendre(),ApparentSIF()),
-                             (Chebyshev(),SurfaceSIF()),(Monomial(),ApparentSIF()))
+    for (basis,emission) in ((Legendre(),SurfaceSIF()),(Chebyshev(),SurfaceSIF()),(Monomial(),ApparentSIF()))
         push!(cases,"BeforeILS $(nameof(typeof(basis))) $(nameof(typeof(emission)))" =>
                     (T -> rich_window_scene(;precision=T,basis,emission)))
     end
     push!(cases,"AfterILS" => (T -> rich_window_scene(;precision=T,placement=AfterILS())))
-    push!(cases,"no emission, detector offset" =>
-                (T -> rich_window_scene(;precision=T,emission=NoEmission(),offsets=(DetectorOffset(:straylight),))))
+    push!(cases,"no emission, detector offset, state kind defined outside IMAPDOAS" => (T -> extension_window_scene(;precision=T)))
     push!(cases,"log radiance with relative SIF" => (T -> mixed_fit_scene(;precision=T)[1:2]))
     push!(cases,"AfterILS shift and log water" => (T -> ((r,s) = stacked_scenes(;precision=T); (r,first(s)))))
     push!(cases,"reflector, potassium width, solar velocity" =>
                 (T -> ((r,s) = effective_surface_scenes(;precision=T); (r,first(s)))))
     push!(cases,"profile modes and log scale" => (T -> ((;recipe,scene) = profile_mode_problem(;precision=T); (recipe,scene))))
     push!(cases,"archived OCO subcolumns" => (T -> ((;model,scene) = archived_subcolumn_problem(;precision=T); (model,scene))))
-    push!(cases,"state kind defined outside IMAPDOAS" =>
-                (T -> rich_window_scene(;precision=T,extra=(State(:inert,InertKind();prior=GaussianPrior(0.,1.)),))))
     return cases
 end
 
+# These fixtures start on kinks: the shift prior puts every sample on a gas
+# node, and the effective O₂ path prior sits on the Met surface edge. The
+# analytic slope there is the symmetric one that central differences see.
+const KINK_CASES = ("AfterILS shift and log water","reflector, potassium width, solar velocity")
+# Each case is checked with the recipes' Catmull–Rom scheme. The linear
+# interpolant's wavelength columns use slopes smoothed over one node spacing:
+# they are checked on the rich window, with shift, calibration and stretch
+# columns, and on the shift case, whose samples sit on gas nodes, where the
+# smoothed slope is the mean of both brackets. The test spline, defined
+# outside IMAPDOAS, is checked on the rich window.
+const RICH_CASE = "BeforeILS Legendre SurfaceSIF"
+const LINEAR_SLOPE_CASES = (RICH_CASE,"AfterILS shift and log water")
+checked_with(::CatmullRomInterpolant,name,linear_cases) = true
+checked_with(::LinearInterpolant,name,linear_cases) = name in linear_cases
+checked_with(::NaturalCubicSpline,name,linear_cases) = name == RICH_CASE
+
 function check_analytic_jacobians(backend=CPU(); precision=Float64, rtol=ANALYTIC_JACOBIAN_RTOL,
-                                  schemes=(CatmullRomInterpolant(),LinearInterpolant()))
-    cases = analytic_jacobian_cases()
-    # These fixtures start on kinks: the shift prior puts every sample on a gas
-    # node, and the effective O₂ path prior sits on the Met surface edge. The
-    # analytic slope there is the symmetric one that central differences see.
-    kinks = ["AfterILS shift and log water","reflector, potassium width, solar velocity"]
-    for (name,make) in cases, offset in (STATE_OFFSET_FRACTION,0.0), scheme in schemes
-        offset == 0 && !(name in kinks) && continue
-        @testset "$name, $(IJac.interpolation_name(scheme))$(offset == 0 ? " on kinks" : "")" begin
-            recipe, scene = make(precision)
-            kinds = Dict(s.id => s.kind for s in recipe.states)
-            checked = 0
-            function check(errors,selected)
-                for (id,error) in errors
-                    selected(kinds[id]) || continue
-                    checked += 1
-                    @test error <= rtol || (@info "analytic Jacobian" name scheme id error; false)
-                end
+                                  linear_cases=LINEAR_SLOPE_CASES)
+    for (name,make) in analytic_jacobian_cases(), offset in (STATE_OFFSET_FRACTION,0.0),
+            scheme in (CatmullRomInterpolant(),LinearInterpolant(),NaturalCubicSpline())
+        offset == 0 && !(name in KINK_CASES) && continue
+        checked_with(scheme,name,linear_cases) && check_jacobian_case(name,make,scheme,offset,backend,precision,rtol)
+    end
+end
+
+function check_jacobian_case(name,make,scheme,offset,backend,precision,rtol)
+    @testset "$name, $(IJac.interpolation_name(scheme))$(offset == 0 ? " on kinks" : "")" begin
+        recipe, scene = make(precision)
+        kinds = Dict(s.id => s.kind for s in recipe.states)
+        checked = 0
+        function check(errors,selected)
+            for (id,error) in errors
+                selected(kinds[id]) || continue
+                checked += 1
+                @test error <= rtol || (@info "analytic Jacobian" name scheme id error; false)
             end
-            if precision === Float64
-                # Exact derivatives of the forward model of `scheme`; the wavelength
-                # slopes of a linear interpolant against its box-smoothed model.
-                reference = slope_reference(scheme)
-                check(analytic_jacobian_errors(recipe,scene;backend,offset,interpolant=scheme),
-                      reference === scheme ? Returns(true) : !wavelength_state)
-                reference === scheme || !any(wavelength_state,values(kinds)) ||
-                    check(analytic_jacobian_errors(recipe,scene;backend,offset,interpolant=reference),wavelength_state)
-            else
-                check(analytic_jacobian_errors(recipe,scene;backend,reference_scene=last(make(Float64)),offset,interpolant=scheme),
-                      Returns(true))
-            end
-            @test checked == length(recipe.states)
         end
+        if precision === Float64
+            # Exact derivatives of the forward model of `scheme`; the wavelength
+            # slopes of a linear interpolant against its box-smoothed model.
+            reference = slope_reference(scheme)
+            check(analytic_jacobian_errors(recipe,scene;backend,offset,interpolant=scheme),
+                  reference === scheme ? Returns(true) : !wavelength_state)
+            reference === scheme || !any(wavelength_state,values(kinds)) ||
+                check(analytic_jacobian_errors(recipe,scene;backend,offset,interpolant=reference),wavelength_state)
+        else
+            check(analytic_jacobian_errors(recipe,scene;backend,reference_scene=last(make(Float64)),offset,interpolant=scheme),
+                  Returns(true))
+        end
+        @test checked == length(recipe.states)
     end
 end
 
@@ -215,7 +93,7 @@ end
 # differences in Float64, and on `backend` in `precision` against the CPU
 # Float64 analytic Jacobian.
 function check_retrieved_jacobians(backend=CPU(); precision=Float64, rtol=ANALYTIC_JACOBIAN_RTOL,
-                                   schemes=(CatmullRomInterpolant(),LinearInterpolant()))
+                                   schemes=(CatmullRomInterpolant(),))
     for scheme in schemes
         @testset "retrieved state, $(IJac.interpolation_name(scheme))" begin
             recipe, scene64 = rich_window_scene(;interpolant=scheme)
@@ -244,13 +122,16 @@ end
 
 # The stacked design of independently prepared soundings, with padded grids
 # and per-sounding layers, against each sounding's own analytic Jacobian: a
-# shift and log water on padded grids, and a reflector with potassium width and
-# solar velocity on 3-D layer depths, with each scheme, including the test
-# spline, whose device preparation needs no change to IMAPDOAS.
-const STACKED_JACOBIAN_FIXTURES = ((stacked_scenes,(1,2,3,6)),(effective_surface_scenes,(1,2,3)))
+# shift and log water on padded grids, with Catmull–Rom's four-node stencil
+# and with the test spline, whose device preparation of per-sounding grid
+# lengths needs no change to IMAPDOAS; and a reflector with potassium width
+# and solar velocity on 3-D layer depths. `schemes` replaces each fixture's own.
+const STACKED_JACOBIAN_FIXTURES = ((stacked_scenes,(1,2,3,6),(CatmullRomInterpolant(),NaturalCubicSpline())),
+                                   (effective_surface_scenes,(1,2,3),(CatmullRomInterpolant(),)))
+const STACKED_SCHEMES = (CatmullRomInterpolant(),LinearInterpolant(),NaturalCubicSpline())
 function check_stacked_jacobian(backend; precision=Float64, rtol=precision === Float64 ? ANALYTIC_JACOBIAN_RTOL : FLOAT32_JACOBIAN_RTOL,
-                                schemes=(CatmullRomInterpolant(),LinearInterpolant(),NaturalCubicSpline()))
-    for (make,keep) in STACKED_JACOBIAN_FIXTURES, scheme in schemes
+                                schemes=nothing)
+    for (make,keep,own) in STACKED_JACOBIAN_FIXTURES, scheme in something(schemes,own)
         recipe, scenes = make(;precision)
         _, scenes64 = make()
         groups = [with_interpolant(only(scenes[k].groups),scheme) for k in keep]
@@ -289,6 +170,9 @@ end
 # uniform grid the central difference of the interpolant over one spacing.
 function check_interpolant_slope()
     scheme = LinearInterpolant()
+    # The smoothed slope reads both neighbouring brackets, so interpolation
+    # grids keep one node left and two right of their spectral support.
+    @test IJac.stencil_reach(scheme) == (1,2)
     for T in (Float64,Float32)
         h = T(0.5)
         grid = T.(-1:0.5:1)
@@ -333,9 +217,22 @@ end
 @testset "Analytic nonlinear Jacobians" begin
     check_interpolant_slope()
     check_analytic_jacobians()
-    extended_tests(() -> check_analytic_jacobians(;precision=Float32,rtol=FLOAT32_JACOBIAN_RTOL))
+    # Float32 against the Float64 analytic Jacobian, as the device suites check
+    # every case, on the rich window; its Float32 preparation pads the rest-frame
+    # support of the calibrated grids.
+    check_jacobian_case(RICH_CASE,Dict(analytic_jacobian_cases())[RICH_CASE],CatmullRomInterpolant(),
+                        STATE_OFFSET_FRACTION,CPU(),Float32,FLOAT32_JACOBIAN_RTOL)
     check_retrieved_jacobians()
-    extended_tests(() -> check_retrieved_jacobians(;precision=Float32,rtol=FLOAT32_JACOBIAN_RTOL))
     check_stacked_jacobian(CPU())
-    check_stacked_jacobian(CPU();precision=Float32)
+    # Every case with each scheme, Float32 against Float64 and the stacked
+    # design with every scheme in both precisions.
+    extended_tests() do
+        every = first.(analytic_jacobian_cases())
+        check_analytic_jacobians(;linear_cases=every)
+        check_analytic_jacobians(;precision=Float32,rtol=FLOAT32_JACOBIAN_RTOL,linear_cases=every)
+        check_retrieved_jacobians(;schemes=(CatmullRomInterpolant(),LinearInterpolant()))
+        check_retrieved_jacobians(;precision=Float32,rtol=FLOAT32_JACOBIAN_RTOL,schemes=(CatmullRomInterpolant(),LinearInterpolant()))
+        check_stacked_jacobian(CPU();schemes=STACKED_SCHEMES)
+        check_stacked_jacobian(CPU();precision=Float32,schemes=STACKED_SCHEMES)
+    end
 end

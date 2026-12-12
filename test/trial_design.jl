@@ -46,11 +46,11 @@ function line_search_trial(evaluated)
     return (; status, accepted=fill(false,length(evaluated)))
 end
 
-function check_trial_designs()
+function check_trial_designs(precisions=(Float64,))
     # The solver's hook is specialized for the group design, not left at the solver's default.
     design_type = IJac.GroupDesign
     @test which(OE.batch_trial_design!,Tuple{design_type,Array{Float64,3},Matrix{Float64},NamedTuple}).module === IMAPDOAS
-    for (name,make) in TRIAL_DESIGN_CASES, T in (Float64,Float32)
+    for (name,make) in TRIAL_DESIGN_CASES, T in precisions
         _, scene = make(T)
         for group in scene.groups
             args = IJac.group_inputs(group,scene,IJac.walk_history(T);acceptance=IJac.DEFAULT_FIT_ACCEPTANCE)
@@ -99,4 +99,5 @@ end
 
 @testset "Line-search trial designs on the CPU" begin
     check_trial_designs()
+    extended_tests(() -> check_trial_designs((Float32,)))
 end

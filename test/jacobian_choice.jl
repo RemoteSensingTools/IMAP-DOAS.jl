@@ -8,11 +8,12 @@ isdefined(Main, :TestFixtures) || Base.include(Main, joinpath(@__DIR__, "fixture
 using Main.TestFixtures
 
 function check_jacobian_selection()
-    recipe, _ = rich_window_scene()
+    recipe, scene = rich_window_scene()
     @test recipe.nonlinear_jacobian === AnalyticJacobian() && IJac.nonlinear_jacobian(recipe) === AnalyticJacobian()
     @test isempty(IJac.analytic_jacobian_gaps(recipe))
     forced, _ = rich_window_scene(;jacobian=FiniteDifferenceJacobian())
     @test IJac.nonlinear_jacobian(forced) === FiniteDifferenceJacobian()
+    @test isnothing(IJac.finite_difference_reason(forced))
     @test_throws TypeError rich_window_scene(;jacobian=:symbolic)
     table = Dict("recipe_version"=>1,"solver"=>Dict("jacobian"=>"finite_difference"),
         "windows"=>Dict("a"=>Dict("range_nm"=>[758.,759.],"states"=>["o2"])),
@@ -60,9 +61,10 @@ function check_jacobian_selection()
     @test IJac.nonlinear_jacobian(extension) === FiniteDifferenceJacobian()
     @test IJac.nonlinear_jacobian(merge(extension,(;states=extension.states[2:2]))) === AnalyticJacobian()
     # A state kind defined outside IMAPDOAS joins the analytic Jacobian with
-    # its own term, without changes to the kernel.
+    # its own term, without changes to the kernel (its column is checked in
+    # analytic_jacobian.jl, on the same fixture).
     @test IJac.analytic_derivative(InertKind())
-    inert, _ = rich_window_scene(;extra=(State(:inert,InertKind();prior=GaussianPrior(0.,1.)),))
+    inert, _ = extension_window_scene()
     @test IJac.nonlinear_jacobian(inert) === AnalyticJacobian()
     tilted, _ = rich_window_scene(;extra=(State(:tilt,UndifferentiatedKind();prior=GaussianPrior(0.,1.)),))
     @test IJac.nonlinear_jacobian(tilted) === FiniteDifferenceJacobian()
@@ -70,37 +72,31 @@ function check_jacobian_selection()
     @test occursin("Nonlinear Jacobian: finite_difference (requested analytic; no analytic derivative for state tilt (UndifferentiatedKind))",
                    sprint(inspect,tilted))
     # A recipe resolved to the analytic Jacobian never falls back for one group.
-    _, scene = rich_window_scene()
     @test IJac.use_analytic(AnalyticJacobian(),only(scene.groups)) && !IJac.use_analytic(FiniteDifferenceJacobian(),only(scene.groups))
 end
 
-# Products record the requested and the used Jacobian, and why a recipe that
-# requested the analytic one fell back to finite differences.
+# Products record the requested and the used Jacobian, why a recipe that
+# requested the analytic one fell back to finite differences, and the
+# interpolation scheme. (golden_oco2.jl checks the record of runs that use the
+# requested Jacobian; analytic_fits.jl writes the name of a scheme defined
+# outside IMAPDOAS.)
 function check_jacobian_products()
     tilt = State(:tilt,UndifferentiatedKind();prior=GaussianPrior(0.,1.))
-    reason = "no analytic derivative for state tilt (UndifferentiatedKind)"
-    for (options,requested,used,why,scheme) in (((;),"analytic","analytic",nothing,"catmull_rom"),
-                                         ((;extra=(tilt,)),"analytic","finite_difference",reason,"catmull_rom"),
-                                         ((;jacobian=FiniteDifferenceJacobian()),"finite_difference","finite_difference",nothing,"catmull_rom"),
-                                         # A scheme defined outside IMAPDOAS is named by its type.
-                                         ((;interpolant=NaturalCubicSpline()),"analytic","analytic",nothing,"NaturalCubicSpline"))
-        recipe, input = rich_window_input(;options...)
-        mktempdir() do dir
-            path = joinpath(dir,"rich.h5")
-            h5open(path,"w") do file
-                group = create_group(file,"windows/rich")
-                for (name,value) in input
-                    group[name] = value
-                end
+    recipe, input = rich_window_input(;extra=(tilt,))
+    mktempdir() do dir
+        path = joinpath(dir,"rich.h5")
+        h5open(path,"w") do file
+            group = create_group(file,"windows/rich")
+            for (name,value) in input
+                group[name] = value
             end
-            h5open(run_retrieval(Run(recipe;scene=path,output=joinpath(dir,"fit.h5")))) do file
-                a = attributes(file)
-                @test read(a["nonlinear_jacobian_requested"]) == requested
-                @test read(a["nonlinear_jacobian"]) == used
-                @test haskey(a,"nonlinear_jacobian_finite_difference_reason") == !isnothing(why)
-                isnothing(why) || @test read(a["nonlinear_jacobian_finite_difference_reason"]) == why
-                @test read(a["spectral_interpolation"]) == scheme
-            end
+        end
+        h5open(run_retrieval(Run(recipe;scene=path,output=joinpath(dir,"fit.h5")))) do file
+            a = attributes(file)
+            @test read(a["nonlinear_jacobian_requested"]) == "analytic"
+            @test read(a["nonlinear_jacobian"]) == "finite_difference"
+            @test read(a["nonlinear_jacobian_finite_difference_reason"]) == "no analytic derivative for state tilt (UndifferentiatedKind)"
+            @test read(a["spectral_interpolation"]) == "catmull_rom"
         end
     end
 end

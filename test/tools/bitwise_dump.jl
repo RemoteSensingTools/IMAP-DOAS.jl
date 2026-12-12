@@ -9,20 +9,34 @@
 # the repository root whose test fixtures are included; the package itself is
 # the one the `--project` environment loads, so point both at the same tree.
 using IMAPDOAS, LinearAlgebra, Test, HDF5, Serialization
+const IJac = IMAPDOAS
 root, out = ARGS
 include(joinpath(root,"test","fixtures.jl")); using .TestFixtures
-include(drop_testsets,joinpath(root,"test","analytic_jacobian.jl"))
 BLAS.set_num_threads(1)
-# The analytic Jacobian fixtures with every pair of continuum basis and
-# emission, as dumped before the test suite kept one emission per extra basis.
+# The analytic Jacobian fixtures as dumped before the test suite trimmed its
+# cases: every pair of continuum basis and emission before the ILS, and the
+# other fixtures under their original names.
 function bitwise_cases()
     cases = Pair{String,Function}[]
     for basis in (Legendre(),Chebyshev(),Monomial()), emission in (SurfaceSIF(),ApparentSIF())
         push!(cases,"BeforeILS $(nameof(typeof(basis))) $(nameof(typeof(emission)))" =>
                     (T -> rich_window_scene(;precision=T,basis,emission)))
     end
-    return append!(cases,filter(c -> !startswith(first(c),"BeforeILS "),analytic_jacobian_cases()))
+    push!(cases,"AfterILS" => (T -> rich_window_scene(;precision=T,placement=AfterILS())))
+    push!(cases,"no emission, detector offset" =>
+                (T -> rich_window_scene(;precision=T,emission=NoEmission(),offsets=(DetectorOffset(:straylight),))))
+    push!(cases,"log radiance with relative SIF" => (T -> mixed_fit_scene(;precision=T)[1:2]))
+    push!(cases,"AfterILS shift and log water" => (T -> ((r,s) = stacked_scenes(;precision=T); (r,first(s)))))
+    push!(cases,"reflector, potassium width, solar velocity" =>
+                (T -> ((r,s) = effective_surface_scenes(;precision=T); (r,first(s)))))
+    push!(cases,"profile modes and log scale" => (T -> ((;recipe,scene) = profile_mode_problem(;precision=T); (recipe,scene))))
+    push!(cases,"archived OCO subcolumns" => (T -> ((;model,scene) = archived_subcolumn_problem(;precision=T); (model,scene))))
+    push!(cases,"state kind defined outside IMAPDOAS" =>
+                (T -> rich_window_scene(;precision=T,extra=(State(:inert,InertKind();prior=GaussianPrior(0.,1.)),))))
+    return cases
 end
+# Stacked fixtures and the soundings they stack.
+const BITWISE_STACKED_FIXTURES = ((stacked_scenes,(1,2,3,6)),(effective_surface_scenes,(1,2,3)))
 results = Dict{String,Any}()
 for (name,make) in bitwise_cases(), T in (Float64,Float32), scheme in (CatmullRomInterpolant(),LinearInterpolant())
     recipe, scene = make(T)
@@ -46,7 +60,7 @@ for (name,make) in bitwise_cases(), T in (Float64,Float32), scheme in (CatmullRo
     results["fit|$name|$T"] = [(f.state,f.modeled,f.covariance,f.status) for g in fits for f in g.fits]
 end
 # Stacked designs with padded grids and a separately prepared surface column.
-for (make,keep) in STACKED_JACOBIAN_FIXTURES, T in (Float64,Float32), scheme in (CatmullRomInterpolant(),LinearInterpolant())
+for (make,keep) in BITWISE_STACKED_FIXTURES, T in (Float64,Float32), scheme in (CatmullRomInterpolant(),LinearInterpolant())
     recipe, scenes = make(;precision=T)
     groups = [with_interpolant(only(scenes[k].groups),scheme) for k in keep]
     args = [IJac.group_inputs(g,scenes[k],IJac.walk_history(T);acceptance=IJac.DEFAULT_FIT_ACCEPTANCE) for (g,k) in zip(groups,keep)]

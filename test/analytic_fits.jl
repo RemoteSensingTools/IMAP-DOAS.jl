@@ -1,13 +1,13 @@
-# Analytic and finite-difference Jacobians reach the same fit, and a Float32
-# analytic fit the Float64 one. An interpolation scheme defined outside
-# IMAPDOAS runs through retrieval, analytic Jacobians and products. The
-# reference Jacobian comes from analytic_jacobian.jl.
+# Analytic and finite-difference Jacobians reach the same fit, with the
+# safeguarded batched solver and with the dense per-sounding solver, and a
+# Float32 analytic fit the Float64 one. An interpolation scheme defined outside
+# IMAPDOAS runs through retrieval and products; its analytic Jacobian is
+# checked in analytic_jacobian.jl.
 using IMAPDOAS, LinearAlgebra, Test, HDF5
 import OptimalEstimationRetrievals as OE
 const IJac = IMAPDOAS
 isdefined(Main, :TestFixtures) || Base.include(Main, joinpath(@__DIR__, "fixtures.jl"))
 using Main.TestFixtures
-isdefined(@__MODULE__, :analytic_jacobian_errors) || include(drop_testsets, "analytic_jacobian.jl")
 
 """
 Largest state difference, in posterior σ, between analytic and finite-difference
@@ -25,55 +25,61 @@ about 0.02σ; Float32 finite differences move them alike.
 """
 const FLOAT32_FIT_TOLERANCE = 0.05
 
-# Analytic and finite-difference Jacobians reach the same Float64 solution, and
-# Float32 analytic fits the Float64 one: with the safeguarded batched solver,
-# and on CPU with Gauss–Newton without safeguards, which uses the dense
-# per-sounding solver, here with masked channels.
+# Analytic and finite-difference Jacobians reach the same Float64 solution:
+# with the safeguarded batched solver, and on CPU with Gauss–Newton without
+# safeguards, which uses the dense per-sounding solver, here with masked channels.
 function check_analytic_fits(backend)
-    for (name,make) in ("BeforeILS" => ((j,T) -> rich_window_scene(;jacobian=j,precision=T)),
+    for (name,make) in ("BeforeILS" => (j -> rich_window_scene(;jacobian=j)),
                         "dense solver, masked channels" =>
-                            ((j,T) -> rich_window_scene(;jacobian=j,precision=T,solver=OE.GaussNewton,masked=MASKED_CHANNELS)))
+                            (j -> rich_window_scene(;jacobian=j,solver=OE.GaussNewton,masked=MASKED_CHANNELS)))
         @testset "$name" begin
-            analytic = only(only(retrieve(make(AnalyticJacobian(),Float64)...;backend)).fits)
-            difference = only(only(retrieve(make(FiniteDifferenceJacobian(),Float64)...;backend)).fits)
-            single = only(only(retrieve(make(AnalyticJacobian(),Float32)...;backend)).fits)
+            analytic = only(only(retrieve(make(AnalyticJacobian())...;backend)).fits)
+            difference = only(only(retrieve(make(FiniteDifferenceJacobian())...;backend)).fits)
             @test analytic.status === difference.status === :converged
             σ = sqrt.(max.(0,diag(difference.covariance)))
             @test maximum(abs.(analytic.state .- difference.state) ./ σ) <= ANALYTIC_FIT_TOLERANCE
-            # Float32 resolves a solar stretch near one only to about 6e-8 (see the
-            # performance guide). The plain Gauss-Newton fit follows that rounding
-            # without a safeguard and may wander to the iteration limit, as Float32
-            # finite differences do, so only the safeguarded fits are compared.
-            if !startswith(name,"dense solver")
-                @test single.status === :converged
-                kept = findall(!=("stretch"),analytic.names)
-                @test maximum(abs.(single.state[kept] .- analytic.state[kept]) ./ σ[kept]) <= FLOAT32_FIT_TOLERANCE
-            end
         end
     end
 end
 
-# A scheme defined outside IMAPDOAS with its own preparation step runs through
-# a CPU retrieval, with analytic and finite-difference Jacobians.
+# A Float32 analytic fit reaches the Float64 one with the safeguarded solver.
+# Float32 resolves a solar stretch near one only to about 6e-8 (see the
+# performance guide). The plain Gauss-Newton fit follows that rounding
+# without a safeguard and may wander to the iteration limit, as Float32
+# finite differences do, so only the safeguarded fits are compared.
+function check_float32_fit(backend)
+    @testset "Float32 analytic fit" begin
+        analytic = only(only(retrieve(rich_window_scene()...;backend)).fits)
+        difference = only(only(retrieve(rich_window_scene(;jacobian=FiniteDifferenceJacobian())...;backend)).fits)
+        single = only(only(retrieve(rich_window_scene(;precision=Float32)...;backend)).fits)
+        σ = sqrt.(max.(0,diag(difference.covariance)))
+        @test single.status === :converged
+        kept = findall(!=("stretch"),analytic.names)
+        @test maximum(abs.(single.state[kept] .- analytic.state[kept]) ./ σ[kept]) <= FLOAT32_FIT_TOLERANCE
+    end
+end
+
+# A scheme defined outside IMAPDOAS with its own preparation step: a tabulated
+# SIF shape keeps the scheme's own prepared form (here values and curvatures)
+# and passes through its samples, and a retrieval with it writes a product.
 function check_external_interpolant()
     scheme = NaturalCubicSpline()
-    recipe, scene = rich_window_scene(;interpolant=scheme)
-    @test recipe.spectral_interpolant === scheme
-    @test only(only(scene.groups)).interpolant === scheme
-    errors = analytic_jacobian_errors(recipe,scene)
-    @test length(errors) == length(recipe.states) && all(<=(ANALYTIC_JACOBIAN_RTOL),values(errors))
-    analytic = only(only(retrieve(recipe,scene)).fits)
-    difference = only(only(retrieve(rich_window_scene(;interpolant=scheme,jacobian=FiniteDifferenceJacobian())...)).fits)
-    @test analytic.status === difference.status === :converged
-    σ = sqrt.(diag(difference.covariance))
-    @test maximum(abs.(analytic.state .- difference.state) ./ σ) <= ANALYTIC_FIT_TOLERANCE
-    # A tabulated SIF shape keeps the scheme's own prepared form (here values
-    # and curvatures) and passes through its samples.
     offsets, samples = collect(EXTERNAL_SHAPE_OFFSETS), collect(EXTERNAL_SHAPE_VALUES)
     shape = IJac.TabulatedFluorescenceShape(offsets,samples,scheme,EXTERNAL_SHAPE_CENTER)
     @test shape.prepared isa NamedTuple
     @test all(isapprox(IJac.shape_value(shape,EXTERNAL_SHAPE_CENTER + o),v;rtol=EXTERNAL_SHAPE_RTOL) for (o,v) in zip(offsets,samples))
     check_external_scheme_product(scheme)
+end
+
+# With the external scheme, analytic and finite-difference Jacobians reach the
+# same CPU fit of the rich window.
+function check_external_interpolant_fits()
+    scheme = NaturalCubicSpline()
+    analytic = only(only(retrieve(rich_window_scene(;interpolant=scheme)...)).fits)
+    difference = only(only(retrieve(rich_window_scene(;interpolant=scheme,jacobian=FiniteDifferenceJacobian())...)).fits)
+    @test analytic.status === difference.status === :converged
+    σ = sqrt.(diag(difference.covariance))
+    @test maximum(abs.(analytic.state .- difference.state) ./ σ) <= ANALYTIC_FIT_TOLERANCE
 end
 
 # A product written with an external scheme records only its name: the reader
@@ -82,6 +88,7 @@ end
 function check_external_scheme_product(scheme)
     recipe, scene = dense_covariance_mixed_fixture(;transform=r -> with_spectral_interpolant(r,scheme))
     @test recipe.spectral_interpolant === scheme
+    @test all(w -> w.interpolant === scheme,only(scene.groups))
     fits = only(retrieve(recipe,scene)).fits
     @test only(fits).status === :converged
     check_product_round_trip(recipe,scene,fits;spectral_interpolant=scheme)
@@ -114,4 +121,8 @@ const EXTERNAL_SHAPE_RTOL = 1e-12
 @testset "Analytic and finite-difference fits" begin
     check_analytic_fits(CPU())
     check_external_interpolant()
+    extended_tests() do
+        check_float32_fit(CPU())
+        check_external_interpolant_fits()
+    end
 end

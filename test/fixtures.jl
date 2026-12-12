@@ -774,4 +774,157 @@ function compare_stacked(chunked,reference;tol,exact=tol < 1e-6)
     return worst
 end
 
+# ---------------------------------------------------------------- A: analytic Jacobians
+
+export ANALYTIC_JACOBIAN_RTOL, FLOAT32_JACOBIAN_RTOL, BoxSmoothedLinear, slope_reference, with_interpolant,
+       wavelength_state, reference_jacobian, analytic_jacobian_errors, extension_window_scene
+
+"""
+The rich window without emission, with a detector offset and a state of a
+kind defined outside IMAPDOAS (`InertKind`): the Jacobian skips the offset
+column and adds the external kind's own term.
+"""
+extension_window_scene(; precision=Float64) =
+    rich_window_scene(; precision, emission=NoEmission(), offsets=(DetectorOffset(:straylight),),
+                      extra=(State(:inert,InertKind();prior=GaussianPrior(0.,1.)),))
+
+"""
+Largest column error of the Float64 analytic Jacobian, relative to the
+column's largest finite-difference value. With `LinearInterpolant`,
+wavelength states (shift, calibration, solar stretch and velocity) use slopes
+smoothed over one node spacing (`interpolant_slope`), so their columns are
+compared with differences of the forward model built with `BoxSmoothedLinear`,
+whose exact derivative those slopes are.
+"""
+const ANALYTIC_JACOBIAN_RTOL = 1e-6
+"""
+Fraction of each state's recipe step used for the reference differences. The
+linear interpolants of the solar, gas and emission inputs have kinks at their
+nodes; a short step keeps few samples straddling one.
+"""
+const REFERENCE_STEP_FRACTION = 1e-5
+"""
+Reference step fraction for states evaluated on kinks. The samples sit within
+rounding, about 1e-10 of a grid step, of a node; central differences see the
+symmetric slope only with a step far beyond that offset.
+"""
+const KINK_REFERENCE_STEP_FRACTION = 1e-3
+"""Largest column error of the Float32 device Jacobian against the CPU Float64 analytic Jacobian."""
+const FLOAT32_JACOBIAN_RTOL = 1e-4
+
+"""
+Linear interpolant smoothed with a box of one node spacing on a uniform grid,
+held constant outside the grid. Its exact derivative is the slope of
+`LinearInterpolant` (`interpolant_slope`), so differences of a forward model
+built with it check the wavelength columns of the analytic Jacobian exactly.
+"""
+struct BoxSmoothedLinear <: IMAPDOAS.SpectralInterpolant end
+IMAPDOAS.prepare_interpolant(::BoxSmoothedLinear,grid,lengths,values) = values
+IMAPDOAS.stencil_reach(::BoxSmoothedLinear) = (1,2)
+IMAPDOAS.interpolant_slope(::BoxSmoothedLinear,args...) = IMAPDOAS.interpolant_slope(LinearInterpolant(),args...)
+function IMAPDOAS.interpolant_value(::BoxSmoothedLinear,grid,values,k,f,b)
+    v(i) = IMAPDOAS.at_sounding(values,clamp(i,1,length(grid)),b)
+    half = one(f)/2
+    # Average of the interpolant over [u - 1/2, u + 1/2] in node units.
+    if f >= half
+        a = f-half
+        return (1-a)*v(k) + (v(k+1)-v(k))*(1-a^2)/2 + a*v(k+1) + (v(k+2)-v(k+1))*a^2/2
+    else
+        c = half-f
+        return c*v(k-1) + (v(k)-v(k-1))*(1-(1-c)^2)/2 + (1-c)*v(k) + (v(k+1)-v(k))*(1-c)^2/2
+    end
+end
+
+"""Scheme whose forward model has the exact derivative used for wavelength states of `scheme`."""
+slope_reference(scheme) = scheme
+slope_reference(::LinearInterpolant) = BoxSmoothedLinear()
+
+"""The same prepared windows, evaluated with interpolation scheme `scheme`."""
+with_interpolant(group,::Nothing) = group
+with_interpolant(group,scheme) = map(w -> (; w..., interpolant=scheme),group)
+
+"""Whether a state moves the sample wavelengths, so its derivative uses the smoothed slopes."""
+wavelength_state(kind) = kind isa Union{Shift,WavelengthCalibration,IMAPDOAS.SolarWavelengthState}
+
+# Sixth-order central differences of the group model D(θ)c + offset(θ).
+function reference_jacobian(design!,D,θ,c,steps,affine)
+    n, q, b = size(D,1), size(θ,1), size(θ,2)
+    p = size(c,1)
+    model(x) = (design!(D,x); m = similar(D,n,b); for k in 1:b
+                    m[:,k] = view(D,:,1:p,k)*view(c,:,k) .+ (affine ? view(D,:,p+1,k) : zero(view(D,:,1,k))) end; m)
+    G = zeros(eltype(D),n,q,b)
+    for s in 1:q, k in 1:b
+        # A step exactly representable at θ keeps the stencil symmetric.
+        h = (θ[s,k] + steps[s]) - θ[s,k]
+        shifted(δ) = (x = copy(θ); x[s,k] += δ; model(x)[:,k])
+        G[:,s,k] .= (45 .* (shifted(h) .- shifted(-h)) .- 9 .* (shifted(2h) .- shifted(-2h)) .+ (shifted(3h) .- shifted(-3h))) ./ (60h)
+    end
+    return G
+end
+
+"""
+Per-state errors of the analytic Jacobian of every group of `scene` on
+`backend`, relative to the largest reference value of each column, on measured
+channels. The reference is sixth-order central differences of the CPU design,
+or, with `reference_scene` (the same setup in Float64), its CPU analytic Jacobian.
+With `interpolant`, the windows use that interpolation scheme; `state`
+replaces the evaluated state matrix.
+"""
+function analytic_jacobian_errors(recipe, scene; backend=CPU(), reference_scene=nothing, offset=STATE_OFFSET_FRACTION,
+                                  interpolant=nothing, state=nothing)
+    errors = Dict{String,Float64}()
+    reference = something(reference_scene,scene)
+    for (prepared,prepared_base) in zip(scene.groups,reference.groups)
+        group, base = with_interpolant(prepared,interpolant), with_interpolant(prepared_base,interpolant)
+        args = IMAPDOAS.group_inputs(base,reference,IMAPDOAS.walk_history(eltype(first(base).y));acceptance=IMAPDOAS.DEFAULT_FIT_ACCEPTANCE)
+        ids = String[s.id for s in args.states]
+        affine = any(IMAPDOAS.requires_affine,group)
+        R = eltype(args.y)
+        n, p, q, b = size(args.y,1), length(args.linear), length(ids), size(args.y,2)
+        # Fixture states can sit on interpolation nodes or layer edges, where
+        # the model has kinks; evaluate a little off them unless `offset` is zero.
+        θ = isnothing(state) ? clamp.(args.initial .+ offset .* args.steps,args.lo,args.hi) : state
+        # Against a Float64 reference both Jacobians see the state rounded to the
+        # tested precision, which isolates the arithmetic from the quantization
+        # of the state itself (such as a Float32 solar stretch near one).
+        isnothing(reference_scene) || (θ = R.(eltype(first(group).y).(θ)))
+        reference_designs = IMAPDOAS.window_designs(base,ids,CPU(),1:b)
+        reference_design = IMAPDOAS.group_design(reference_designs,base,CPU();affine_offset=affine)
+        D = reference_design(zeros(R,n,p+affine,b),θ)
+        # Least-squares coefficients make the contracted derivatives realistic.
+        c = reduce(hcat,map(1:b) do k
+            mask = IMAPDOAS.valid_channel.(args.y[:,k],args.noise[:,k])
+            target = args.y[mask,k] .- (affine ? D[mask,p+1,k] : zero(args.y[mask,k]))
+            D[mask,1:p,k] \ target
+        end)
+        # The tested Jacobian, in the scene's precision on `backend`.
+        T = eltype(first(group).y)
+        put(x) = IMAPDOAS.to_backend(backend,T.(x))
+        designs = IMAPDOAS.window_designs(group,ids,backend,1:b)
+        design! = IMAPDOAS.group_design(designs,group,backend;affine_offset=affine)
+        jacobian! = IMAPDOAS.group_jacobian(designs,group,ids,backend;affine_offset=affine)
+        expected = Array(design!(put(zeros(T,n,p+affine,b)),put(θ)))
+        Dj, G = put(zeros(T,n,p+affine,b)), put(zeros(T,n,q,b))
+        jacobian!(Dj,G,put(θ),put(c))
+        @test isequal(Array(Dj),expected)
+        Ga = Array(G)
+        Gr = if isnothing(reference_scene)
+            fraction = iszero(offset) ? KINK_REFERENCE_STEP_FRACTION : REFERENCE_STEP_FRACTION
+            reference_jacobian(reference_design,zeros(R,n,p+affine,b),θ,c,fraction .* args.steps,affine)
+        else
+            Gref = zeros(R,n,q,b)
+            IMAPDOAS.group_jacobian(reference_designs,base,ids,CPU();affine_offset=affine)(zeros(R,n,p+affine,b),Gref,θ,c)
+            Gref
+        end
+        mask = IMAPDOAS.valid_channel.(args.y,args.noise)
+        for (s,id) in pairs(ids)
+            ref = [Gr[i,s,k] for k in 1:b for i in 1:n if mask[i,k]]
+            got = [Ga[i,s,k] for k in 1:b for i in 1:n if mask[i,k]]
+            scale = maximum(abs,ref)
+            errors[id] = max(get(errors,id,0.0),iszero(scale) ? maximum(abs,got) : maximum(abs,got .- ref)/scale)
+        end
+    end
+    return errors
+end
+
 end # module TestFixtures

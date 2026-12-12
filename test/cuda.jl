@@ -142,6 +142,7 @@ end
 @testset "Analytic nonlinear Jacobians on the device" begin
     check_analytic_jacobians(NVIDIA())
     check_analytic_fits(NVIDIA())
+    check_float32_fit(NVIDIA())
     check_stacked_jacobian(NVIDIA())
 end
 
