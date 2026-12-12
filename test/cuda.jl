@@ -107,6 +107,7 @@ include("fixtures.jl"); using .TestFixtures
 include(drop_testsets, "historical_sif.jl")
 include(drop_testsets, "sequence_priors.jl")
 include(drop_testsets, "width.jl")
+include(drop_testsets, "potassium_detection.jl")
 include(drop_testsets, "effective_surface_emission.jl")
 include(drop_testsets, "solar_stretch.jl")
 include(drop_testsets, "continuum_polynomial.jl")

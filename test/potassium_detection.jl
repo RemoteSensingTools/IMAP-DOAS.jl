@@ -1,9 +1,113 @@
-using Test, IMAPDOAS, LinearAlgebra
-import JET
+using Test, IMAPDOAS, LinearAlgebra, HDF5
 isdefined(Main, :TestFixtures) || Base.include(Main, joinpath(@__DIR__, "fixtures.jl"))
 using Main.TestFixtures
+# JET is in the test environment, not in examples/cuda, whose CUDA suites reuse these checks.
+Base.find_package("JET") === nothing || @eval import JET
 
-# width_observation supplies an independent Gaussian–Lorentz convolution.
+# The fitted K screen on potassium_offset_observation (an independent
+# Gaussian–Lorentz convolution and a detector offset): apparent emission and a
+# fire-only line screened at three Lorentz widths. Returns the table, the
+# inputs, the K core channel and the spectrum without the line.
+function screened_observation()
+    table,inputs,pattern = potassium_offset_observation()
+    window = table["windows"]["red"]
+    window["emission"] = "apparent"
+    window["potassium"]["fire_only"] = true
+    window["potassium"]["detection"] = Dict("min_snr"=>3.,"lorentz_hwhm_pm"=>[7.5,15.,30.])
+    obs = inputs["red"]
+    center = argmin(abs.(obs["detector_nm"] .- window["potassium"]["center_nm"]))
+    background = 0.8 .* (obs["response"]*obs["solar"]) .+ POTASSIUM_OFFSET_AMPLITUDE .* pattern
+    return (;table,inputs,center,background)
+end
+
+# The public model switch on a line, its no-line control and an unusable
+# spectrum, with the K core channel masked in every spectrum.
+function check_screened_width(backend,T)
+    (;table,inputs,center,background) = screened_observation()
+    table["solver"]["tolerance"] = 1e-5
+    obs = inputs["red"]
+    noise = repeat(obs["noise_sigma"],1,3)
+    noise[:,3] .= Inf
+    noise[center,:] .= Inf
+    obs["radiance"] = hcat(obs["radiance"],background,background)
+    obs["noise_sigma"] = noise
+    model = Recipe(table)
+    scene = prepare(model,inputs;precision=T)
+    groups = @inferred retrieve(model,scene;backend)
+    fits = only(groups).fits
+    line,control,masked = fits
+    @test getproperty.(fits,:status) == [:converged,:converged,:no_measurements]
+    @test line.potassium_candidate && !only(line.sif_products).usable
+    @test only(line.sif_products).reason === :potassium_candidate
+    @test !control.potassium_candidate && only(control.sif_products).usable
+    @test isempty(control.potassium_products) && isempty(masked.potassium_products)
+    @test only(line.prior_trace).initial_source == "potassium_width_screen"
+    screen, null = (fit.potassium_screen["red"] for fit in (line,control))
+    @test screen.status === :candidate && null.status === :not_detected
+    @test screen.seed_lorentz_hwhm_pm == 15.0
+    @test screen.clean_core_pixels >= 2
+    @test abs(null.score) < 1e-2
+    product = line.potassium_products["red"]
+    @test product.area ≈ T(0.001) rtol=0.002
+    @test product.lorentz_hwhm_nm ≈ 0.015 rtol=0.002
+    @test product.intrinsic_fwhm_nm ≈ 0.030564791958215706 atol=3e-5
+    @test product.width_usable && product.area_fwhm_covariance > 0
+    @test isfinite(product.intrinsic_fwhm_sigma_nm)
+    @test product.width_measurement_response isa T
+    for fit in (line,control)
+        offset_index = only(findall(==("red.instrument_pattern"),fit.names))
+        @test fit.state[offset_index] ≈ POTASSIUM_OFFSET_AMPLITUDE rtol=0.002
+        @test !fit.mask[center] && count(fit.mask) == size(noise,1)-1
+    end
+    return model,scene,groups
+end
+
+# The screen in Float64 here; in Float32 on the GPU and in the extended group.
+@testset "Screened fire-only K I line" begin
+    model,scene,groups = check_screened_width(CPU(),Float64)
+    extended_tests(() -> check_screened_width(CPU(),Float32))
+    template = only(only(scene.groups)).potassium_template
+    JET.@test_opt target_modules=(IMAPDOAS,) skip_noncompileable_calls=false IMAPDOAS.potassium_screen(
+        template,only(model.windows),model.detection["red"],scene,model.algorithm,CPU();jacobian=AnalyticJacobian(),model.acceptance)
+    @test !scene.is_fire
+    mktempdir() do dir
+        h5open(joinpath(dir,"screened.h5"),"w") do f
+            sounding = create_group(f,"soundings/1")
+            IMAPDOAS.write_sounding(sounding,scene,groups)
+            @test read(attributes(sounding)["potassium_candidate"]) == 1
+            @test read(attributes(sounding)["is_fire"]) == 0
+            @test read(sounding["red/1/potassium_screen/red/status"]) == "candidate"
+            @test read(sounding["red/1/potassium_products/red/intrinsic_fwhm_sigma_nm"]) > 0
+            @test read(sounding["red/1/sif_products/red/usable"]) == 0
+            @test read(sounding["red/2/potassium_screen/red/status"]) == "not_detected"
+            @test !haskey(sounding,"red/2/potassium_products")
+        end
+    end
+    # An externally labeled observation still receives a fit if the spectrum gives no detection.
+    (;table,inputs,background) = screened_observation()
+    flagged = prepare(model,Dict("red"=>merge(inputs["red"],Dict("radiance"=>background)));is_fire=true)
+    raw = only(only(retrieve(model,flagged)).fits)
+    @test !raw.potassium_candidate && haskey(raw.potassium_products,"red")
+    @test only(raw.sif_products).reason === :fire
+    # Explicit always-on science mode can still study the fitted line on a
+    # nondetection, and a candidate suppresses SIF in a window without the line.
+    line = table["windows"]["red"]["potassium"]
+    line["fire_only"] = false
+    table["windows"]["other"] = Dict("range_nm"=>table["windows"]["red"]["range_nm"],"emission"=>"apparent")
+    inputs["other"] = inputs["red"]
+    prepared = prepare(Recipe(table),inputs)
+    probe, other = (only(w for g in prepared.groups for w in g if w.window.id == id) for id in ("red","other"))
+    @test !isnothing(probe.window.potassium)
+    @test !isnothing(IMAPDOAS.screened_window(probe,1,Dict("red"=>[(detected=false,)]),false,false).window.potassium)
+    @test IMAPDOAS.screened_window(other,1,Dict("red"=>[(detected=true,)]),true,false).window.emission === NoEmission()
+    @test IMAPDOAS.screened_window(other,1,Dict("red"=>[(detected=false,)]),false,false).window.emission === ApparentSIF()
+    delete!(line,"fire_only")
+    @test only(w for w in Recipe(table).windows if w.id == "red").potassium.fire_only
+end
+
+# Screen statuses on a line, no line, an absorption, a SpikeEOF-triggered core
+# and a core with one clean channel. A bounded shift with a footprint walk takes
+# the batched screen solver and the walk; the screen above takes the dense one.
 @testset "K screen profiles broadband emission and keeps ordinary spike weights" begin
     table, inputs = width_observation()
     window = table["windows"]["red"]
@@ -66,43 +170,6 @@ using Main.TestFixtures
     @test !only(fit.sif_products).usable
     @test isnan(only(fit.sif_products).amplitude) && isnan(only(fit.sif_products).sigma)
     @test only(only(scene.groups)).noise[center] == noise[center,4]
-end
-
-@testset "Nonzero detector offset with a masked K core channel" begin
-    for T in (Float32,Float64)
-        table,data = width_observation()
-        table["solver"]["tolerance"] = 1e-5
-        w,obs = table["windows"]["red"],data["red"]
-        w["potassium"]["detection"] = Dict("min_snr"=>3.,"lorentz_hwhm_pm"=>[7.5,15.,30.])
-        λ = obs["detector_nm"]
-        pattern = sin.(range(0,5π;length=length(λ)))
-        shape = Dict("kind"=>"tabulated","wavelength_nm"=>λ,"values"=>pattern)
-        w["detector_offsets"] = [Dict("id"=>"instrument_pattern","shape"=>shape)]
-        offset = 0.012
-        no_line = 0.8 .* (obs["response"] * obs["solar"])
-        obs["radiance"] = hcat(obs["radiance"] .+ offset.*pattern,no_line .+ offset.*pattern)
-        center = argmin(abs.(λ .- w["potassium"]["center_nm"]))
-        sigma = repeat(obs["noise_sigma"],1,2)
-        sigma[center,:] .= Inf
-        obs["noise_sigma"] = sigma
-        recipe = Recipe(table)
-        scene = prepare(recipe,data;precision=T)
-        template = only(only(scene.groups)).potassium_template
-        JET.@test_opt target_modules=(IMAPDOAS,) skip_noncompileable_calls=false IMAPDOAS.potassium_screen(
-            template,only(recipe.windows),recipe.detection["red"],scene,recipe.algorithm,CPU();jacobian=AnalyticJacobian(),recipe.acceptance)
-        positive, null = only(retrieve(recipe,scene)).fits
-        p, n = (fit.potassium_screen["red"] for fit in (positive,null))
-        @test p.status === :candidate && n.status === :not_detected
-        @test p.seed_lorentz_hwhm_pm == 15.0
-        @test p.clean_core_pixels >= 2
-        @test abs(n.score) < 1e-2
-        @test positive.potassium_products["red"].area ≈ 0.001 rtol=0.002
-        for fit in (positive,null)
-            offset_index = only(findall(==("red.instrument_pattern"),fit.names))
-            @test fit.state[offset_index] ≈ offset rtol=0.002
-            @test !fit.mask[center] && count(fit.mask) == length(λ)-1
-        end
-    end
 end
 
 @testset "Detection keys core_sensitivity_fraction and clean_noise_ratio" begin

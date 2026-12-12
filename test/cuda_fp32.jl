@@ -11,6 +11,7 @@ if abspath(PROGRAM_FILE) == @__FILE__
     include("footprint_response.jl")
     include(drop_testsets, "historical_sif.jl")
     include(drop_testsets, "width.jl")
+    include(drop_testsets, "potassium_detection.jl")
     include(drop_testsets, "effective_surface_emission.jl")
     include(drop_testsets, "wavelength_calibration.jl")
     include(drop_testsets, "solar_stretch.jl")
@@ -85,7 +86,6 @@ end
     fit = only(only(groups).fits)
     @test fit.status === :converged && eltype(fit.state) === Float32
     @test fit.modeled ≈ Float32.([first_radiance;second_radiance])
-    check_float32_width(gpu)
     check_screened_width(gpu,Float32)
     check_effective_surface_emission(gpu; precision=Float32)
     # Independent soundings in one device solve reproduce one-sounding solves.

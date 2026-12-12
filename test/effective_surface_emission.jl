@@ -48,7 +48,15 @@ function check_effective_surface_emission(backend; precision=Float64)
     end
 end
 
+# Float32 retrievals run on the GPU and in the extended group.
 @testset "Effective reflected and physical surface paths" begin
     check_effective_surface_emission(CPU())
-    check_effective_surface_emission(CPU();precision=Float32)
+    extended_tests(() -> check_effective_surface_emission(CPU();precision=Float32))
+    # Float32 widens the rest-frame spectral support by a few rounding units of
+    # its distance from the window center; Float64 keeps it.
+    window = only(effective_surface_setup().recipe.windows)
+    lower, upper = 769.5, 770.4
+    @test IMAPDOAS.rest_support_margin(lower,upper,window,Float64) == (lower,upper)
+    wide = IMAPDOAS.rest_support_margin(lower,upper,window,Float32)
+    @test wide[1] < lower && wide[2] > upper && max(lower-wide[1],wide[2]-upper) <= 10eps(Float32)*(upper-lower)
 end

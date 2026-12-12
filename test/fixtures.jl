@@ -927,4 +927,25 @@ function analytic_jacobian_errors(recipe, scene; backend=CPU(), reference_scene=
     return errors
 end
 
+# ---------------------------------------------------------------- potassium, SIF and surface paths
+export potassium_offset_observation, POTASSIUM_OFFSET_AMPLITUDE
+
+"""Amplitude of the detector offset in `potassium_offset_observation`."""
+const POTASSIUM_OFFSET_AMPLITUDE = 0.012
+
+"""
+The K I line of `width_observation` with an additive tabulated detector offset
+of `POTASSIUM_OFFSET_AMPLITUDE` in the radiance. Returns the table, the inputs
+and the offset pattern at the detector wavelengths.
+"""
+function potassium_offset_observation()
+    table,data = width_observation()
+    obs = data["red"]
+    λ = obs["detector_nm"]
+    pattern = sin.(range(0,5π;length=length(λ)))
+    table["windows"]["red"]["detector_offsets"] = [Dict("id"=>"instrument_pattern","shape"=>Dict("kind"=>"tabulated","wavelength_nm"=>λ,"values"=>pattern))]
+    obs["radiance"] = obs["radiance"] .+ POTASSIUM_OFFSET_AMPLITUDE .* pattern
+    return table,data,pattern
+end
+
 end # module TestFixtures

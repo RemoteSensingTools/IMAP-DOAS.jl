@@ -2,23 +2,29 @@ using Test, IMAPDOAS, LinearAlgebra
 isdefined(Main, :TestFixtures) || Base.include(Main, joinpath(@__DIR__, "fixtures.jl"))
 using Main.TestFixtures
 
+# The noise-free fit recovers the injected detector offset to this relative accuracy.
+const POTASSIUM_OFFSET_RTOL = 1e-4
+
+# The fitted width, its Voigt FWHM product and width flags, with a detector
+# offset among the linear terms (P, potassium area, offset) ahead of the width.
 function check_potassium_width(backend)
-    table,data = width_observation()
+    table,data,_ = potassium_offset_observation()
     r = Recipe(table)
     scene = prepare(r,data)
     fit = only(only(retrieve(r,scene;backend)).fits)
     @test fit.status === :converged
-    @test fit.names == ["red.P0","red.potassium_area","width"]
+    @test fit.names == ["red.P0","red.potassium_area","red.instrument_pattern","width"]
     @test fit.units[end] == "pm"
-    @test fit.state ≈ [0.8,0.001,15.] rtol=2e-5
+    @test fit.state ≈ [0.8,0.001,POTASSIUM_OFFSET_AMPLITUDE,15.] rtol=2e-5
+    @test fit.state[3] ≈ POTASSIUM_OFFSET_AMPLITUDE rtol=POTASSIUM_OFFSET_RTOL
     k = fit.potassium_products["red"]
     @test k.width_fitted == k.width_usable == k.width_interval_in_bounds == 1 && k.width_at_bound == 0
     @test k.lorentz_hwhm_nm ≈ 0.015 rtol=2e-5
     # Independent scipy.special.voigt_profile half-maximum root and derivative.
     @test k.intrinsic_fwhm_nm ≈ 0.030564791958215706 rtol=2e-5
     d = 1.9639037559388006 * 0.001 # d(FWHM / nm) / d(state / pm)
-    @test k.intrinsic_fwhm_sigma_nm ≈ d*sqrt(fit.covariance[3,3]) rtol=1e-5
-    @test k.area_fwhm_covariance ≈ d*fit.covariance[2,3] rtol=1e-5
+    @test k.intrinsic_fwhm_sigma_nm ≈ d*sqrt(fit.covariance[4,4]) rtol=1e-5
+    @test k.area_fwhm_covariance ≈ d*fit.covariance[2,4] rtol=1e-5
     @test k.width_measurement_response > 0.99
     @test k.area_fwhm_covariance > 0
     @test k.sigma ≈ sqrt(fit.covariance[2,2])
@@ -28,6 +34,7 @@ function check_potassium_width(backend)
     @test capped.lorentz_hwhm_nm ≈ 0.012
 
     if backend isa CPU
+        check_dense_covariance(scene,fit,1)
         cfg = table["states"]["width"]
         # The estimate is interior but its local two-sided interval intersects the limit.
         almost = Recipe(merge(table,Dict("states"=>Dict("width"=>merge(cfg,Dict("upper"=>15.01))))))
@@ -66,96 +73,20 @@ function check_potassium_width(backend)
         @test fp.width_fitted == fp.width_usable == 0
         @test fp.intrinsic_fwhm_nm > 0 && isnan(fp.intrinsic_fwhm_sigma_nm)
         @test isnan(fp.area_fwhm_covariance)
-        row = copy(data["red"])
-        row["radiance"] = row["response"] * (0.8 .* row["solar"])
-        null_fit = only(only(retrieve(r,prepare(r,Dict("red"=>row)))).fits)
+        # A spectrum without the line, and a failed one that keeps its slot.
+        red = data["red"]
+        no_line = red["response"] * (0.8 .* red["solar"])
+        batch = merge(red,Dict("radiance"=>hcat(no_line,fill(NaN,length(no_line))),
+                               "noise_sigma"=>repeat(red["noise_sigma"],1,2)))
+        null_fit, failed = only(retrieve(r,prepare(r,Dict("red"=>batch)))).fits
         @test null_fit.potassium_products["red"].width_usable == 0
+        @test failed.status === :no_measurements
+        @test isnan(failed.potassium_products["red"].width_measurement_response)
         delete!(table["windows"]["red"],"potassium")
         @test_throws "needs a potassium line" Recipe(table)
     end
 end
 
-function check_float32_width(backend)
-    table,data = width_observation()
-    table["solver"]["tolerance"] = 1e-5
-    r = Recipe(table)
-    fit = only(only(retrieve(r,prepare(r,data;precision=Float32);backend)).fits)
-    product = fit.potassium_products["red"]
-    @test fit.status == :converged && product.width_usable == 1
-    @test product.intrinsic_fwhm_nm ≈ 0.030564791958215706 atol=3e-5
-    @test product.area ≈ 0.001 rtol=2e-3
-    @test isfinite(product.intrinsic_fwhm_sigma_nm) && product.area_fwhm_covariance > 0
-    if backend isa CPU
-        red = data["red"]
-        failed_radiance = fill(NaN,length(red["radiance"]))
-        batch = merge(red,Dict("radiance"=>hcat(red["radiance"],failed_radiance),
-                               "noise_sigma"=>repeat(red["noise_sigma"],1,2)))
-        fits = only(retrieve(r,prepare(r,Dict("red"=>batch);precision=Float32))).fits
-        @test [f.status for f in fits] == [:converged,:no_measurements]
-        @test fits[1].potassium_products["red"].width_measurement_response isa Float32
-        @test isnan(fits[2].potassium_products["red"].width_measurement_response)
-    end
-end
-
-# Test the public model switch on a line, its no-line control and an unusable spectrum.
-function check_screened_width(backend,T)
-    table,inputs = width_observation()
-    table["solver"]["tolerance"] = 1e-5
-    win = table["windows"]["red"]
-    win["emission"] = "apparent"
-    win["potassium"]["fire_only"] = true
-    win["potassium"]["detection"] = Dict("min_snr"=>3.,"lorentz_hwhm_pm"=>[7.5,15.,30.])
-    obs = inputs["red"]
-    no_line = 0.8 .* (obs["response"]*obs["solar"])
-    obs["radiance"] = hcat(obs["radiance"],no_line,no_line)
-    noise = repeat(obs["noise_sigma"],1,3)
-    noise[:,3] .= Inf
-    obs["noise_sigma"] = noise
-    model = Recipe(table)
-    scene = prepare(model,inputs;precision=T)
-    fits = only(@inferred retrieve(model,scene;backend)).fits
-    line,control,masked = fits
-    @test getproperty.(fits,:status) == [:converged,:converged,:no_measurements]
-    @test line.potassium_candidate && !only(line.sif_products).usable
-    @test !control.potassium_candidate && only(control.sif_products).usable
-    @test isempty(control.potassium_products) && isempty(masked.potassium_products)
-    product = line.potassium_products["red"]
-    @test product.area ≈ T(0.001) rtol=0.002
-    @test product.lorentz_hwhm_nm ≈ 0.015 rtol=0.002
-    @test product.width_usable && product.area_fwhm_covariance > 0
-    @test product.width_measurement_response isa T
-    return nothing
-end
-
-"""
-Linear-term order with a potassium line and a detector offset (P, potassium
-area, offset) and the joint covariance against the dense reference.
-"""
-function check_dense_covariance_potassium_offset()
-    table,data = width_observation()
-    w,obs = table["windows"]["red"],data["red"]
-    λ = obs["detector_nm"]
-    pattern = sin.(range(0,5π;length=length(λ)))
-    w["detector_offsets"] = [Dict("id"=>"instrument_pattern","shape"=>Dict("kind"=>"tabulated","wavelength_nm"=>λ,"values"=>pattern))]
-    obs["radiance"] = obs["radiance"] .+ POTASSIUM_OFFSET_AMPLITUDE .* pattern
-    recipe = Recipe(table)
-    scene = prepare(recipe,data)
-    fit = only(only(retrieve(recipe,scene)).fits)
-    @test fit.status === :converged
-    @test fit.names == ["red.P0","red.potassium_area","red.instrument_pattern","width"]
-    @test fit.state[3] ≈ POTASSIUM_OFFSET_AMPLITUDE rtol=POTASSIUM_OFFSET_RTOL
-    check_dense_covariance(scene,fit,1)
-    return nothing
-end
-const POTASSIUM_OFFSET_AMPLITUDE = 0.012
-# The noise-free fit recovers the injected offset to this relative accuracy.
-const POTASSIUM_OFFSET_RTOL = 1e-4
-
 @testset "Fitted intrinsic potassium linewidth" begin
     check_potassium_width(CPU())
-    check_dense_covariance_potassium_offset()
-    check_float32_width(CPU())
-    # The screen in Float32; Float64 screens run in potassium_detection.jl.
-    check_screened_width(CPU(),Float32)
-    extended_tests(() -> check_screened_width(CPU(),Float64))
 end

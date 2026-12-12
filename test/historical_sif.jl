@@ -174,11 +174,13 @@ function check_mixed_fit_spaces(backend)
     @test fit.fit_residual ≈ [log.(a) .- log.(fit.modeled[1:24]); fit.residual[25:end]] atol=1e-13
 end
 
+# Float64 retrievals and the Float32 type checks; the other precision repeats
+# run in the extended group and on the GPU.
 @testset "Historical 757 nm log-radiance retrieval" begin
     check_historical_sif(CPU())
-    check_historical_sif(CPU();precision=Float32)
+    extended_tests(() -> check_historical_sif(CPU();precision=Float32))
     check_mixed_fit_spaces(CPU())
-    for precision in (Float32,Float64)
+    function mixed_types(precision)
         recipe,scene,a,b = mixed_fit_scene(;precision)
         fits = @inferred retrieve(recipe,scene)
         JET.@test_opt target_modules=(IMAPDOAS,) skip_noncompileable_calls=false retrieve(recipe,scene)
@@ -189,6 +191,8 @@ end
         @test fit.modeled ≈ precision.([a;b])
         @test fit.fit_noise_sigma ≈ precision.([0.001 ./ a;fill(0.001,24)])
     end
+    mixed_types(Float32)
+    extended_tests(() -> mixed_types(Float64))
     _,scene,_,_ = mixed_fit_scene()
     group = only(scene.groups)
     history = IMAPDOAS.walk_history(Float64)
@@ -198,7 +202,7 @@ end
 end
 
 @testset "Independent log-radiance and radiance groups retain their types" begin
-    for precision in (Float32,Float64)
+    function independent(precision)
         recipe,scene,_,_ = mixed_fit_scene(;precision,independent=true)
         groups = scene.groups
         @test groups isa AbstractVector && length(groups) == 2
@@ -210,4 +214,6 @@ end
         manual = SpectralScene(Tuple(groups),scene.frame,scene.footprint)
         @test retrieve(recipe,manual) isa Tuple
     end
+    independent(Float64)
+    extended_tests(() -> independent(Float32))
 end

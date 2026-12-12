@@ -1,4 +1,6 @@
 using Test, IMAPDOAS, LinearAlgebra
+isdefined(Main, :TestFixtures) || Base.include(Main, joinpath(@__DIR__, "fixtures.jl"))
+using Main.TestFixtures
 
 @testset "Terrestrial K I emission and reflected sunlight" begin
     λ = collect(769.94:0.001:770.27)
@@ -13,7 +15,12 @@ using Test, IMAPDOAS, LinearAlgebra
     profile = @. sqrt(log(2)/π)/width * exp(-log(2)*((λ/factor-center)/width)^2)
     tau = 0.22
     sunny = @. 1 - 0.4*exp(-((λ-770.03)/0.02)^2)
-    for placement in ("pre_ils","post_ils"), plane in ("apparent","surface")
+    # The continuum after the ILS with surface K emission; the width and screen
+    # fits check a line before the ILS on the apparent plane. The extended
+    # group runs the other three combinations.
+    cases = [("post_ils","surface")]
+    extended_tests(() -> append!(cases,[("pre_ils","apparent"),("pre_ils","surface"),("post_ils","apparent")]))
+    for (placement,plane) in cases
         data = Dict{String,Any}("range_nm"=>[769.94,770.27], "continuum"=>placement,
             "emission"=>"apparent", "fixed_gases"=>["O2"], "potassium"=>Dict(
             "center_nm"=>center,"gaussian_hwhm_nm"=>width,"lorentz_hwhm_nm"=>0,"plane"=>plane))
@@ -36,7 +43,6 @@ using Test, IMAPDOAS, LinearAlgebra
         @test k.area ≈ 0.0008 atol=1e-9
         @test k.sigma == sqrt(fit.covariance[3,3])
         @test isnan(k.area_mw_m2_sr)  # this synthetic scene has no photon calibration
-
     end
 end
 
