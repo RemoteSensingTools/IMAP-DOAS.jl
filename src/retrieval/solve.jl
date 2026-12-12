@@ -87,11 +87,12 @@ end
 
 """
 Whether `fit_group` uses the batched MAP solver for this group. CUDA always
-does. On CPU an affine likelihood, a coupled profile prior or safeguarded
-bounds need it; other CPU fits use the dense per-sounding solver.
+does. On CPU (the default of `ComputeBackend`) an affine likelihood, a coupled
+profile prior or safeguarded bounds need it; other CPU fits use the dense
+per-sounding solver.
 """
 uses_batch_solver(group,args,alg,::NVIDIA) = true
-function uses_batch_solver(group,args,alg,::CPU)
+function uses_batch_solver(group,args,alg,::ComputeBackend)
     any(requires_affine,group) && return true
     couples_group_states(group) && return true
     isnothing(args.prior_root) || return true
@@ -106,14 +107,11 @@ couples_states(::ProfileMarginal) = true
 couples_group_states(group) = any(w -> any(s -> couples_states(s.prior),w.states),group)
 
 # `jacobian` is the recipe's resolved `nonlinear_jacobian`.
-function fit_group(group,args,alg,backend::CPU,output=nothing;jacobian::NonlinearJacobian)
+function fit_group(group,args,alg,backend::ComputeBackend,output=nothing;jacobian::NonlinearJacobian)
     affine = any(requires_affine,group)
     uses_batch_solver(group,args,alg,backend) && return batch_fit(group,args,alg,backend,affine,output;jacobian)
     return [cpu_fit(group,args,alg,k,output;jacobian) for k in axes(args.y,2)]
 end
-
-fit_group(group,args,alg,backend::NVIDIA,output=nothing;jacobian::NonlinearJacobian) =
-    batch_fit(group,args,alg,backend,any(requires_affine,group),output;jacobian)
 
 function batch_fit(group,args,alg,backend,affine_offset,output=nothing;jacobian::NonlinearJacobian)
     ids = String[s.id for s in args.states]

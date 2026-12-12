@@ -123,8 +123,7 @@ window: always on the CPU, which prepares the operator once; on CUDA only
 when soundings are fitted in chunks (`chunk` is not `nothing`), which share
 one device copy. CUDA soundings fitted one at a time upload their own.
 """
-shares_responses(::I.CPU,chunk) = true
-shares_responses(::I.NVIDIA,chunk) = true
+shares_responses(::I.ComputeBackend,chunk) = true
 shares_responses(::I.NVIDIA,::Nothing) = false
 
 """
@@ -135,7 +134,7 @@ thread on the CPU; on CUDA without chunks one, because each worker also fits
 its own scene; with chunks, workers only prepare scenes, within the bounded
 default `NVIDIA_PREPARATION_WORKERS`.
 """
-default_preparation_workers(::I.CPU,chunk,threads) = threads
+default_preparation_workers(::I.ComputeBackend,chunk,threads) = threads
 default_preparation_workers(::I.NVIDIA,::Nothing,threads) = 1
 default_preparation_workers(::I.NVIDIA,chunk,threads) = I.NVIDIA_PREPARATION_WORKERS
 

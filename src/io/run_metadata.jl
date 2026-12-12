@@ -111,7 +111,7 @@ end
 
 # Backend choices requested by the run. What a run actually used is counted
 # after its soundings are fitted (`detector_convolution_counts`).
-backend_provenance!(a,::CPU) = nothing
+backend_provenance!(a,::ComputeBackend) = nothing
 backend_provenance!(a,backend::NVIDIA) =
     (a["detector_convolution_requested"] = convolution_name(backend.detector_convolution); nothing)
 
@@ -156,7 +156,7 @@ responses are not eligible for the kernel therefore reports them under
 cuSPARSE, whatever `detector_convolution_requested` says. CPU runs record
 nothing.
 """
-detector_convolution_counts(::CPU,tally) = Dict{String,Any}()
+detector_convolution_counts(::ComputeBackend,tally) = Dict{String,Any}()
 function detector_convolution_counts(::NVIDIA,tally::ConvolutionTally)
     convolutions = union(DETECTOR_CONVOLUTIONS,keys(tally.counts))
     return Dict{String,Any}("detector_convolution_$(convolution_name(c))_responses" => get(tally.counts,c,0)

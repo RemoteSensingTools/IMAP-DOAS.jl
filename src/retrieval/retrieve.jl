@@ -49,7 +49,7 @@ has_batch_precision(::Vector{S},::Type{T}) where
         {T,S<:Union{SpectralScene{Tuple{}},PreparedSceneAtPrecision{T}}} = !(S <: SpectralScene{Tuple{}})
 
 batch_walk_history(scenes,backend) = walk_history()
-function batch_walk_history(scenes,::Union{CPU,NVIDIA})
+function batch_walk_history(scenes,::ComputeBackend)
     has_batch_precision(scenes,Float32) && return walk_history(Float32)
     has_batch_precision(scenes,Float64) && return walk_history(Float64)
     return walk_history()
@@ -109,12 +109,12 @@ were prepared for, the primary input of [`retrieve`](@ref). `scenes` is one
 [`SpectralScene`](@ref) or a collection in acquisition order; the constructor
 checks that they were prepared with `recipe`.
 """
-struct PreparedRetrieval{R<:Recipe,S<:Union{SpectralScene,AbstractVector{<:SpectralScene}},B<:Union{CPU,NVIDIA}}
+struct PreparedRetrieval{R<:Recipe,S<:Union{SpectralScene,AbstractVector{<:SpectralScene}},B<:ComputeBackend}
     recipe::R
     scenes::S
     backend::B
     function PreparedRetrieval(recipe::R,scenes::S,backend::B=CPU()) where
-            {R<:Recipe,S<:Union{SpectralScene,AbstractVector{<:SpectralScene}},B<:Union{CPU,NVIDIA}}
+            {R<:Recipe,S<:Union{SpectralScene,AbstractVector{<:SpectralScene}},B<:ComputeBackend}
         check_prepared_with(recipe,scenes)
         return new{R,S,B}(recipe,scenes,backend)
     end

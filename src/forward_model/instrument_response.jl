@@ -33,8 +33,8 @@ const CONVOLUTION_TALLY = Base.ScopedValues.ScopedValue{Union{Nothing,Convolutio
 
 counted_response!(backend,operator) = counted_response!(CONVOLUTION_TALLY[],backend,operator)
 counted_response!(::Nothing,backend,operator) = operator
-# CPU runs convolve on the host and record nothing.
-counted_response!(::ConvolutionTally,::CPU,operator) = operator
+# Only device convolutions are counted; host runs (CPU) record nothing.
+counted_response!(::ConvolutionTally,::ComputeBackend,operator) = operator
 function counted_response!(tally::ConvolutionTally,::NVIDIA,operator)
     convolution = convolution_of(operator)
     @lock tally.lock tally.counts[convolution] = get(tally.counts,convolution,0) + 1

@@ -117,7 +117,7 @@ diagnostic when `run_retrieval` saves the product; pass
 to change a threshold.
 """
 function Run(model::Recipe; scene::Union{AbstractString,OCOInput}, output::AbstractString,
-             backend::Union{CPU,NVIDIA}=CPU(), precision=Float64, fire_sounding_ids=(),
+             backend::ComputeBackend=CPU(), precision=Float64, fire_sounding_ids=(),
              layer_optics::AbstractLayerOptics=FullLayerOptics(),
              sounding_batch_size::Integer=default_sounding_batch_size(backend),
              float32_table_nodes::TableNodePolicy=WarnTableNodes(), product::ProductOutput=SoundingGroupsHDF5(),

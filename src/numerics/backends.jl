@@ -1,7 +1,18 @@
 # Compute backends (`CPU`, `NVIDIA`) and the detector-convolution method on NVIDIA.
 
+"""
+    ComputeBackend
+
+Where a run's forward model and solver execute: `CPU()` or `NVIDIA()`. A run
+selects one with the run key `backend` (`BACKENDS` in
+`src/io/recipe_labels.jl`). The methods a backend has, and which of them have
+a default on `ComputeBackend`, are listed in AGENTS.md ("A new compute
+backend").
+"""
+abstract type ComputeBackend end
+
 """Ordinary Julia array execution."""
-struct CPU end
+struct CPU <: ComputeBackend end
 
 """
     DetectorConvolution
@@ -54,7 +65,7 @@ struct FootprintConvolution <: DetectorConvolution end
 Run on CUDA. `detector_convolution` selects how fine-grid spectra are
 integrated over the detector pixels (see [`DetectorConvolution`](@ref)).
 """
-struct NVIDIA{C<:DetectorConvolution}
+struct NVIDIA{C<:DetectorConvolution} <: ComputeBackend
     detector_convolution::C
 end
 NVIDIA() = NVIDIA(SparseConvolution())
