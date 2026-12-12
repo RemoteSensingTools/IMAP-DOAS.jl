@@ -1,10 +1,11 @@
 # Dump CPU forward designs, analytic Jacobians and fits of the test fixtures, for a
 # bitwise comparison of two source trees (AGENTS.md, "Refactors keep the numbers").
 #
-#     julia --project=<tree>/test test/tools/bitwise_dump.jl <tree> <out.jls>
+#     julia --project=<tree>/test <tree>/test/tools/bitwise_dump.jl <tree> <out.jls>
 #
-# Run it once in each tree (for example a worktree of the base commit and the
-# working tree) and compare the two files with bitwise_compare.jl. `<tree>` is
+# Run each tree's own copy of this script (for example in a worktree of the
+# base commit and in the working tree; the fixtures it includes have moved
+# between versions) and compare the two files with bitwise_compare.jl. `<tree>` is
 # the repository root whose test fixtures are included; the package itself is
 # the one the `--project` environment loads, so point both at the same tree.
 using IMAPDOAS, LinearAlgebra, Test, HDF5, Serialization
@@ -12,8 +13,8 @@ root, out = ARGS
 include(joinpath(root,"test","fixtures.jl"))
 include(drop_testsets,joinpath(root,"test","analytic_jacobian.jl"))
 BLAS.set_num_threads(1)
-# The analytic Jacobian fixtures with every continuum basis, as named in
-# dumps made before the test suite kept the Legendre basis only.
+# The analytic Jacobian fixtures with every pair of continuum basis and
+# emission, as dumped before the test suite kept one emission per extra basis.
 function bitwise_cases()
     cases = Pair{String,Function}[]
     for basis in (Legendre(),Chebyshev(),Monomial()), emission in (SurfaceSIF(),ApparentSIF())
