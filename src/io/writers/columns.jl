@@ -173,7 +173,11 @@ function fit_columns(g::GroupDescription, recipe, ws, storage::CovarianceStorage
         column(n("sif_amplitude"), Float32, OnWindows(), v -> lazymap(p -> p.amplitude, v.fit.sif_products);
                units=FIT_RADIANCE_UNITS,
                long_name="SIF at the window reference in fit radiance units; physical SIF = this x radiance_scale_photons " *
-                         "(native OCO, photons s-1 m-2 sr-1 um-1)", path="sif_products/{window}/amplitude"),
+                         "(native OCO, photons s-1 m-2 sr-1 um-1)", path="sif_products/{window}/amplitude",
+               comment="SIF in mW m-2 sr-1 nm-1 = sif_amplitude x radiance_scale_photons x " *
+                       "sif_to_mw_m2_sr_nm_per_photon_radiance (h c / sif_reference_nm, both per window of this group), " *
+                       "where radiance_scale_photons converts to photons s-1 m-2 sr-1 um-1 (native OCO); " *
+                       "IMAPDOAS.sif_mw_m2_sr_nm"),
         column(n("sif_sigma"), Float32, OnWindows(), v -> lazymap(p -> p.sigma, v.fit.sif_products);
                units="as sif_amplitude", long_name="SIF uncertainty", path="sif_products/{window}/sigma")]
     append!(cols, continuum_columns(g, ws))

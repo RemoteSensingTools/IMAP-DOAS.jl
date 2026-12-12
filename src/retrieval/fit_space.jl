@@ -1,5 +1,12 @@
 # The likelihood of a window's fit space (radiance or log radiance), detector radiance
-# from the fitted model and the SIF product (`sif_product`).
+# from the fitted model and the SIF product (`sif_product`, `sif_mw_m2_sr_nm`).
+#
+# Units: a scene's radiance is in fit units, physical radiance = fit value ×
+# `radiance_scale_photons` (1 when the scene has none). The SIF `amplitude` and
+# `sigma` below are in those fit units at the window's `reference_nm`;
+# `relative_amplitude` and `relative_sigma` are dimensionless (SIF over the
+# continuum at the reference detector); `continuum` and `sigma_legacy` are in fit
+# units; `reference_pixel` is a 1-based detector index.
 
 # A log-radiance likelihood needs positive measured radiance; radiance space accepts signed values.
 accepts_signed_radiance(::RadianceSpace) = true
@@ -39,6 +46,21 @@ reported_linear_prior_sigma(space) = Inf
 
 # Scenes without a radiance scale carry physical radiance.
 scene_radiance_scale(scale) = isfinite(scale) ? Float64(scale) : 1.0
+
+"""
+    sif_mw_m2_sr_nm(amplitude, radiance_scale_photons, reference_nm)
+
+SIF in mW m⁻² sr⁻¹ nm⁻¹ from a product's `sif_amplitude` (fit radiance units,
+at the window's SIF reference wavelength), the sounding's
+`radiance_scale_photons` and that reference wavelength `reference_nm`:
+`amplitude × radiance_scale_photons × h c / λ` with the W → mW and
+µm⁻¹ → nm⁻¹ factors (`photon_to_mw_m2_sr_nm`). It holds where the scale
+converts fit radiance to photons s⁻¹ m⁻² sr⁻¹ µm⁻¹, as for native OCO input;
+the columnar product stores the per-window factor as the `sif_amplitude`
+attribute `to_mw_m2_sr_nm_per_photon_radiance`.
+"""
+sif_mw_m2_sr_nm(amplitude, radiance_scale_photons, reference_nm) =
+    amplitude * radiance_scale_photons * photon_to_mw_m2_sr_nm(reference_nm)
 
 # A converged fit that the acceptance policy rejects (reduced-χ² ceiling) is
 # `not_accepted`; other rejected fits report their solver status.

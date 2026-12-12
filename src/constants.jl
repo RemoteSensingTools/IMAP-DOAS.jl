@@ -67,6 +67,8 @@ nm_to_cm1(x) = WAVENUMBER_WAVELENGTH_PRODUCT / x
 
 """Meters per nm."""
 const METERS_PER_NANOMETER = 1e-9
+"""mW per W."""
+const MILLIWATTS_PER_WATT = 1000.0
 """nm per µm (OCO L1B dispersion and ILS offsets are in µm)."""
 const NANOMETERS_PER_MICROMETER = 1000.0
 """Pascal per hPa."""
@@ -75,6 +77,18 @@ const PASCAL_PER_HECTOPASCAL = 100
 const SQUARE_CM_PER_SQUARE_M = 1e4
 """Mole fraction per ppm, for pressure tables given in ppm."""
 const MOLE_FRACTION_PER_PPM = 1e-6
+
+"""Energy in J of a photon of vacuum wavelength `λ_nm` (nm): h c / λ."""
+photon_energy_j(λ_nm) = PLANCK_CONSTANT_J_S * SPEED_OF_LIGHT_M_S / (λ_nm * METERS_PER_NANOMETER)
+"""
+    photon_to_mw_m2_sr_nm(λ_nm)
+
+Factor from photon spectral radiance in photons s⁻¹ m⁻² sr⁻¹ µm⁻¹ (the native
+OCO L1B unit) to energy spectral radiance in mW m⁻² sr⁻¹ nm⁻¹ at vacuum
+wavelength `λ_nm`: the photon energy h c / λ in J, times 10³ mW per W, divided
+by 10³ nm per µm. The two powers of ten cancel.
+"""
+photon_to_mw_m2_sr_nm(λ_nm) = photon_energy_j(λ_nm) * (MILLIWATTS_PER_WATT / NANOMETERS_PER_MICROMETER)
 
 ## Instrument
 

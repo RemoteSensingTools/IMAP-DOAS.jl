@@ -188,7 +188,7 @@ Base.get(x::UnknownStateFit, s::Symbol, default) = hasproperty(x, s) ? getproper
                               RetrievalIO.read_variable(RetrievalIO.CDF5(), permuted, v.name))
             end
             # A window vector as long as the state stays in window order.
-            g = IM.GroupDescription("g", ["a", "b"], fill("radiance", 2), fill("legendre", 2), [0, 0], ["x", "y"],
+            g = IM.GroupDescription("g", ["a", "b"], fill("radiance", 2), fill("legendre", 2), [0, 0], fill(770.0, 2), ["x", "y"],
                                     fill("1", 2), fill("k", 2), ["a", "b"], String[], String[], Int[], String[], IM.AbstractColumn[])
             v = (; state=[2, 1])
             row = zeros(Float32, 2)

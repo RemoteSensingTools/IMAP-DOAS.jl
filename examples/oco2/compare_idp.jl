@@ -1,5 +1,5 @@
 # Score new and operational SIF spectra on the same detector pixels.
-using HDF5, Statistics
+using HDF5, Statistics, IMAPDOAS
 
 """Compare one retrieval window with matching operational IDP log-radiance samples."""
 function score_idp(scene, fit, archive, calibration, frame, fp, window, label)
@@ -20,9 +20,9 @@ function score_idp(scene, fit, archive, calibration, frame, fp, window, label)
     sif = read(fit["state"])[k]
     scale = read(input["radiance_scale_photons"])
     new_chi = read(fit["chi2"])
-    unit_factor = 6.62607015e-34 * 299792458 / (label * 1e-9)  # native photon / µm to mW / nm
+    # SIF in mW m⁻² sr⁻¹ nm⁻¹ at the IDP label wavelength from native photon radiance.
     base = (; window=label, imap_status=status, idp_flag=flag, imap_pixels=count(mask),
-              imap_chi2=new_chi, imap_sif_mw=sif*scale*unit_factor)
+              imap_chi2=new_chi, imap_sif_mw=IMAPDOAS.sif_mw_m2_sr_nm(sif,scale,label))
     empty_scores = (; idp_pixels=0, common_pixels=0, idp_chi2=NaN, imap_common_rms=NaN,
         idp_common_rms=NaN, obs_difference_rms_sigma=NaN, idp_chi_denom=NaN, idp_sif_mw=NaN)
     flag == 0 && status == "converged" || return merge(base,empty_scores)

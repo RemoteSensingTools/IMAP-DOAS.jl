@@ -155,7 +155,7 @@ For each window, the fit group stores the fitted continuum level at the window's
 | `continuum_with_sif_radiance`, `continuum_with_sif_radiance_sigma` | The continuum plus the fitted fluorescence: `P(0) + F·shape(λ₀)` in radiance space, `exp(P(0))·(1 + f)` in log space, and its 1σ from the joint covariance of the continuum and fluorescence coefficients. Equal to the SIF-free level in windows without emission. |
 | `continuum_with_sif_normalized`, `continuum_with_sif_normalized_sigma` | The same in fit units. |
 | `continuum_wavelength_nm` | The reference wavelength `λ₀` of both levels. |
-| `continuum_radiance_scale` | The factor from fit units to scene radiance: `radiance_scale_photons` for native OCO, one otherwise. |
+| `continuum_radiance_scale` | The factor from fit units to scene radiance: the scene's `radiance_scale_photons`, one when the scene has none. The native OCO reader sets it to the L1B band continuum in photons s⁻¹ m⁻² sr⁻¹ µm⁻¹. |
 
 The level excludes gas absorption, Fraunhofer lines, the potassium line and detector offsets. In an absorbing window, `continuum_with_sif` therefore exceeds the observed level between lines by the factor 1/T of the transmission T of any absorption the gas tables carry there; the SIF-free level can lie below the observed level (see below). In post-ILS radiance windows the SIF shape is sampled in the atmospheric frame while the polynomial is in the detector frame; the difference is negligible. In strong bands it is correlated with the gas and pressure states, and the joint covariance records this.
 

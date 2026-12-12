@@ -151,6 +151,7 @@ struct GroupDescription
     fit_space::Vector{String}
     basis::Vector{String}
     degree::Vector{Int}
+    sif_reference_nm::Vector{Float64}
     states::Vector{String}
     units::Vector{String}
     kinds::Vector{String}
@@ -295,6 +296,7 @@ function describe_product(r, o::ColumnarOutput)
         owners(id) = join([w.id for w in ws if id in w.states], ",")
         g = GroupDescription(name, [w.id for w in ws], [fit_space_name(w.fit_space) for w in ws],
             [basis_name(w.polynomial.basis) for w in ws], [w.degree for w in ws],
+            [Float64(w.reference_nm) for w in ws],
             vcat([t.name for t in terms], [s.id for s in states]),
             vcat([t.unit for t in terms], [s.unit for s in states]),
             vcat([t.kind for t in terms], [state_kind_label(s.kind) for s in states]),
@@ -383,7 +385,14 @@ function group_statics(g::GroupDescription, pixels::Bool)
             attributes=Dict{String,Any}("long_name" => "continuum polynomial degree", "units" => "1",
                                         COLUMNAR_PATH_ATTRIBUTE => "polynomial_degree")),
         text_static(group_column(g, "fit_space"), g.fit_space, [window]; long_name="space the window is fitted in",
-                    hdf5_path="fit_space", units="1")]
+                    hdf5_path="fit_space", units="1"),
+        RetrievalIO.StaticVariable(group_column(g, "sif_reference_nm"), g.sif_reference_nm, [window];
+            attributes=Dict{String,Any}("long_name" => "wavelength the SIF of each window refers to", "units" => "nm")),
+        RetrievalIO.StaticVariable(group_column(g, "sif_to_mw_m2_sr_nm_per_photon_radiance"),
+            photon_to_mw_m2_sr_nm.(g.sif_reference_nm), [window];
+            attributes=Dict{String,Any}("long_name" => "h c / sif_reference_nm: converts SIF in photons s-1 m-2 sr-1 um-1 " *
+                                                       "to mW m-2 sr-1 nm-1 (the W to mW and um-1 to nm-1 factors cancel)",
+                                        "units" => "mW m-2 sr-1 nm-1 per (photons s-1 m-2 sr-1 um-1)"))]
     isempty(g.nonlinear) || push!(statics, text_static(dimension(g, NONLINEAR_SUFFIX), g.nonlinear,
         [dimension(g, NONLINEAR_SUFFIX)]; long_name="nonlinear state names of fit group $(g.name)", units="1"))
     isempty(g.columns) || push!(statics, text_static(dimension(g, COLUMN_PRODUCT_SUFFIX), g.columns,
