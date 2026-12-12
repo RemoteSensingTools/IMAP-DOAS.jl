@@ -56,8 +56,9 @@ source_files() = sort!([relpath(joinpath(root, file), REPOSITORY_ROOT)
                         for dir in ("src", "ext") for (root, _, files) in walkdir(joinpath(REPOSITORY_ROOT, dir))
                         for file in files if endswith(file, ".jl")])
 
+# One nested test set per file, so a failure names the file.
 @testset "Every source file starts with a header comment" begin
-    for file in source_files()
+    @testset "$file" for file in source_files()
         @test startswith(readline(joinpath(REPOSITORY_ROOT, file)), "# ")
     end
 end
@@ -65,7 +66,7 @@ end
 @testset "The source map lists every source file" begin
     map_file = joinpath(REPOSITORY_ROOT, "docs", "source-map.md")
     cited = Set(normpath(joinpath("docs", target)) for target in linked_paths(read(map_file, String)))
-    for file in source_files()
+    @testset "$file" for file in source_files()
         @test file in cited
     end
 end
