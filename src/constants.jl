@@ -126,6 +126,12 @@ const OCO_O2_BAND = 1
 const OCO_GAS_BANDS = (2, 3)
 """L1B detector quality flag value that marks a spatial-only anomaly."""
 const OCO_SPATIAL_ONLY_FLAG = 2
+"""
+Frames the native block reader reads at once from an L1B whose radiance is
+not chunked (it otherwise reads one chunk of frames). 419 is the frame extent
+of an OCO-2 B11 radiance chunk.
+"""
+const NATIVE_CONTIGUOUS_BLOCK_FRAMES = 419
 
 ## Plausibility limits of native meteorology and geometry
 # A native sounding outside these limits is not fitted

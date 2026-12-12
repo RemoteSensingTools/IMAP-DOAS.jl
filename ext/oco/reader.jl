@@ -200,6 +200,8 @@ native_bands(orbit::NativeOCOOrbit) = orbit.variables.bands
 native_vector(variable,indices::Integer...) = variable[:,indices...]::Vector{eltype(variable)}
 native_matrix(variable,indices::Integer...) = variable[:,:,indices...]::Matrix{eltype(variable)}
 native_scalar(variable,indices::Integer...) = variable[indices...]::eltype(variable)
+"""The spectrum of one sounding in Float64, a missing value as NaN."""
+native_spectrum(variable,footprint,frame) = Float64.(coalesce.(native_vector(variable,footprint,frame),NaN))::Vector{Float64}
 
 
 native_surface_pressure(surface, band, fp, frame) = native_surface_pressure(surface, band, fp, frame, Val(ndims(surface)))
@@ -313,7 +315,7 @@ function native_band(orbit::NativeOCOOrbit, band::Integer, footprint, frame)
     calibration = native_calibration(orbit, band, footprint)
     (; wave_nm, delta_nm, ils, flags, snr, max_signal, saturation) = calibration
     measurement = orbit.variables.measurements[band]
-    radiance = Float64.(coalesce.(native_vector(measurement.radiance,footprint,frame),NaN))::Vector{Float64}
+    radiance = native_spectrum(measurement.radiance,footprint,frame)
     radiance_scale = Float64(coalesce(native_scalar(measurement.continuum,footprint,frame),NaN))
     isfinite(radiance_scale) && radiance_scale > 0 ||
         throw(I.InvalidSounding(:invalid_continuum))
@@ -327,7 +329,6 @@ function native_band(orbit::NativeOCOOrbit, band::Integer, footprint, frame)
         end
         return Inf
     end
-    spike = isnothing(measurement.spike) ? nothing :
-        Float64.(coalesce.(native_vector(measurement.spike,footprint,frame),NaN))::Vector{Float64}
+    spike = isnothing(measurement.spike) ? nothing : native_spectrum(measurement.spike,footprint,frame)
     return (; wave_nm, delta_nm, ils, flags, radiance, noise, radiance_scale, spike)
 end

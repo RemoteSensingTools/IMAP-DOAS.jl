@@ -53,6 +53,7 @@ const TEST_FILES = [
     "effective_oxygen_pressure.jl",
     "archived_oco_subcolumns.jl",
     "priors.jl",
+    "native_blocks.jl",
     "spectral_shapes.jl",
     "example_recipes.jl",
     "isotopologues.jl",

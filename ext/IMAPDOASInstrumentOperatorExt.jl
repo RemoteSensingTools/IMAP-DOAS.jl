@@ -79,6 +79,7 @@ end
 
 include("oco/reader.jl")
 include("oco/windows.jl")
+include("oco/blocks.jl")
 
 # L1B SoundingGeometry/sounding_qual_flag uses zero-based positions. Only these
 # unambiguous radiance-calibration, maximum-signal and wrapping bits are local
@@ -152,7 +153,8 @@ preparation_slots(::I.BatchedLayerOptics,sources,workers) =
     [(; sources...,corner_workspace=I.AA.AbscoCornerWorkspace()) for _ in 1:workers]
 
 function I.visit_native_scenes(f, run, input::I.OCOInput; worker=_ -> identity,measure=I.unmeasured,
-        check_selection=I.no_selection_check, cache_instrument_response=false, chunk=nothing)
+        check_selection=I.no_selection_check, cache_instrument_response=false, chunk=nothing,
+        reads::NativeReads=BlockReads())
     recipe = run.recipe
     recipe.solar isa Union{I.ToonSolar,I.TabulatedSolar,I.SolarBands,I.SolarSplineBands} ||
         throw(ArgumentError("native OCO requires a Toon or tabulated solar source, or a saved solar spline"))
@@ -190,85 +192,90 @@ function I.visit_native_scenes(f, run, input::I.OCOInput; worker=_ -> identity,m
         metadata = map(w -> native_window_metadata(recipe,input,w;typed_gas_maps=true),recipe.windows)
         check_native_coverage(recipe,input,orbit,frames,footprints,cache,sources,metadata,run.precision;
                               cache_instrument_response=reuse_response,measure,run.backend)
-        selected_bands = Dict{Int,Vector{Int}}()
-        function read_inputs(fp,frame)
-            id, flag = orbit.ids[fp,frame], native_quality(orbit,fp,frame)
-            is_fire = id in run.fire_sounding_ids
-            try
-                id > 0 || throw(I.InvalidSounding(:missing_id))
-                if !iszero(flag)
-                    iszero(flag & ~orbit.documented_radiance_bits) || throw(I.InvalidSounding(:l1_quality))
-                    bands = get!(selected_bands,fp) do
-                        cal(b) = native_calibration(orbit,b,fp)
-                        unique([native_band_number(w,cal,native_bands(orbit)) for w in recipe.windows])
+        pixels = native_window_pixels(recipe,input,orbit,footprints,cache,run.precision;
+                                      cache_instrument_response=reuse_response,measure,run.backend)
+        with_native_reads(reads,orbit,frames,footprints,pixels) do source
+            selected_bands = Dict{Int,Vector{Int}}()
+            function read_inputs(fp,frame)
+                block = source(frame)
+                id, flag = block.ids[fp,frame], native_quality(block,fp,frame)
+                is_fire = id in run.fire_sounding_ids
+                try
+                    id > 0 || throw(I.InvalidSounding(:missing_id))
+                    if !iszero(flag)
+                        iszero(flag & ~block.documented_radiance_bits) || throw(I.InvalidSounding(:l1_quality))
+                        bands = get!(selected_bands,fp) do
+                            cal(b) = native_calibration(block,b,fp)
+                            unique([native_band_number(w,cal,native_bands(block)) for w in recipe.windows])
+                        end
+                        native_quality_ok(bands,flag,block.documented_radiance_bits) || throw(I.InvalidSounding(:l1_quality))
                     end
-                    native_quality_ok(bands,flag,orbit.documented_radiance_bits) || throw(I.InvalidSounding(:l1_quality))
-                end
-                obs = native_coordinates(orbit,fp,frame)
-                windows = native_windows(recipe,input,orbit,obs,cache,metadata;
-                    precision=run.precision,cache_instrument_response=reuse_response,measure,
-                    run.backend)
-                (;windows,frame,fp,id,flag,is_fire)
-            catch err
-                err isa I.InvalidSounding || rethrow()
-                I.SpectralScene((),frame,fp,id,flag,err.reason,is_fire)
-            end
-        end
-        function prepare_record(r, prep_sources=sources)
-            r isa I.SpectralScene && return r
-            try
-                return I.read_sounding_windows(r.windows,recipe,run.precision,r.frame,r.fp,prep_sources;
-                                       sounding_id=r.id,quality_flag=r.flag,is_fire=r.is_fire)
-            catch err
-                err isa I.InvalidSounding || rethrow()
-                return I.SpectralScene((),r.frame,r.fp,r.id,r.flag,err.reason,r.is_fire)
-            end
-        end
-        # Without chunks, each footprint's worker owns its shift history and
-        # carried first guess. With either, keep at most one outstanding job
-        # per footprint. Chunks are fitted, and remembered, by one task.
-        process = Dict(fp => worker(fp) for fp in footprints)
-        threads = Threads.nthreads(:default)
-        default_workers = default_preparation_workers(run.backend,chunk,threads)
-        workers = min(threads, something(input.workers, default_workers))
-        if isnothing(chunk) && I.sequential_footprints(recipe)
-            allunique(footprints) || throw(ArgumentError("footprints must be distinct"))
-            workers = min(workers,length(footprints))
-        end
-        read_record(fp,frame) = measure(() -> read_inputs(fp,frame),:native_input)
-        prepare_timed(raw, prep_sources=sources) = measure(() -> prepare_record(raw,prep_sources),:prepare_scene)
-        if !isnothing(chunk)
-            # Workers only prepare scenes. Frames of one footprint are fitted
-            # together; this task writes every result in acquisition order.
-            # A queue slot is reused only after its prior task has delivered.
-            # The returned scene owns its corner weights, independently of scratch.
-            slots = preparation_slots(layer_optics,sources,workers)
-            I.stream_chunks(f,chunk) do push
-                if workers == 1
-                    for frame in frames, fp in footprints
-                        push(prepare_timed(read_record(fp,frame),only(slots)))
-                    end
-                else
-                    function start_prepare((i,(fp,frame)))
-                        raw = read_record(fp,frame)
-                        prep_sources = slots[mod1(i,workers)]
-                        return Threads.@spawn prepare_timed($raw,$prep_sources)
-                    end
-                    deliver_in_order(push,start_prepare,enumerate(Iterators.product(footprints,frames)),workers)
+                    obs = native_coordinates(block,fp,frame)
+                    windows = native_windows(recipe,input,block,obs,cache,metadata;
+                        precision=run.precision,cache_instrument_response=reuse_response,measure,
+                        run.backend)
+                    (;windows,frame,fp,id,flag,is_fire)
+                catch err
+                    err isa I.InvalidSounding || rethrow()
+                    I.SpectralScene((),frame,fp,id,flag,err.reason,is_fire)
                 end
             end
-        elseif workers == 1
-            for frame in frames, fp in footprints
-                f(process[fp](prepare_timed(read_record(fp,frame))))
+            function prepare_record(r, prep_sources=sources)
+                r isa I.SpectralScene && return r
+                try
+                    return I.read_sounding_windows(r.windows,recipe,run.precision,r.frame,r.fp,prep_sources;
+                                           sounding_id=r.id,quality_flag=r.flag,is_fire=r.is_fire)
+                catch err
+                    err isa I.InvalidSounding || rethrow()
+                    return I.SpectralScene((),r.frame,r.fp,r.id,r.flag,err.reason,r.is_fire)
+                end
             end
-        else
-            # The caller reads NetCDF and writes completed fits in acquisition order.
-            # A walking footprint's previous job leaves the queue before its next frame.
-            function start_job((fp,frame))
-                raw, transform = read_record(fp,frame), process[fp]
-                return Threads.@spawn $transform(prepare_timed($raw))
+            # Without chunks, each footprint's worker owns its shift history and
+            # carried first guess. With either, keep at most one outstanding job
+            # per footprint. Chunks are fitted, and remembered, by one task.
+            process = Dict(fp => worker(fp) for fp in footprints)
+            threads = Threads.nthreads(:default)
+            default_workers = default_preparation_workers(run.backend,chunk,threads)
+            workers = min(threads, something(input.workers, default_workers))
+            if isnothing(chunk) && I.sequential_footprints(recipe)
+                allunique(footprints) || throw(ArgumentError("footprints must be distinct"))
+                workers = min(workers,length(footprints))
             end
-            deliver_in_order(f,start_job,Iterators.product(footprints,frames),workers)
+            read_record(fp,frame) = measure(() -> read_inputs(fp,frame),:native_input)
+            prepare_timed(raw, prep_sources=sources) = measure(() -> prepare_record(raw,prep_sources),:prepare_scene)
+            if !isnothing(chunk)
+                # Workers only prepare scenes. Frames of one footprint are fitted
+                # together; this task writes every result in acquisition order.
+                # A queue slot is reused only after its prior task has delivered.
+                # The returned scene owns its corner weights, independently of scratch.
+                slots = preparation_slots(layer_optics,sources,workers)
+                I.stream_chunks(f,chunk) do push
+                    if workers == 1
+                        for frame in frames, fp in footprints
+                            push(prepare_timed(read_record(fp,frame),only(slots)))
+                        end
+                    else
+                        function start_prepare((i,(fp,frame)))
+                            raw = read_record(fp,frame)
+                            prep_sources = slots[mod1(i,workers)]
+                            return Threads.@spawn prepare_timed($raw,$prep_sources)
+                        end
+                        deliver_in_order(push,start_prepare,enumerate(Iterators.product(footprints,frames)),workers)
+                    end
+                end
+            elseif workers == 1
+                for frame in frames, fp in footprints
+                    f(process[fp](prepare_timed(read_record(fp,frame))))
+                end
+            else
+                # The caller reads NetCDF and writes completed fits in acquisition order.
+                # A walking footprint's previous job leaves the queue before its next frame.
+                function start_job((fp,frame))
+                    raw, transform = read_record(fp,frame), process[fp]
+                    return Threads.@spawn $transform(prepare_timed($raw))
+                end
+                deliver_in_order(f,start_job,Iterators.product(footprints,frames),workers)
+            end
         end
     end
 end
