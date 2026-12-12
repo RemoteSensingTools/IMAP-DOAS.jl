@@ -27,7 +27,7 @@ function IMAPDOAS.transport_evaluator(::AnalyticSlab, prepared, backend, c)
     gas = only(c.states)
     gas.id == "upper" && gas.kind isa GasScale && gas.pressure_hpa == (0.,500.) ||
         throw(ArgumentError("the analytic slab supports only an upper layer scale"))
-    all(isone,c.telluric_doppler_factor) && all(isone,c.solar_to_instrument_doppler) &&
+    all(isone,c.telluric_doppler_factor) && all(isone,c.solar_to_instrument_doppler_factor) &&
         c.wavelength_nm == c.absorption_wavelength_nm == c.solar_wavelength_nm ||
         throw(ArgumentError("the analytic slab requires coincident rest-frame wavelength grids"))
     i = only(findall(==(gas.id),c.state_ids))

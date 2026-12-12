@@ -76,7 +76,8 @@ function sounding_arrays(w,backend,cols)
               reflector_edges_hpa=put(w.reflector_edges_hpa), reflector_layer_depth=put(w.reflector_layer_depth),
               reflector_layer_curvature=put(w.reflector_layer_curvature),
               incident_airmass=put(w.incident_airmass), viewing_airmass=put(w.viewing_airmass),
-              telluric_doppler_factor=put(w.telluric_doppler_factor), solar_to_instrument_doppler=put(w.solar_to_instrument_doppler),
+              telluric_doppler_factor=put(w.telluric_doppler_factor),
+              solar_to_instrument_doppler_factor=put(w.solar_to_instrument_doppler_factor),
               telluric_offset_nm=put(w.telluric_offset_nm), solar_offset_nm=put(w.solar_offset_nm),
               columns=put(collect(cols)))
 end
@@ -122,7 +123,7 @@ function stacked_sounding_arrays(ws::AbstractVector,backend)
               reflector_layer_curvature=put(stack_layers(T,[v.reflector_layer_curvature for v in ws],nabs)),
               incident_airmass=put(single(:incident_airmass)), viewing_airmass=put(single(:viewing_airmass)),
               telluric_doppler_factor=put(single(:telluric_doppler_factor)),
-              solar_to_instrument_doppler=put(single(:solar_to_instrument_doppler)),
+              solar_to_instrument_doppler_factor=put(single(:solar_to_instrument_doppler_factor)),
               telluric_offset_nm=put(single(:telluric_offset_nm)), solar_offset_nm=put(single(:solar_offset_nm)),
               columns=put(collect(eachindex(ws))))
 end
@@ -197,7 +198,8 @@ function kernel_groups(a,row,solar_state_kind,basis_family,order,grid_center_nm,
                             surface_optical_depth=a.surface_optical_depth),
               emission_table=(; emission_wavelength_nm=a.emission_wavelength_nm, emission_shape=a.emission_shape),
               geometry=(; columns=a.columns, incident_airmass=a.incident_airmass, viewing_airmass=a.viewing_airmass,
-                          telluric_doppler_factor=a.telluric_doppler_factor, solar_to_instrument_doppler=a.solar_to_instrument_doppler,
+                          telluric_doppler_factor=a.telluric_doppler_factor,
+                          solar_to_instrument_doppler_factor=a.solar_to_instrument_doppler_factor,
                           telluric_offset_nm=a.telluric_offset_nm, solar_offset_nm=a.solar_offset_nm),
               calibration=(; calibration_basis=a.calibration_basis, calibration_indices=a.calibration_indices),
               rows=(; shift_row=row(Shift), solar_row=row(SolarWavelengthState), solar_state_kind, width_row=row(PotassiumWidth)),
@@ -256,7 +258,8 @@ function window_design(transport::PreparedTransport,w,ids,backend,cols)
                 grid_center_nm=T(w.center_nm), half_width_nm=half, polynomial_order=order,
                 solar=w.solar, emission_shape=w.emission_shape, emission_wavelength_nm=w.emission_wavelength_nm,
                 incident_airmass=w.incident_airmass, viewing_airmass=w.viewing_airmass,
-                telluric_doppler_factor=w.telluric_doppler_factor, solar_to_instrument_doppler=w.solar_to_instrument_doppler,
+                telluric_doppler_factor=w.telluric_doppler_factor,
+                solar_to_instrument_doppler_factor=w.solar_to_instrument_doppler_factor,
                 telluric_offset_nm=w.telluric_offset_nm, solar_offset_nm=w.solar_offset_nm,
                 spectral_interpolant=w.interpolant)
     evaluate! = transport_evaluator(transport.model,transport.data,backend,context)

@@ -53,10 +53,10 @@ calibration terms are powers of the centered fine wavelength divided by
 contribution is converted to nm before adding it. The telluric and solar rest-frame coordinates are
 then `(shifted + offset_nm) / factor` with, for each sounding,
 `telluric_offset_nm` and `telluric_doppler_factor` for the telluric frame and
-`solar_offset_nm` and `solar_to_instrument_doppler` for the solar frame. A
+`solar_offset_nm` and `solar_to_instrument_doppler_factor` for the solar frame. A
 factor maps a rest-frame wavelength to the instrument, `λ_obs = factor ·
 λ_rest`: `telluric_doppler_factor` is the scene's `telluric_doppler_factor`
-`D_t`, while `solar_to_instrument_doppler` is the product `D_t · D_s` with the
+`D_t`, while `solar_to_instrument_doppler_factor` is the product `D_t · D_s` with the
 scene's `solar_doppler_factor` `D_s`. Each offset is `grid_center_nm (1 −
 factor)`, so on centered wavelengths the rest-frame wavelength is
 `(observed + offset) / factor`, which for absolute wavelengths is

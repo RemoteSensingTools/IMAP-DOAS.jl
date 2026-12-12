@@ -143,7 +143,7 @@ function check_scene(scene,h,m,metids)
     @test only(w.incident_airmass) ≈ inv(cosd(Float64(h["SoundingGeometry/sounding_solar_zenith"][fp,t])))
     @test only(w.viewing_airmass) ≈ inv(cosd(Float64(h["SoundingGeometry/sounding_zenith"][fp,t])))
     @test only(w.telluric_doppler_factor) ≈ 1 - sc/299792458
-    @test only(w.solar_to_instrument_doppler) ≈ (1 - sc/299792458)*(1 + sun/299792458)
+    @test only(w.solar_to_instrument_doppler_factor) ≈ (1 - sc/299792458)*(1 + sun/299792458)
     # Compare an ILS zeroth and first moment against quadrature on the measured
     # native knots. The interpolated operator integrates on a distinct 0.002 nm grid.
     @test w.response * ones(length(w.λ)) ≈ ones(length(p)) atol=1e-9
@@ -174,7 +174,7 @@ function compare_heritage(scenes)
             e_noise = maximum(abs,vec(w.noise) .- noise)
             e_nm = maximum(abs,(w.center_nm .+ w.detector_offset_nm) .- wave)
             e_telluric = abs(only(w.telluric_doppler_factor) - read(g["telluric_doppler_factor"]))
-            e_solar = abs(only(w.solar_to_instrument_doppler)/only(w.telluric_doppler_factor) - read(g["solar_doppler_factor"]))
+            e_solar = abs(only(w.solar_to_instrument_doppler_factor)/only(w.telluric_doppler_factor) - read(g["solar_doppler_factor"]))
             @test e_radiance < 1e-12
             @test e_noise < 1e-10
             @test e_nm < 5e-12
@@ -848,9 +848,9 @@ end
             @test last(w.absorption_wavelength_nm)+w.center_nm ≈ (hi+0.012)/only(w.telluric_doppler_factor) + reach atol=1e-10
             # The solar grid adds the reach of the interpolation stencil, in
             # node spacings of the fine grid at the solar Doppler factor.
-            padding = I.solar_padding_nodes(w.interpolant)*minimum(diff(w.λ))/only(w.solar_to_instrument_doppler)
-            @test first(w.solar_wavelength_nm)+w.center_nm ≈ (lo-0.020)/only(w.solar_to_instrument_doppler) - padding atol=1e-10
-            @test last(w.solar_wavelength_nm)+w.center_nm ≈ (hi+0.012)/only(w.solar_to_instrument_doppler) + padding atol=1e-10
+            padding = I.solar_padding_nodes(w.interpolant)*minimum(diff(w.λ))/only(w.solar_to_instrument_doppler_factor)
+            @test first(w.solar_wavelength_nm)+w.center_nm ≈ (lo-0.020)/only(w.solar_to_instrument_doppler_factor) - padding atol=1e-10
+            @test last(w.solar_wavelength_nm)+w.center_nm ≈ (hi+0.012)/only(w.solar_to_instrument_doppler_factor) + padding atol=1e-10
         end
         h5open(run_retrieval(run)) do out
             @test read(attributes(out["soundings/1"])["quality_flag"]) == UInt64(1)<<34

@@ -8,7 +8,8 @@
 function observed_column(w,j)
     size(w.y,2)==1 && return w
     return (; w..., y=w.y[:,j:j], noise=w.noise[:,j:j], incident_airmass=w.incident_airmass[j:j], viewing_airmass=w.viewing_airmass[j:j],
-            telluric_doppler_factor=w.telluric_doppler_factor[j:j], solar_to_instrument_doppler=w.solar_to_instrument_doppler[j:j],
+            telluric_doppler_factor=w.telluric_doppler_factor[j:j],
+            solar_to_instrument_doppler_factor=w.solar_to_instrument_doppler_factor[j:j],
             telluric_offset_nm=w.telluric_offset_nm[j:j], solar_offset_nm=w.solar_offset_nm[j:j])
 end
 

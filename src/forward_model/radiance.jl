@@ -107,7 +107,7 @@ Wavelengths (nm, relative to `grid_center_nm`):
 
     observed            = λ[i] + shift + calibration polynomial      (instrument frame)
     telluric_wavelength = (observed + telluric_offset_nm[j]) / telluric_doppler_factor[j]
-    solar_wavelength    = (observed + solar_offset_nm[j]) / solar_to_instrument_doppler[j],
+    solar_wavelength    = (observed + solar_offset_nm[j]) / solar_to_instrument_doppler_factor[j],
                           then the fitted solar stretch
 
 (`read_window` documents the Doppler factors and offsets.) Vertical optical
@@ -139,7 +139,7 @@ KernelAbstractions.
     (; solar_wavelength_nm, solar, solar_lengths) = solar_table
     (; absorption_wavelength_nm, absorption_lengths, depth, surface_optical_depth) = absorption
     (; emission_wavelength_nm, emission_shape) = emission_table
-    (; columns, incident_airmass, viewing_airmass, telluric_doppler_factor, solar_to_instrument_doppler,
+    (; columns, incident_airmass, viewing_airmass, telluric_doppler_factor, solar_to_instrument_doppler_factor,
        telluric_offset_nm, solar_offset_nm) = geometry
     (; calibration_basis, calibration_indices) = calibration
     (; shift_row, solar_row, solar_state_kind, width_row) = rows
@@ -154,7 +154,7 @@ KernelAbstractions.
     observed = λ[i] + shift
     observed = muladd(eltype(basis)(NANOMETERS_PER_PICOMETER),calibration_pm,observed)
     telluric_wavelength = (observed + telluric_offset_nm[j]) / telluric_doppler_factor[j]
-    unstretched = (observed + solar_offset_nm[j]) / solar_to_instrument_doppler[j]
+    unstretched = (observed + solar_offset_nm[j]) / solar_to_instrument_doppler_factor[j]
     solar_wavelength, delta = stretched_solar_wavelength(solar_row,solar_state_kind,state,b,unstretched,grid_center_nm)
 
     # Sample each spectrum in its own rest frame.
@@ -188,7 +188,7 @@ KernelAbstractions.
     radiance_derivatives!(jacobian,i,b,j,
         (; absorption_grid, ka, fa, depth, surface_optical_depth, solar_grid, ks, fs, solar, emission_wavelength_nm,
            emission_shape, emission_at, state, solar_state_kind, basis_family, order, incident_airmass, viewing_airmass,
-           telluric_doppler_factor, solar_to_instrument_doppler,
+           telluric_doppler_factor, solar_to_instrument_doppler_factor,
            calibration_basis, grid_center_nm, half_width, plane, potassium, width_row, interpolant,
            telluric_wavelength, solar_wavelength, unstretched, delta, τ_surface, irradiance, attenuation, reflected))
 end

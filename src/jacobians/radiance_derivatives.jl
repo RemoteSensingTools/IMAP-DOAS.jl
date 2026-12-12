@@ -54,7 +54,7 @@ emission.
 """
 @inline function wavelength_derivative(h,s,d)
     dλ_telluric = h/s.telluric_doppler_factor[d.j]
-    dλ_solar = h/s.solar_to_instrument_doppler[d.j]*(one(h)+s.delta)
+    dλ_solar = h/s.solar_to_instrument_doppler_factor[d.j]*(one(h)+s.delta)
 
     # Product rule for P × S × T. The two spectral slopes use different rest frames.
     solar_term = d.solar_slope*dλ_solar*s.attenuation

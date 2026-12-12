@@ -97,7 +97,7 @@ end
 function verify_control(fitted, control)
     @assert (fitted.scene.frame,fitted.scene.footprint,fitted.scene.sounding_id) ==
             (control.scene.frame,control.scene.footprint,control.scene.sounding_id)
-    for field in (:y,:noise,:λ,:detector_offset_nm,:response,:solar_wavelength_nm,:solar,:absorption_wavelength_nm,:incident_airmass,:viewing_airmass,:telluric_doppler_factor,:solar_to_instrument_doppler,:pixel,:emission_shape,:radiance_scale)
+    for field in (:y,:noise,:λ,:detector_offset_nm,:response,:solar_wavelength_nm,:solar,:absorption_wavelength_nm,:incident_airmass,:viewing_airmass,:telluric_doppler_factor,:solar_to_instrument_doppler_factor,:pixel,:emission_shape,:radiance_scale)
         @assert isequal(getproperty(fitted.window,field),getproperty(control.window,field))
     end
     @assert fitted.fit.mask == control.fit.mask

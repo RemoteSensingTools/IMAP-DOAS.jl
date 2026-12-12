@@ -56,7 +56,7 @@ function check_wavelength_calibration(backend; precision=Float64)
     @test prepared.pixel == pixel
     @test prepared.response == precision.(R)
     @test prepared.telluric_doppler_factor ≈ precision.(1 .- spacecraft./c)
-    @test prepared.solar_to_instrument_doppler ≈ precision.((1 .- spacecraft./c).*(1 .+ sun_target./c))
+    @test prepared.solar_to_instrument_doppler_factor ≈ precision.((1 .- spacecraft./c).*(1 .+ sun_target./c))
     @test maximum(abs,simulate(scene,truth[1:2,1],truth[3:end,1])-y[1]) < (precision === Float32 ? 6e-4 : 2e-5)
     fits = only(retrieve(recipe,scene;backend)).fits
     for (j,fit) in pairs(fits)

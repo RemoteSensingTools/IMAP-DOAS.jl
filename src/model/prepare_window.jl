@@ -223,7 +223,7 @@ is absolute:
 - Doppler mapping per sounding: a rest-frame wavelength `λ_rest` is observed
   at `λ_obs = factor · λ_rest`. `telluric_doppler_factor` is the telluric
   factor `D_t` (scene key `telluric_doppler_factor`);
-  `solar_to_instrument_doppler` is the product `D_t · D_s` with the scene's
+  `solar_to_instrument_doppler_factor` is the product `D_t · D_s` with the scene's
   `solar_doppler_factor` `D_s`, the whole map from the solar rest frame to the
   instrument. For centred wavelengths the map is
   `rest = (observed + offset_nm) / factor` with `telluric_offset_nm =
@@ -421,6 +421,6 @@ function read_window(g,w,states,::Type{T},sources; frame=0, footprint=0, soundin
               surface_pressure_hpa=surface_pressure, surface_optical_depth,
               fixed, coefficients, reflector_layer_depth, reflector_layer_curvature, reflector_edges_hpa,
               incident_airmass=sun, viewing_airmass=view,
-              telluric_doppler_factor=T.(tel), solar_to_instrument_doppler=T.(solar_to_instrument),
+              telluric_doppler_factor=T.(tel), solar_to_instrument_doppler_factor=T.(solar_to_instrument),
               telluric_offset_nm=T.(ref .* (1 .- tel)), solar_offset_nm=T.(ref .* (1 .- solar_to_instrument)))
 end
