@@ -5,11 +5,12 @@
 #
 # Not here: tunable science parameters, which live in TOML with a typed
 # parameter struct (`src/parameters/potassium.toml`, `PotassiumScreenParameters`,
-# `PotassiumDetection`), and the layout constants of the product files
-# (`src/io/writers/constants.jl`). Values marked ARCHIVE_* reproduce the
-# archived OCO v42_4 processing on purpose and are not merged with the modern
-# values. The model defaults below are the values a recipe gets when it
-# leaves a key out; they are defined once here and documented with the key.
+# `PotassiumDetection`), the layout constants of the product files
+# (`src/io/writers/constants.jl`), and defaults that belong to one type, which
+# its constructor or `state_defaults` method holds next to the type. Values
+# marked ARCHIVE_* reproduce the archived OCO processing on purpose and are not
+# merged with the modern values. The model defaults below are values a recipe
+# gets when it leaves a key out.
 
 ## Physical constants (SI, exact where the SI defines them)
 
@@ -23,10 +24,12 @@ const AVOGADRO_PER_MOL = 6.02214076e23
 const STANDARD_GRAVITY_M_S2 = 9.80665
 """
 Molar mass of dry air in kg mol⁻¹: 28.9647 g mol⁻¹, a common handbook value
-whose original source is not recorded here (the U.S. Standard Atmosphere 1976
-uses 28.9644). The CIPM-2007 air density formula (Picard et al., Metrologia
-45, 149, 2008) gives 28.96546 g mol⁻¹ for its reference composition,
-2.6 × 10⁻⁵ smaller. Changing it changes the native dry-air columns.
+kept for reproducibility of the native dry-air columns. The authoritative
+value is that of the CIPM-2007 air density formula (Picard et al., Metrologia
+45, 149, 2008): 28.96546 g mol⁻¹ + 12.011 (x_CO₂ − 0.0004) g mol⁻¹, which at
+its reference composition is 2.6 × 10⁻⁵ larger than 28.9647 (the U.S.
+Standard Atmosphere 1976 uses 28.9644). Using it would lower the dry-air
+columns by 2.6 × 10⁻⁵ of themselves.
 """
 const DRY_AIR_MOLAR_MASS_KG_MOL = 0.0289647
 """
@@ -100,7 +103,10 @@ photon_to_mw_m2_sr_nm(λ_nm) = photon_energy_j(λ_nm) * (MILLIWATTS_PER_WATT / N
 const OCO_FOOTPRINTS = 8
 """Largest accepted magnitude of an OCO sounding's spacecraft line-of-sight velocity in m/s."""
 const MAX_SPACECRAFT_LOS_VELOCITY_M_S = 1e4
-"""Largest accepted magnitude of an OCO sounding's solar relative velocity in m/s."""
+"""
+Largest accepted magnitude of an OCO sounding's solar relative velocity in m/s:
+a fill-value guard; physical Sun–target velocities are below about 1 km/s.
+"""
 const MAX_SOLAR_RELATIVE_VELOCITY_M_S = 3.5e4
 """
 Divisor of the detector-polynomial coordinate per order: the archived OCO
@@ -115,7 +121,9 @@ const OCO_GAS_BANDS = (2, 3)
 const OCO_SPATIAL_ONLY_FLAG = 2
 
 ## Plausibility limits of native meteorology and geometry
-# A sounding outside these limits is not fitted (`InvalidSounding(:invalid_meteorology)`).
+# A native sounding outside these limits is not fitted
+# (`InvalidSounding(:invalid_meteorology)`); in `effective_oxygen_slab` a
+# temperature outside `MET_TEMPERATURE_LIMITS_K` throws an `ArgumentError`.
 # They catch fill values and broken profiles; they are not physical bounds.
 
 """Open interval (K) of an accepted Met layer temperature."""
@@ -258,9 +266,12 @@ const QUICK_POTASSIUM_BANK_PROFILE_TOLERANCE = 0.0005
 recomputed with the exact profile, so the bank never changes a status."""
 const QUICK_POTASSIUM_BANK_SNR_TOLERANCE = 0.01
 
-## Heritage values of the archived OCO processing (v42_4)
-# These reproduce the archive on purpose. Where a modern value exists it is
-# defined above and is not used in their place.
+## Heritage values of the archived OCO processing
+# These reproduce the archive on purpose: the archived OCO v42_4 processing
+# (for example CAtmosStateOCO.cpp) and, for ARCHIVE_IDP_*, the IDP
+# postProcessing_OCO2.py cloud screen. The modern constants above are
+# authoritative; ARCHIVE_* values are used only by the archived-atmosphere and
+# heritage paths and never in place of a modern value.
 
 """The first this many O₂ A-band pixels keep nominal noise under the spatial-only flag in the archived early-A-band SIF window."""
 const ARCHIVE_EARLY_O2_SPATIAL_PIXELS = 100
@@ -268,9 +279,12 @@ const ARCHIVE_EARLY_O2_SPATIAL_PIXELS = 100
 const ARCHIVE_LOG_CONTINUUM_LINEAR_SIGMA = 1e15
 """
 Factor from specific humidity `q` (kg kg⁻¹) to the wet H₂O mole fraction of
-the archived OCO atmosphere (CAtmosStateOCO.cpp): `x_wet = 1.6068 q`. It
-approximates the ratio of the dry-air and water molar masses (1.6078) and
-neglects the `1 - q` of the exact conversion `x_wet = (M_d/M_w) q / (1 + (M_d/M_w - 1) q)`.
+the archived OCO atmosphere (CAtmosStateOCO.cpp): `x_wet = 1.6068 q`. 1.6068
+equals 28.9467 / 18.01528, apparently a digit transposition of the dry-air
+molar mass 28.9647 (whose ratio, 1.6078, it is not a rounding of). The archive
+also neglects the denominator of the exact conversion
+`x_wet = (M_d/M_w) q / (1 + (M_d/M_w − 1) q)`; at q = 0.02 the archived
+`x_wet` is 1.15 % high.
 """
 const ARCHIVE_WET_MOLE_FRACTION_PER_SPECIFIC_HUMIDITY = 1.6068
 """
@@ -302,7 +316,13 @@ looks up and selects H₂O layers at the effective pressure `p (1 + 4 x)`, with
 const ARCHIVE_H2O_SELF_BROADENING_EXCESS = 4
 """Pressure (hPa) of the archived atmosphere's top interface."""
 const ARCHIVE_TOP_EDGE_HPA = 0.0001
-"""Equatorial surface gravity (m s⁻²) of the archived latitude-dependent gravity formula."""
+"""
+Equatorial surface gravity (m s⁻²) of the archived latitude-dependent gravity
+formula `g = g_e (1 + a sin²φ − b sin²2φ)`. With the two coefficients below
+it is the short form of the GRS 80 normal gravity formula (9.780327,
+0.0053024, 0.0000058); some references call this set the International
+Gravity Formula 1967, whose own short form has 9.780318 and 0.0000059.
+"""
 const ARCHIVE_EQUATORIAL_GRAVITY_M_S2 = 9.780327
 """Coefficient of sin²(latitude) in the archived surface gravity."""
 const ARCHIVE_GRAVITY_SIN2_LATITUDE = 5.3024e-3
@@ -310,11 +330,17 @@ const ARCHIVE_GRAVITY_SIN2_LATITUDE = 5.3024e-3
 const ARCHIVE_GRAVITY_SIN2_TWICE_LATITUDE = 5.8e-6
 """Equatorial Earth radius (m) of the archived gravity height correction."""
 const ARCHIVE_EARTH_RADIUS_M = 6378137.0
-"""Terms `a - b sin²(latitude)` dividing `ARCHIVE_EARTH_RADIUS_M` in the archived local radius."""
+"""
+Terms `a − b sin²(latitude)` dividing `ARCHIVE_EARTH_RADIUS_M` in the archived
+radius `r` of the height dependence of gravity, `g(z) = g_s (r / (r + z))²`:
+an effective radius for that purpose (6335 km at the equator, 6378 km at the
+poles), not the geometric local radius of the ellipsoid.
+"""
 const ARCHIVE_EARTH_RADIUS_DIVISOR = (1.006803, 0.006706)
 """
-Archived OCO air mass (Kasten–Young form): `1 / (cos z + a (b - z)^(-c))` with
-`(a, b, c)` and the zenith angle `z` in degrees.
+Archived OCO air mass: `1 / (cos z + a (b − z)^(−c))` with `(a, b, c)` and the
+zenith angle `z` in degrees, the coefficients of Kasten and Young (Appl. Opt.
+28, 4735, 1989).
 """
 const ARCHIVE_AIR_MASS_COEFFICIENTS = (0.50572, 96.07995, 1.6364)
 """Spike EOF score above which the archive inflates a detector's noise (SpikeEOF screening)."""
