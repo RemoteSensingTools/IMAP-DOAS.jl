@@ -3,7 +3,7 @@
 
 """Version of the columnar product layout (names, axes, types, encodings). Raise it with every
 change of the declared description that a reader can notice; `schema_sha256` identifies the exact schema."""
-const COLUMNAR_SCHEMA_VERSION = "1.2.0"
+const COLUMNAR_SCHEMA_VERSION = "1.3.0"
 """
 Polarization of SIF in mW m-2 sr-1 nm-1 in a product: the unit conversion keeps
 the polarization of the scene radiance, and OCO L1B measures one linear

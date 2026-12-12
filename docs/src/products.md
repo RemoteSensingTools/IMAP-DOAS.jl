@@ -293,6 +293,9 @@ a field written to HDF5 but not declared fails the tests. The columnar layout
 has a version, `COLUMNAR_SCHEMA_VERSION` in `src/io/writers/constants.jl`,
 written as the `schema_version` attribute next to the schema's SHA-256;
 change it with any change of the variables or dimensions a reader relies on.
+Version 1.2.0 added `operation_mode_substituted`; 1.3.0 added the per-window
+tables `<group>__sif_reference_nm` and
+`<group>__sif_to_mw_m2_sr_nm_per_photon_radiance`.
 
 ### Spectra
 
