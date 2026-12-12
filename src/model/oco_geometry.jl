@@ -3,6 +3,8 @@ struct PlaneParallelAirMass end
 struct ArchivedOCOAirMass end
 geometry_name(::PlaneParallelAirMass) = "plane_parallel"
 geometry_name(::ArchivedOCOAirMass) = "oco_v42_4"
+"""Slant-path geometries accepted by the run key `oco.geometry`."""
+const OCO_GEOMETRIES = label_table(geometry_name, (PlaneParallelAirMass(), ArchivedOCOAirMass()))
 within_solar_range(::PlaneParallelAirMass,s) = 0 <= s < 90
 within_solar_range(::ArchivedOCOAirMass,s) = 0 < s < 85
 slant_air_mass(::PlaneParallelAirMass,z) = secd(z)
@@ -15,3 +17,5 @@ struct HydrostaticOCOAtmosphere end
 struct ArchivedOCOAtmosphere end
 atmosphere_name(::HydrostaticOCOAtmosphere) = "hydrostatic"
 atmosphere_name(::ArchivedOCOAtmosphere) = "oco_v42_4"
+"""Native OCO atmospheres accepted by the run key `oco.atmosphere`."""
+const OCO_ATMOSPHERES = label_table(atmosphere_name, (HydrostaticOCOAtmosphere(), ArchivedOCOAtmosphere()))

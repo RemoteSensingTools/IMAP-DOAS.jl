@@ -50,7 +50,7 @@ end
 basis_value(::DetectorPolynomial,n,x) = n == 0 ? one(x) : x*(x/oftype(x,DETECTOR_POLYNOMIAL_PIXEL_SCALE))^(n-1)
 legendre(n,x) = basis_value(Legendre(),n,x)
 
-const POLYNOMIAL_BASES = Dict("legendre"=>Legendre(), "chebyshev"=>Chebyshev(),
-                              "monomial"=>Monomial(), "detector"=>DetectorPolynomial())
 basis_name(b::PolynomialBasis) = lowercase(string(nameof(typeof(b))))
 basis_name(::DetectorPolynomial) = "detector"
+"""Continuum polynomial families accepted by the recipe key `polynomial.basis`."""
+const POLYNOMIAL_BASES = label_table(basis_name, (Legendre(), Chebyshev(), Monomial(), DetectorPolynomial()))

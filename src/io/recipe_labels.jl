@@ -32,9 +32,17 @@ kind_label(::Type{ReflectorPressure{PhysicalReflectorPressure}}) = "reflector_pr
 kind_label(::Type{ReflectorPressure{EffectiveOxygenPath}}) = "effective_oxygen_path_pressure"
 kind_label(::Type{ProfileMode}) = "profile_mode"
 kind_label(::Type{ArchivedOCOSubcolumn}) = "archived_oco_subcolumn"
-const CONTINUUM_PLACEMENTS = Dict("pre_ils" => BeforeILS(), "post_ils" => AfterILS())
-const FIT_SPACES = Dict("radiance" => RadianceSpace(), "log_radiance" => LogRadianceSpace())
-const EMISSION_PLANES = Dict("none" => NoEmission(), "apparent" => ApparentSIF(), "surface" => SurfaceSIF())
+# Recipe and product label of each window option; the lookup tables below are built from them.
+placement_name(::BeforeILS) = "pre_ils"
+placement_name(::AfterILS) = "post_ils"
+fit_space_name(::RadianceSpace) = "radiance"
+fit_space_name(::LogRadianceSpace) = "log_radiance"
+emission_name(::NoEmission) = "none"
+emission_name(::ApparentSIF) = "apparent"
+emission_name(::SurfaceSIF) = "surface"
+const CONTINUUM_PLACEMENTS = label_table(placement_name, (BeforeILS(), AfterILS()))
+const FIT_SPACES = label_table(fit_space_name, (RadianceSpace(), LogRadianceSpace()))
+const EMISSION_PLANES = label_table(emission_name, (NoEmission(), ApparentSIF(), SurfaceSIF()))
 const RESPONSE_SOURCES = Dict("prepared" => PreparedResponse(), "measured" => MeasuredResponse())
 const OPTICAL_PATHS = Dict("reflected_sun" => ReflectedSun(), "direct_sun" => DirectSun())
 const SOLVERS = Dict("safeguarded_gauss_newton" => OE.SafeguardedGaussNewton, "gauss_newton" => OE.GaussNewton)

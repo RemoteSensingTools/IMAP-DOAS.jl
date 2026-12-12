@@ -44,6 +44,7 @@ export RetrievalModel, Recipe, Window, State, Run, CPU, NVIDIA, DetectorConvolut
 
 # Numerical utilities and model components
 include("constants.jl")
+include("io/toml_fields.jl")
 include("model/providers.jl")
 include("spectroscopy/solar.jl")
 include("model/priors.jl")
@@ -73,7 +74,6 @@ include("io/writers/constants.jl")
 include("io/writers/product_types.jl")
 include("spectroscopy/optics_policies.jl")
 include("io/run_options.jl")
-include("io/toml_fields.jl")
 include("io/recipe_labels.jl")
 include("io/read_recipe.jl")
 include("model/oco_geometry.jl")

@@ -12,6 +12,15 @@ function required(table, key, path)
     end
 end
 
+"""
+    label_table(name, values)
+
+Recipe lookup table `label => value` built from the function that names each
+value in recipes and products, so every label is written in one place: the
+`name` method of its type. `values` keeps the order of the error message.
+"""
+label_table(name, values) = Dict(name(value) => value for value in values)
+
 function choice(options, key, path)
     get(options, key) do
         throw(ArgumentError("invalid $path = $(repr(key)); expected one of $(join(keys(options), ", "))"))

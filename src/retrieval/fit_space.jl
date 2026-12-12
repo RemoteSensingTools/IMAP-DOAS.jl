@@ -1,7 +1,5 @@
 # The likelihood transforms detector samples after convolution. Its weights
 # depend only on the measured radiance and stay fixed throughout the inversion.
-fit_space_name(::RadianceSpace) = "radiance"
-fit_space_name(::LogRadianceSpace) = "log_radiance"
 fit_measurements(::RadianceSpace,y,noise) = (;y,noise)
 function fit_measurements(::LogRadianceSpace,y,noise)
     positive = @. isfinite(y) && y > 0

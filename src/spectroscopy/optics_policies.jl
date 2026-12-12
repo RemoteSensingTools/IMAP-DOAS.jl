@@ -34,6 +34,6 @@ struct AllowTableNodes <: TableNodePolicy end
 
 const FLOAT32_TABLE_NODE_POLICIES = Dict("warn" => WarnTableNodes(), "error" => ErrorTableNodes(), "allow" => AllowTableNodes())
 
-const LAYER_OPTICS = Dict("full_layers" => FullLayerOptics(),
-                          "archived_absco_subcolumns" => ArchivedAbscoSubcolumnOptics(),
-                          "batched_layer_sums" => BatchedLayerOptics())
+"""Layer-optics policies accepted by the run key `layer_optics`."""
+const LAYER_OPTICS = label_table(layer_optics_name,
+                                 (FullLayerOptics(), ArchivedAbscoSubcolumnOptics(), BatchedLayerOptics()))

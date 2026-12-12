@@ -99,12 +99,13 @@ below_ceiling(reduced_chi2::Real, ceiling) = isinf(ceiling) || reduced_chi2 <= c
 below_ceiling(::Nothing, ceiling) = true
 
 """Name of a fit-acceptance policy in recipes and products."""
-acceptance_name(::ConvergedOnly) = "converged_only"
-acceptance_name(::DecrementBounded) = "decrement_bounded"
+acceptance_name(::Type{ConvergedOnly}) = "converged_only"
+acceptance_name(::Type{DecrementBounded}) = "decrement_bounded"
+acceptance_name(policy::Union{ConvergedOnly,DecrementBounded}) = acceptance_name(typeof(policy))
 acceptance_name(policy::ReducedChi2Ceiling) = acceptance_name(policy.policy)
 
 """Fit-acceptance policy constructors accepted by the recipe key `solver.acceptance`."""
-const FIT_ACCEPTANCES = Dict("converged_only"=>ConvergedOnly, "decrement_bounded"=>DecrementBounded)
+const FIT_ACCEPTANCES = label_table(acceptance_name, (ConvergedOnly, DecrementBounded))
 
 # Recipe keys of the policy's parameters, read from the `[solver]` table.
 acceptance_keys(::Type{ConvergedOnly}) = ()

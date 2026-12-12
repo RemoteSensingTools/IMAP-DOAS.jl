@@ -1,11 +1,5 @@
 # --- Product metadata --------------------------------------------------------
 
-placement_name(::BeforeILS) = "pre_ils"
-placement_name(::AfterILS) = "post_ils"
-emission_name(::NoEmission) = "none"
-emission_name(::ApparentSIF) = "apparent"
-emission_name(::SurfaceSIF) = "surface"
-
 """What a wavelength means for the continuum of a window, by placement and family."""
 continuum_frame(::BeforeILS,::PolynomialBasis) =
     "atmospheric-frame vacuum wavelength: the detector wavelength after the fitted shift, wavelength calibration and Doppler mapping"

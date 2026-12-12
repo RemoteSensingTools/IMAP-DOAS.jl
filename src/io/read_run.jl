@@ -156,10 +156,8 @@ function oco_input(table, directory, recipe)
     pixels,map_path,map_hash = detector_pixel_map(get(table,"detector_pixel_map",nothing),directory,recipe,ranges,footprints)
     quality = get(table,"detector_quality","strict")
     quality in ("strict","early_o2_spatial","oco_v42_4") || throw(ArgumentError("unknown oco.detector_quality: $quality"))
-    geometry = choice(Dict("plane_parallel"=>PlaneParallelAirMass(), "oco_v42_4"=>ArchivedOCOAirMass()),
-                      get(table,"geometry","plane_parallel"),"oco.geometry")
-    atmosphere = choice(Dict("hydrostatic"=>HydrostaticOCOAtmosphere(), "oco_v42_4"=>ArchivedOCOAtmosphere()),
-                        get(table,"atmosphere","hydrostatic"),"oco.atmosphere")
+    geometry = choice(OCO_GEOMETRIES,get(table,"geometry","plane_parallel"),"oco.geometry")
+    atmosphere = choice(OCO_ATMOSPHERES,get(table,"atmosphere","hydrostatic"),"oco.atmosphere")
     predecessor = prior_string(table,"continue_from","oco")
     continue_from = isnothing(predecessor) ? nothing : normpath(joinpath(directory,predecessor))
     input = OCOInput(path("l1b"),path("met"),native_indices(table,"frames"),footprints,
