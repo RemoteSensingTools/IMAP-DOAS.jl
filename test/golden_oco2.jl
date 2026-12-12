@@ -99,22 +99,3 @@ end
         end
     end
 end
-
-
-@testset "Prepared OCO sequence follows native frame metadata" begin
-    run = read_run(joinpath(@__DIR__,"..","examples","oco2","run.toml"))
-    mktempdir() do dir
-        renamed = joinpath(dir,"sequence.h5")
-        h5open(renamed,"w") do output
-            dst = create_group(output,"soundings")
-            h5open(run.scene) do input
-                for (key,frame) in zip(("1","2","10"),5305:5307)
-                    HDF5.copy_object(input,"soundings/00$frame",dst,key)
-                end
-            end
-        end
-        scenes = prepare(run.recipe,renamed)
-        @test [s.frame for s in scenes] == [5305,5306,5307]
-        @test scenes[1].sounding_id == 2025071511271934
-    end
-end

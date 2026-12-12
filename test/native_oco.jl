@@ -1,6 +1,14 @@
 # Standalone: julia --project=test test/native_oco.jl
+# Native OCO ingestion: L1B and Met read independently of the reader, measured
+# ILS operators, detector masks and pixel maps, chunked and walking retrievals,
+# and the sounding-identified product.
 # Set IMAP_OCO_L1B and IMAP_OCO_MET to replay frames 5305–5306, all eight
 # footprints of 58704a, against an independent read of its unmodified products.
+#
+# The native runs use the two recipe types the other native test files share:
+# a bounded independent shift and O₂ scale (`shift_oxygen_recipe!`, Float64),
+# which the batched solver fits, and the walking shift and water log scale
+# (`walking_water_recipe!`, Float32, as in native_sequence_checkpoint.jl).
 module NativeOCOCheck
 using HDF5: h5open, attributes, API
 import IMAPDOAS as I
@@ -11,45 +19,43 @@ using Printf: @sprintf
 using Test
 import JET
 import TOML
+isdefined(Main, :TestFixtures) || Base.include(Main, joinpath(@__DIR__, "fixtures.jl"))
+using Main.TestFixtures
 
-@testset "Measured ILS weights on contiguous detector intervals" begin
-    for T in (Float32,Float64)
-        λ, d = T.(1:5), T[2,3]
-        R = sparse(T[0.25 0.8 -0.05 0 0; 0 0.4 0.6 0 0])
-        x = reshape(T.(1:10),5,2)
-        y = zeros(T,2,2)
-        op = I.backend_response(I.CPU(),I.MeasuredResponse(),R,λ,d)
-        @test op isa InstrumentOperator.CompactVariableKernelInstrument
-        @test I.convolve_response!(y,op,x) ≈ R*x
-        @test I.backend_response(I.CPU(),I.PreparedResponse(),R,λ,d) === R
-        @test_throws DimensionMismatch I.backend_response(I.CPU(),I.MeasuredResponse(),R,λ,d[1:1])
-        R[1,1] = T(0.1)
-        next = I.backend_response(I.CPU(),I.MeasuredResponse(),R,λ,d)
-        @test I.convolve_response!(y,next,x) ≈ R*x
-    end
+function check_measured_ils(::Type{T}) where T
+    λ, d = T.(1:5), T[2,3]
+    R = sparse(T[0.25 0.8 -0.05 0 0; 0 0.4 0.6 0 0])
+    x = reshape(T.(1:10),5,2)
+    y = zeros(T,2,2)
+    op = I.backend_response(I.CPU(),I.MeasuredResponse(),R,λ,d)
+    @test op isa InstrumentOperator.CompactVariableKernelInstrument
+    @test I.convolve_response!(y,op,x) ≈ R*x
+    @test I.backend_response(I.CPU(),I.PreparedResponse(),R,λ,d) === R
+    @test_throws DimensionMismatch I.backend_response(I.CPU(),I.MeasuredResponse(),R,λ,d[1:1])
+    R[1,1] = T(0.1)
+    next = I.backend_response(I.CPU(),I.MeasuredResponse(),R,λ,d)
+    @test I.convolve_response!(y,next,x) ≈ R*x
+    # The editable design keeps one type: compact on contiguous rows, sparse otherwise.
+    R = sparse(T[0.25 0.75 0 0 0; 0 0.4 0.6 0 0])
+    instrument = I.MeasuredResponse()
+    compact = @inferred I.design_response(I.CPU(),instrument,R,λ,d)
+    @test compact.operator isa InstrumentOperator.CompactVariableKernelInstrument
+    @test I.convolve_response!(y,compact,x) ≈ R*x
+    R[1,1] = T(0.125)
+    R[1,4] = T(0.125)
+    fallback = @inferred I.design_response(I.CPU(),instrument,R,λ,d)
+    @test typeof(fallback) === typeof(compact)
+    @test fallback.operator === R
+    @test I.convolve_response!(y,fallback,x) == R*x
+end
+
+@testset "Measured ILS: compact kernel on contiguous detector intervals, sparse otherwise" begin
+    check_measured_ils(Float64)
+    extended_tests(() -> check_measured_ils(Float32))
     # A duplicate plus a hole has the same first/last indices and count as
     # a contiguous row. Keep its original sparse multiplication semantics.
     R = SparseMatrixCSC(1,4,[1,2,4,4,5],[1,1,1,1],[0.1,0.2,0.3,0.4])
     @test I.backend_response(I.CPU(),I.MeasuredResponse(),R,collect(1.0:4.0),[2.0]) === R
-end
-
-@testset "Editable measured ILS design selects compact and sparse convolution" begin
-    for T in (Float32,Float64)
-        λ, d = T.(1:5), T[2,3]
-        R = sparse(T[0.25 0.75 0 0 0; 0 0.4 0.6 0 0])
-        instrument = I.MeasuredResponse()
-        x = reshape(T.(1:10),5,2)
-        y = zeros(T,2,2)
-        compact = @inferred I.design_response(I.CPU(),instrument,R,λ,d)
-        @test compact.operator isa InstrumentOperator.CompactVariableKernelInstrument
-        @test I.convolve_response!(y,compact,x) ≈ R*x
-        R[1,1] = T(0.125)
-        R[1,4] = T(0.125)
-        fallback = @inferred I.design_response(I.CPU(),instrument,R,λ,d)
-        @test typeof(fallback) === typeof(compact)
-        @test fallback.operator === R
-        @test I.convolve_response!(y,fallback,x) == R*x
-    end
 end
 
 @testset "Bounded lifetime of native worker results" begin
@@ -81,14 +87,15 @@ end
     @test finished[] == 3
 end
 
-isdefined(Main, :TestFixtures) || Base.include(Main, joinpath(@__DIR__, "fixtures.jl"))
-using Main.TestFixtures
-
-function write_run(dir, l1, met, frames, fps; atmosphere=nothing, workers=nothing)
+# A native run of `recipe_files` with the bounded shift and O₂ scale, or with
+# the walking shift and water (`walking`, Float32).
+function write_run(dir, l1, met, frames, fps; atmosphere=nothing, workers=nothing, walking=false)
     recipe_files(dir)
+    walking ? walking_water_recipe!(dir) : shift_oxygen_recipe!(dir)
     config = Dict("run_version"=>1, "recipe"=>"science.toml", "output"=>"out.h5",
         "oco"=>Dict("l1b"=>l1, "met"=>met, "frames"=>frames,"footprints"=>fps,
                     "grid_step_nm"=>0.002,"pixel_ranges"=>Dict("a"=>[780,833])))
+    walking && (config["precision"] = "Float32")
     isnothing(atmosphere) || (config["oco"]["atmosphere"] = atmosphere)
     isnothing(workers) || (config["oco"]["workers"] = workers)
     path = joinpath(dir,"run.toml")
@@ -185,21 +192,16 @@ function compare_heritage(scenes)
     end
 end
 
-function replay(directory,l1,met,frames,footprints; heritage=false, walk=false)
-    run = write_run(directory,l1,met,frames,footprints; workers=walk ? 2 : nothing)
-    if walk
-        recipe = TOML.parsefile(run.recipe_path)
-        recipe["windows"]["a"]["states"] = ["shift"]
-        recipe["states"] = Dict("shift"=>Dict("kind"=>"shift","mean"=>0,"sigma"=>1,
-            "lower"=>-20,"upper"=>20,"walk_sigma"=>0.3))
-        open(io -> TOML.print(io,recipe),run.recipe_path,"w")
-        run = read_run(joinpath(directory,"run.toml"))
-    end
+# `typed`: inference and JET checks of the prepared scenes and the batch.
+# A walking run checks the serial walk against the product and the typed model;
+# the independent read of `check_scene` checks the Float64 fields of the other runs.
+function replay(directory,l1,met,frames,footprints; heritage=false, walk=false, typed=false)
+    run = write_run(directory,l1,met,frames,footprints; workers=walk ? 2 : nothing, walking=walk)
     scenes = prepare(run)
     @test length(scenes) == length(frames)*length(footprints)
     @test [(s.frame,s.footprint) for s in scenes] == [(t,fp) for t in sort(frames) for fp in sort(footprints)]
     serial = walk ? I.retrieve_batch(run.recipe,scenes) : nothing
-    if !walk && !heritage
+    if typed
         # The offline granule includes a hard L1 rejection at frame 2, footprint 8.
         inferred = Base.infer_return_type(prepare,Tuple{typeof(run)})
         @test inferred !== Union{} && inferred <: Vector{<:I.SpectralScene}
@@ -211,19 +213,20 @@ function replay(directory,l1,met,frames,footprints; heritage=false, walk=false)
     end
     if walk
         @test count(results -> !isempty(results) && only(only(results).fits).used_previous,serial) >= 2
-    end
-    h5open(l1) do h
-        h5open(met) do m
-            metids = if haskey(m,"SoundingGeometry/sounding_id")
-                read(m["SoundingGeometry/sounding_id"])
-            else
-                # Read YYMMDDHH and MMSScc as a canonical decimal ID independently.
-                map(read(m["SoundingGeometry_sounding_id_Date"]),read(m["SoundingGeometry_sounding_id_Time"])) do date,time
-                    parse(Int64, @sprintf("20%08d%06d",date,time))
+    else
+        h5open(l1) do h
+            h5open(met) do m
+                metids = if haskey(m,"SoundingGeometry/sounding_id")
+                    read(m["SoundingGeometry/sounding_id"])
+                else
+                    # Read YYMMDDHH and MMSScc as a canonical decimal ID independently.
+                    map(read(m["SoundingGeometry_sounding_id_Date"]),read(m["SoundingGeometry_sounding_id_Time"])) do date,time
+                        parse(Int64, @sprintf("20%08d%06d",date,time))
+                    end
                 end
-            end
-            for scene in scenes
-                check_scene(scene,h,m,metids)
+                for scene in scenes
+                    check_scene(scene,h,m,metids)
+                end
             end
         end
     end
@@ -232,7 +235,7 @@ function replay(directory,l1,met,frames,footprints; heritage=false, walk=false)
         # Reuse the selected native observations and compare this typed run to the serial TOML fits.
         r = run.recipe
         model = I.RetrievalModel((r.windows...,r.states...);spectroscopy=r.spectroscopy,solar=r.solar,algorithm=r.algorithm)
-        run = I.Run(model;scene=run.scene,output=run.output)
+        run = I.Run(model;scene=run.scene,output=run.output,precision=run.precision)
     end
     h5open(run_retrieval(run)) do h
         attrs = attributes(h)
@@ -269,7 +272,7 @@ function replay(directory,l1,met,frames,footprints; heritage=false, walk=false)
     end
 end
 
-@testset "Cached native ILS yields independent normalized scene responses" begin
+@testset "Native ILS responses: cached, dense and sparse HDF5" begin
     matrix = [0.25 0.75; 0.6 0.4]
     cached = Dict("response"=>I.NormalizedILS(matrix))
     a = I.response(cached,2,2,Float64)
@@ -278,6 +281,81 @@ end
     @test matrix[1,1] == 0.25 && b == Float32.(matrix)
     @test_throws DimensionMismatch I.response(cached,1,2,Float64)
     @test_throws ArgumentError I.NormalizedILS(2matrix)
+    mktempdir() do dir
+        h5open(joinpath(dir,"ils.h5"),"w") do file
+            A = [0.25 0.75; 0.6 0.4]
+            R = sparse(A)
+            file["sparse/response/colptr"] = R.colptr
+            file["sparse/response/rowval"] = R.rowval
+            file["sparse/response/nzval"] = R.nzval
+            file["dense/response"] = A
+            file["bad/response"] = vec(A)
+            count_open() = API.h5f_get_obj_count(file,API.H5F_OBJ_LOCAL | API.H5F_OBJ_ALL)
+            for T in comparison_precisions(), key in ("dense","sparse","bad")
+                parent = file[key]
+                try
+                    before = count_open()
+                    if key == "bad"
+                        @test_throws DimensionMismatch I.response(parent,2,2,T)
+                    else
+                        matrix = I.response(parent,2,2,T)
+                        @test matrix == T.(A)
+                        @test matrix isa (key == "dense" ? Matrix{T} : SparseMatrixCSC{T,Int})
+                    end
+                    @test count_open() <= before
+                finally
+                    close(parent)
+                end
+            end
+        end
+    end
+end
+
+function check_streaming(job,::Type{T}) where T
+    window(s) = only(only(s.groups))
+    run = I.Run(job.recipe,job.recipe_path,job.scene,job.output,I.CPU(),T)
+    baseline = prepare(run)
+    cached = I.SpectralScene[]
+    prepared_count = Ref(0)
+    function measure(f,stage)
+        stage === :prepare_instrument_operator && (prepared_count[] += 1)
+        return f()
+    end
+    I.visit_scenes(s -> push!(cached,s),run,run.scene;cache_instrument_response=true,measure)
+    @test prepared_count[] == 2
+    @test getfield.(cached,:sounding_id) == getfield.(baseline,:sounding_id)
+    a,b,c,d = window.(cached)
+    @test a.response === c.response && b.response === d.response && a.response !== b.response
+    @test a.response.matrix !== b.response.matrix && a.response.operator !== b.response.operator
+    @test a.detector_nm != b.detector_nm
+    @test a.telluric_offset_nm != c.telluric_offset_nm && a.absorption_wavelength_nm !== c.absorption_wavelength_nm && a.coefficients !== c.coefficients
+    @test !isfinite(c.noise[findfirst(==(808),c.pixel),1])
+    @test eltype(a.response.operator.weights) === T
+    for (normal,streamed) in zip(window.(baseline),window.(cached))
+        @test streamed.response.matrix == normal.response
+        @test isequal(streamed.noise,normal.noise)
+        @test eltype(streamed.response.matrix) === T
+        @test I.backend_response(I.CPU(),streamed) === streamed.response.operator
+        @test I.design_response(I.CPU(),streamed) === streamed.response.operator
+        R = I.backend_response(I.CPU(),normal)
+        spectra = hcat(ones(T,length(normal.λ)),normal.λ,T.(sin.(normal.λ)))
+        reference = zeros(T,length(normal.detector_offset_nm),size(spectra,2))
+        actual = similar(reference)
+        I.convolve_response!(reference,R,spectra)
+        I.convolve_response!(actual,streamed.response.operator,spectra)
+        @test isequal(reference,actual)
+    end
+    @test isequal(I.retrieve_batch(run.recipe,cached),I.retrieve_batch(run.recipe,baseline))
+    editable,_,other,_ = window.(baseline)
+    @test editable.response !== other.response
+    original = first(nonzeros(editable.response))
+    nonzeros(editable.response)[1] = original + T(0.25)
+    @test first(nonzeros(other.response)) === original
+    @test first(nonzeros(a.response.matrix)) === original
+    op = I.design_response(I.CPU(),editable)
+    y = zeros(T,length(editable.detector_offset_nm),1)
+    x = ones(T,length(editable.λ),1)
+    @test I.convolve_response!(y,op,x) ≈ editable.response*x
 end
 
 @testset "Streaming retrieval reuses the exact footprint response" begin
@@ -286,55 +364,8 @@ end
         ids = offline_l1(l1)
         offline_met(met,ids;reduced=true)
         job = write_run(dir,l1,met,[1,2],[1,2];workers=2)
-        window(s) = only(only(s.groups))
-        operators = Any[]
-        for T in (Float32,Float64)
-            run = I.Run(job.recipe,job.recipe_path,job.scene,job.output,I.CPU(),T)
-            baseline = prepare(run)
-            cached = I.SpectralScene[]
-            prepared_count = Ref(0)
-            function measure(f,stage)
-                stage === :prepare_instrument_operator && (prepared_count[] += 1)
-                return f()
-            end
-            I.visit_scenes(s -> push!(cached,s),run,run.scene;cache_instrument_response=true,measure)
-            @test prepared_count[] == 2
-            @test getfield.(cached,:sounding_id) == getfield.(baseline,:sounding_id)
-            a,b,c,d = window.(cached)
-            @test a.response === c.response && b.response === d.response && a.response !== b.response
-            @test a.response.matrix !== b.response.matrix && a.response.operator !== b.response.operator
-            @test a.detector_nm != b.detector_nm
-            @test a.telluric_offset_nm != c.telluric_offset_nm && a.absorption_wavelength_nm !== c.absorption_wavelength_nm && a.coefficients !== c.coefficients
-            @test !isfinite(c.noise[findfirst(==(808),c.pixel),1])
-            push!(operators,a.response.operator)
-            for (normal,streamed) in zip(window.(baseline),window.(cached))
-                @test streamed.response.matrix == normal.response
-                @test isequal(streamed.noise,normal.noise)
-                @test eltype(streamed.response.matrix) === T
-                @test I.backend_response(I.CPU(),streamed) === streamed.response.operator
-                @test I.design_response(I.CPU(),streamed) === streamed.response.operator
-                R = I.backend_response(I.CPU(),normal)
-                spectra = hcat(ones(T,length(normal.λ)),normal.λ,T.(sin.(normal.λ)))
-                reference = zeros(T,length(normal.detector_offset_nm),size(spectra,2))
-                actual = similar(reference)
-                I.convolve_response!(reference,R,spectra)
-                I.convolve_response!(actual,streamed.response.operator,spectra)
-                @test isequal(reference,actual)
-            end
-            @test isequal(I.retrieve_batch(run.recipe,cached),I.retrieve_batch(run.recipe,baseline))
-            editable,_,other,_ = window.(baseline)
-            @test editable.response !== other.response
-            original = first(nonzeros(editable.response))
-            nonzeros(editable.response)[1] = original + T(0.25)
-            @test first(nonzeros(other.response)) === original
-            @test first(nonzeros(a.response.matrix)) === original
-            op = I.design_response(I.CPU(),editable)
-            y = zeros(T,length(editable.detector_offset_nm),1)
-            x = ones(T,length(editable.λ),1)
-            @test I.convolve_response!(y,op,x) ≈ editable.response*x
-        end
-        @test eltype(operators[1].weights) === Float32
-        @test eltype(operators[2].weights) === Float64
+        check_streaming(job,Float64)
+        extended_tests(() -> check_streaming(job,Float32))
     end
 end
 
@@ -343,13 +374,8 @@ end
         l1,met = joinpath(dir,"obs.h5"),joinpath(dir,"met.nc4")
         ids = offline_l1(l1;frames=3)
         offline_met(met,ids;reduced=true)
+        # The bounded independent shift and O₂ scale make each sounding a nonlinear fit.
         job = write_run(dir,l1,met,[1,2,3],collect(1:8);workers=2)
-        # A bounded independent shift makes each sounding a nonlinear fit.
-        recipe = TOML.parsefile(job.recipe_path)
-        recipe["windows"]["a"]["states"] = ["shift"]
-        recipe["states"] = Dict("shift"=>Dict("kind"=>"shift","mean"=>0,"sigma"=>1,"lower"=>-20,"upper"=>20))
-        open(io -> TOML.print(io,recipe),job.recipe_path,"w")
-        job = read_run(joinpath(dir,"run.toml"))
         @test job.sounding_batch_size == I.CPU_SOUNDING_BATCH_SIZE
         stages = Dict{Symbol,Int}()
         guard = ReentrantLock()
@@ -389,12 +415,10 @@ end
             end
         end
         # A walking prior keeps acquisition order whatever batch size is requested.
-        recipe["states"]["shift"]["walk_sigma"] = 0.3
-        open(io -> TOML.print(io,recipe),job.recipe_path,"w")
-        walking = read_run(joinpath(dir,"run.toml"))
+        walking = write_run(dir,l1,met,[1,2,3],collect(1:8);workers=2,walking=true)
         empty!(stages)
         walked = map((1,2)) do batch
-            run = I.Run(walking.recipe,walking.recipe_path,walking.scene,joinpath(dir,"walk$batch.h5"),I.CPU(),Float64,
+            run = I.Run(walking.recipe,walking.recipe_path,walking.scene,joinpath(dir,"walk$batch.h5"),I.CPU(),walking.precision,
                         walking.fire_sounding_ids,walking.layer_optics,batch)
             run_retrieval(run;measure)
         end
@@ -425,56 +449,59 @@ function fixture_native_window(recipe,input,window,detector,band,atmosphere,geom
     NativeExtension.native_window_input(recipe,input,window,detector,band,atmosphere,geometry,metadata;precision=T)
 end
 
+function check_native_optics(job,::Type{T}) where T
+    extension = NativeExtension
+    run = I.Run(job.recipe,job.recipe_path,job.scene,job.output,I.CPU(),T)
+    extension.with_oco(run.scene) do orbit
+        atmosphere = run.scene.atmosphere
+        JET.@test_opt target_modules=(I,extension) skip_noncompileable_calls=false extension.native_band(orbit,1,1,1)
+        JET.@test_opt target_modules=(I,extension) skip_noncompileable_calls=false extension.native_profile(orbit,1,1;atmosphere)
+        obs = extension.native_coordinates(orbit,1,1)
+        cache = extension.native_detector_cache(T,Val(false))
+        window = only(run.recipe.windows)
+        metadata = extension.native_window_metadata(run.recipe,run.scene,window;typed_gas_maps=true)
+        raw = only(extension.native_windows(run.recipe,run.scene,orbit,obs,cache,(metadata,);precision=T))
+        @test eltype(I.response_input(raw).matrix) === T
+        @test !I.has_sample(raw,:spike_eof_score)
+
+        detector = cache[(1,window.id)]
+        band = extension.native_band(orbit,detector.number,1,1)
+        band_type = extension.NativeBand{eltype(band.flags)}
+        profile = extension.native_profile(orbit,1,1;band=detector.number,atmosphere)
+        atm = extension.normalize_native_atmosphere(extension.native_atmosphere(atmosphere,profile,obs))
+        geometry = extension.native_geometry(obs,run.scene.geometry)
+        score = collect(eachindex(band.radiance)) ./ 1000
+        missing_spike = convert(band_type,band)
+        present_spike = convert(band_type,merge(band,(;spike=score)))
+        args = (run.recipe,run.scene,window,detector,missing_spike,atm,geometry,metadata,T)
+        JET.test_opt(fixture_native_window,Tuple{map(Core.Typeof,args)...};
+            target_modules=(I,extension),skip_noncompileable_calls=false)
+        absent = fixture_native_window(args...)
+        present = fixture_native_window(run.recipe,run.scene,window,detector,present_spike,atm,geometry,metadata,T)
+        @test typeof(absent) === typeof(raw) === typeof(present)
+        @test !I.has_sample(absent,:spike_eof_score)
+        @test I.sample(present,:spike_eof_score) == score[detector.pixels]
+    end
+    optical_depth = Ref{Any}(nothing)
+    function capture(f,stage)
+        stage === :layer_spectroscopy && (optical_depth[] = f)
+        return f()
+    end
+    I.visit_scenes(identity,run,run.scene;measure=capture,cache_instrument_response=true)
+    evaluate = optical_depth[]
+    @test evaluate !== nothing
+    @test (@inferred evaluate()) isa Matrix{T}
+    JET.@test_opt target_modules=(I,) skip_noncompileable_calls=false evaluate()
+end
+
 @testset "Concrete native optics inputs" begin
     mktempdir() do dir
         l1,met = joinpath(dir,"obs.h5"),joinpath(dir,"met.nc4")
         ids = offline_l1(l1)
         offline_met(met,ids;reduced=true)
         job = write_run(dir,l1,met,[1],[1];workers=1)
-        extension = NativeExtension
-        for T in (Float32,Float64)
-            run = I.Run(job.recipe,job.recipe_path,job.scene,job.output,I.CPU(),T)
-            extension.with_oco(run.scene) do orbit
-                atmosphere = run.scene.atmosphere
-                JET.@test_opt target_modules=(I,extension) skip_noncompileable_calls=false extension.native_band(orbit,1,1,1)
-                JET.@test_opt target_modules=(I,extension) skip_noncompileable_calls=false extension.native_profile(orbit,1,1;atmosphere)
-                obs = extension.native_coordinates(orbit,1,1)
-                cache = extension.native_detector_cache(T,Val(false))
-                window = only(run.recipe.windows)
-                metadata = extension.native_window_metadata(run.recipe,run.scene,window;typed_gas_maps=true)
-                raw = only(extension.native_windows(run.recipe,run.scene,orbit,obs,cache,(metadata,);precision=T))
-                @test eltype(I.response_input(raw).matrix) === T
-                @test !I.has_sample(raw,:spike_eof_score)
-
-                detector = cache[(1,window.id)]
-                band = extension.native_band(orbit,detector.number,1,1)
-                band_type = extension.NativeBand{eltype(band.flags)}
-                profile = extension.native_profile(orbit,1,1;band=detector.number,atmosphere)
-                atm = extension.normalize_native_atmosphere(extension.native_atmosphere(atmosphere,profile,obs))
-                geometry = extension.native_geometry(obs,run.scene.geometry)
-                score = collect(eachindex(band.radiance)) ./ 1000
-                missing_spike = convert(band_type,band)
-                present_spike = convert(band_type,merge(band,(;spike=score)))
-                args = (run.recipe,run.scene,window,detector,missing_spike,atm,geometry,metadata,T)
-                JET.test_opt(fixture_native_window,Tuple{map(Core.Typeof,args)...};
-                    target_modules=(I,extension),skip_noncompileable_calls=false)
-                absent = fixture_native_window(args...)
-                present = fixture_native_window(run.recipe,run.scene,window,detector,present_spike,atm,geometry,metadata,T)
-                @test typeof(absent) === typeof(raw) === typeof(present)
-                @test !I.has_sample(absent,:spike_eof_score)
-                @test I.sample(present,:spike_eof_score) == score[detector.pixels]
-            end
-            optical_depth = Ref{Any}(nothing)
-            function capture(f,stage)
-                stage === :layer_spectroscopy && (optical_depth[] = f)
-                return f()
-            end
-            I.visit_scenes(identity,run,run.scene;measure=capture,cache_instrument_response=true)
-            evaluate = optical_depth[]
-            @test evaluate !== nothing
-            @test (@inferred evaluate()) isa Matrix{T}
-            JET.@test_opt target_modules=(I,) skip_noncompileable_calls=false evaluate()
-        end
+        check_native_optics(job,Float64)
+        extended_tests(() -> check_native_optics(job,Float32))
     end
 end
 
@@ -558,37 +585,6 @@ end
     @test get(() -> :absent,raw,"spike_eof_score") === :absent
     @test !haskey(raw,"spike_eof_score")
     @test I.prepared_doppler_factors(raw,1) == I.prepared_doppler_factors(baseline,1)
-end
-
-@testset "HDF5 sparse and dense instrument responses" begin
-    mktempdir() do dir
-        h5open(joinpath(dir,"ils.h5"),"w") do file
-            A = [0.25 0.75; 0.6 0.4]
-            R = sparse(A)
-            file["sparse/response/colptr"] = R.colptr
-            file["sparse/response/rowval"] = R.rowval
-            file["sparse/response/nzval"] = R.nzval
-            file["dense/response"] = A
-            file["bad/response"] = vec(A)
-            count_open() = API.h5f_get_obj_count(file,API.H5F_OBJ_LOCAL | API.H5F_OBJ_ALL)
-            for T in (Float32,Float64), key in ("dense","sparse","bad")
-                parent = file[key]
-                try
-                    before = count_open()
-                    if key == "bad"
-                        @test_throws DimensionMismatch I.response(parent,2,2,T)
-                    else
-                        matrix = I.response(parent,2,2,T)
-                        @test matrix == T.(A)
-                        @test matrix isa (key == "dense" ? Matrix{T} : SparseMatrixCSC{T,Int})
-                    end
-                    @test count_open() <= before
-                finally
-                    close(parent)
-                end
-            end
-        end
-    end
 end
 
 @testset "Band-specific L1B radiance quality bits" begin
@@ -706,6 +702,7 @@ end
             h["Meteorology_vector_pressure_levels_met"][1:2,:,:] = repeat(reshape([1.5,2.635],2,1,1),1,size(ids)...)
         end
         write_run(dir,l1,met,[1],[1,7];atmosphere="oco_v42_4")
+        recipe_files(dir)  # the fixed-O₂ recipe, with the water subcolumns below
         science = joinpath(dir,"science.toml")
         recipe = TOML.parsefile(science)
         recipe["spectroscopy"]["H2O"] = Dict("source"=>"hitran","file"=>"water.par","edition"=>"HITRAN2024")
@@ -753,6 +750,7 @@ end
                 end
             end
         end
+        # The fit of the archived water subcolumns, and its provenance in the product.
         h5open(run_retrieval(run)) do h
             @test read(attributes(h)["oco_atmosphere"]) == "oco_v42_4"
             @test TOML.parse(read(attributes(h)["oco_settings_toml"]))["atmosphere"] == "oco_v42_4"
@@ -782,9 +780,9 @@ end
         config["fire"] = Dict("sounding_ids"=>[ids[1,1]])
         window = recipe["windows"]["a"]
         window["range_nm"] = [769.75,770.20]
-        window["states"] = ["shift"]
         window["spike_eof"] = Dict("protected_pixels"=>[789,800])
-        recipe["states"] = Dict("shift"=>Dict("kind"=>"shift","mean"=>0,"sigma"=>5,"lower"=>-20,"upper"=>12))
+        # Asymmetric shift bounds set the spectral support below.
+        merge!(recipe["states"]["shift"],Dict("sigma"=>5,"lower"=>-20,"upper"=>12))
         writetoml(path,data) = open(io -> TOML.print(io,data),path,"w")
         writetoml(science,recipe)
         filtered = prepare(read_run(run_path))
@@ -853,7 +851,8 @@ end
             @test first(w.solar_wavelength_nm)+w.center_nm ≈ (lo-0.020)/only(w.solar_to_instrument_doppler_factor) - padding atol=1e-10
             @test last(w.solar_wavelength_nm)+w.center_nm ≈ (hi+0.012)/only(w.solar_to_instrument_doppler_factor) + padding atol=1e-10
         end
-        h5open(run_retrieval(run)) do out
+        # The product checks need no fire fit; native_sequence_checkpoint.jl fits native fire soundings.
+        h5open(run_retrieval(I.with_fields(run;fire_sounding_ids=Int64[]))) do out
             @test read(attributes(out["soundings/1"])["quality_flag"]) == UInt64(1)<<34
             fit = out["soundings/1/a/1"]
             @test read(fit["detector_pixel"]) == collect(780:833)
@@ -917,8 +916,11 @@ end
             subdir = mkdir(joinpath(d,kind))
             met = joinpath(subdir,"met.nc4")
             offline_met(met,ids;reduced)
-            # Four threads would overlap a footprint across frames without the worker limit.
-            replay(subdir,l1,met,[1,2],reduced ? collect(1:8) : [1,3,8];walk=!reduced)
+            replay(subdir,l1,met,[1,2],reduced ? collect(1:8) : [1,3,8];typed=reduced)
+            if reduced
+                # Four threads would overlap a footprint across frames without the worker limit.
+                replay(mkdir(joinpath(d,"walking")),l1,met,[1,2],[1,3,8];walk=true)
+            end
         end
         for (invalid,message) in ((:duplicate,"duplicate Met sounding ID"),(:absent,"absent from Met"))
             subdir = mkdir(joinpath(d,string(invalid)))

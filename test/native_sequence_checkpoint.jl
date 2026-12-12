@@ -102,7 +102,8 @@ using Main.TestFixtures
         @test trace(second_part,1,2).sigma ≈ hypot(trace(first_part,1,1).posterior_sigma,0.25)
         @test trace(third_part,8,3).sequence_status == "frame_gap"  # first resumed fit follows an invalid segment
         @test trace(last_part,1,4).sequence_status == "previous_rejected"
-        @test trace(last_part,1,5).sequence_status == "fire_change"
+        @test trace(last_part,1,5).sequence_status == "fire_change"  # into the fire sounding
+        @test trace(last_part,1,6).sequence_status == "fire_change"  # and out of it
         @test trace(last_part,1,8).sequence_status == "frame_gap"
         water_anchor(fp,frame) = only(only(only(s.groups for s in initial if s.sounding_id == ids[fp,frame]))).h2o_anchor_kg_m2
         first_anchor, second_anchor = water_anchor(1,1), water_anchor(1,2)

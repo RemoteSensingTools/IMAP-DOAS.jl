@@ -1,4 +1,6 @@
 using Test, IMAPDOAS, HDF5, LinearAlgebra
+isdefined(Main, :TestFixtures) || Base.include(Main, joinpath(@__DIR__, "fixtures.jl"))
+using Main.TestFixtures
 
 @testset "Prepared file fields keep precision and ownership" begin
     IM = IMAPDOAS
@@ -33,7 +35,7 @@ using Test, IMAPDOAS, HDF5, LinearAlgebra
 end
 
 @testset "Sum selected signed layer depths in place" begin
-    for T in (Float32,Float64)
+    for T in comparison_precisions()
         depth = T[0.1 -0.2 0.3; 0.4 0.5 -0.6]
         out = fill(T(NaN),2)
         for selected in (trues(3),BitVector([true,false,true]),falses(3))
@@ -85,5 +87,24 @@ end
                 close(node)
             end
         end
+    end
+end
+
+# Group keys "1", "2", "10" sort as text; the soundings follow their frame metadata.
+@testset "Prepared scene files order soundings by frame metadata" begin
+    run = read_run(joinpath(@__DIR__,"..","examples","oco2","run.toml"))
+    mktempdir() do dir
+        renamed = joinpath(dir,"sequence.h5")
+        h5open(renamed,"w") do output
+            dst = create_group(output,"soundings")
+            h5open(run.scene) do input
+                for (key,frame) in zip(("1","2","10"),5305:5307)
+                    HDF5.copy_object(input,"soundings/00$frame",dst,key)
+                end
+            end
+        end
+        scenes = prepare(run.recipe,renamed)
+        @test [s.frame for s in scenes] == [5305,5306,5307]
+        @test scenes[1].sounding_id == 2025071511271934
     end
 end

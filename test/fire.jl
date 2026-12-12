@@ -75,16 +75,3 @@ using Test, IMAPDOAS, HDF5, LinearAlgebra
         @test_throws "is_fire must be 0 or 1" prepare(run)
     end
 end
-
-@testset "Adjacent shift priors reset on a fire transition" begin
-    base = read_run(joinpath(@__DIR__,"..","examples","oco2","run.toml"))
-    frames = prepare(base.recipe,base.scene;fire_sounding_ids=Set([2025071511271974]))
-    results = retrieve_batch(base.recipe,frames[1:4])
-    @test [s.is_fire for s in frames[1:4]] == [false,true,false,false]
-    for (i,grouped) in enumerate(results), group in grouped
-        fit = only(group.fits)
-        @test fit.used_previous == (i==4)
-        @test only(fit.sif_products).requested
-        @test only(fit.sif_products).usable == (i!=2)
-    end
-end
