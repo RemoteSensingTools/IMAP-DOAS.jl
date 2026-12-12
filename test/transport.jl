@@ -114,29 +114,33 @@ function check_transport(backend)
                 @test simulate(scene,coefficients,[s];sounding=j) ≈ measured[:,j] atol=2e-13
                 @test simulate(scene,zeros(4),[s+0.1];sounding=j) ≈ reference(s+0.1,zeros(4),j) atol=2e-13
             end
-            fits = only(retrieve(model,scene;backend)).fits
-            for (j,fit) in pairs(fits)
-                @test fit.status === :converged
-                @test fit.names == ["slab.P0","slab.P1","slab.P2","slab.sif","upper"]
-                @test fit.state ≈ [coefficients;truth[j]] atol=2e-5
-                @test maximum(abs,fit.residual) < 0.01noise
-                s,c = fit.state[end],fit.state[1:4]
-                baseline = reference(s,zeros(4),j)
-                linear = hcat((reference(s,delta,j) - baseline for delta in eachcol(Matrix(1.0I,4,4)))...)
-                derivative = (reference(s+1e-5,c,j) - reference(s-1e-5,c,j)) / 2e-5
-                J = hcat(linear,derivative) ./ noise
-                cov = inv(Symmetric(J' * J + Diagonal([0.,0.,0.,0.,inv(0.35^2)])))
-                @test fit.covariance ≈ cov rtol=3e-6
-            end
-            if backend isa CPU && placement isa BeforeILS
-                run = Run(model;scene=input,output=joinpath(dir,"fit.h5"))
-                h5open(run_retrieval(run)) do file
-                    @test read(attributes(file)["radiative_transfer"]) == "analytic_slab"
-                    # Prepared transport has no analytic window Jacobian.
-                    @test read(attributes(file)["nonlinear_jacobian_requested"]) == "analytic"
-                    @test read(attributes(file)["nonlinear_jacobian"]) == "finite_difference"
-                    @test read(attributes(file)["nonlinear_jacobian_finite_difference_reason"]) ==
-                          "no analytic derivative for radiative_transfer analytic_slab"
+            # The placement changes only the forward model checked above; the
+            # retrieval and the run output are checked with one placement.
+            if placement isa BeforeILS
+                fits = only(retrieve(model,scene;backend)).fits
+                for (j,fit) in pairs(fits)
+                    @test fit.status === :converged
+                    @test fit.names == ["slab.P0","slab.P1","slab.P2","slab.sif","upper"]
+                    @test fit.state ≈ [coefficients;truth[j]] atol=2e-5
+                    @test maximum(abs,fit.residual) < 0.01noise
+                    s,c = fit.state[end],fit.state[1:4]
+                    baseline = reference(s,zeros(4),j)
+                    linear = hcat((reference(s,delta,j) - baseline for delta in eachcol(Matrix(1.0I,4,4)))...)
+                    derivative = (reference(s+1e-5,c,j) - reference(s-1e-5,c,j)) / 2e-5
+                    J = hcat(linear,derivative) ./ noise
+                    cov = inv(Symmetric(J' * J + Diagonal([0.,0.,0.,0.,inv(0.35^2)])))
+                    @test fit.covariance ≈ cov rtol=3e-6
+                end
+                if backend isa CPU
+                    run = Run(model;scene=input,output=joinpath(dir,"fit.h5"))
+                    h5open(run_retrieval(run)) do file
+                        @test read(attributes(file)["radiative_transfer"]) == "analytic_slab"
+                        # Prepared transport has no analytic window Jacobian.
+                        @test read(attributes(file)["nonlinear_jacobian_requested"]) == "analytic"
+                        @test read(attributes(file)["nonlinear_jacobian"]) == "finite_difference"
+                        @test read(attributes(file)["nonlinear_jacobian_finite_difference_reason"]) ==
+                              "no analytic derivative for radiative_transfer analytic_slab"
+                    end
                 end
             end
         end

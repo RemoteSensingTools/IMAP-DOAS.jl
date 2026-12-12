@@ -14,9 +14,19 @@ function check_continuum_polynomials(backend)
     g = Dict{String,Any}("wavelength_nm"=>λ,"detector_nm"=>d,"response"=>R,
         "solar"=>solar,"noise_sigma"=>fill(1e-5,length(d)))
     coefficients = [1.2,-0.11,0.13,0.02]
-    polys = ((Legendre(), x->(3x^2-1)/2, x->(5x^3-3x)/2),
-             (Chebyshev(), x->2x^2-1, x->4x^3-3x), (Monomial(), x->x^2, x->x^3))
-    for (family,p2,p3) in polys, placement in (BeforeILS(),AfterILS())
+    # Orders two and three of each family in closed form.
+    polys = Dict(Legendre()=>(x->(3x^2-1)/2, x->(5x^3-3x)/2),
+                 Chebyshev()=>(x->2x^2-1, x->4x^3-3x), Monomial()=>(x->x^2, x->x^3))
+    # Every family's recurrence, which both the fine-grid kernel (before the
+    # ILS) and the detector basis (after the ILS) evaluate.
+    ud = u[pixels]
+    for (family,(p2,p3)) in polys
+        basis = IMAPDOAS.continuum_basis(Polynomial(family,3),d .- 758.5,eachindex(d),0.5)
+        @test basis ≈ hcat(ones(length(ud)),ud,p2.(ud),p3.(ud))
+    end
+    # One family on each side of the ILS through the forward model and retrieval.
+    for (family,placement) in ((Chebyshev(),BeforeILS()),(Monomial(),AfterILS()))
+        p2,p3 = polys[family]
         evalpoly_at(x) = coefficients[1]+coefficients[2]*x+coefficients[3]*p2(x)+coefficients[4]*p3(x)
         obs = placement isa BeforeILS ? R*(solar .* evalpoly_at.(u)) : (R*solar) .* evalpoly_at.(u[pixels])
         g["radiance"] = obs

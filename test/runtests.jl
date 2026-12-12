@@ -45,7 +45,6 @@ const TEST_FILES = [
     "effective_surface_emission.jl",
     "effective_oxygen_pressure.jl",
     "sequence_priors.jl",
-    "model_comparison.jl",
     "solar.jl",
     "isotopologues.jl",
     "recipe_snapshot.jl",

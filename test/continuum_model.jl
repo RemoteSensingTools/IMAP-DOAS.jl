@@ -83,9 +83,12 @@ function check_continuum_model()
         reference = IMAPDOAS.reference_level(model,ContinuumOnly())
         @test fitted_continuum(model,reference.wavelength_nm) == reference.radiance
         @test reference.wavelength_nm ≈ (basis isa DetectorPolynomial ? w.center_nm + w.detector_offset_nm[IMAPDOAS.middle_index(w.detector_offset_nm)] : w.center_nm)
-        # σ: the delta method against the spread of sampled coefficients.
-        check_continuum_sigma(model,λ[2],ContinuumOnly())
-        check_continuum_sigma(model,λ[end-1],WithFluorescence())
+        # σ: the delta method against the spread of sampled coefficients. The
+        # covariance is Float64 in either working precision, so one suffices.
+        if T === Float64
+            check_continuum_sigma(model,λ[2],ContinuumOnly())
+            check_continuum_sigma(model,λ[end-1],WithFluorescence())
+        end
         # Fluorescence-inclusive level.
         φ = [IMAPDOAS.basis_value(basis,k,IMAPDOAS.polynomial_coordinate(model.coordinate,λ[3])) for k in 0:2]
         P = dot(φ,CONTINUUM_TEST_COEFFICIENTS)

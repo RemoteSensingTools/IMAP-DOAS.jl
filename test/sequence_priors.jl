@@ -185,38 +185,10 @@ end
     @test !inside(0.0,-Inf,0.0)
 end
 
-function check_sequence_retrieval(backend)
-    recipe = Recipe(Dict("recipe_version"=>1, "states"=>Dict("shift"=>Dict("kind"=>"shift",
-        "mean"=>0., "sigma"=>1., "lower"=>-10., "upper"=>10., "walk_sigma"=>0.25)),
-        "windows"=>Dict("a"=>Dict("range_nm"=>[758.,759.], "states"=>["shift"]))))
-    wavelength = collect(range(758.,759.;length=41))
-    pixels = 3:39
-    solar = @. 1 - 0.3*exp(-((wavelength-758.4)/0.05)^2)
-    inputs = Dict("a"=>Dict("wavelength_nm"=>wavelength, "detector_nm"=>wavelength[pixels],
-        "solar"=>solar, "response"=>Matrix{Float64}(I,41,41)[pixels,:], "pressure_hpa"=>[750.],
-        "radiance"=>0.8 .* solar[pixels], "noise_sigma"=>fill(0.002,length(pixels))))
-    scenes = [prepare(recipe,inputs;frame,footprint=2,sounding_id=2026113000000000+frame) for frame in 1:2]
-    results = retrieve_batch(recipe,scenes;backend)
-    first_fit, second_fit = [only(only(r).fits) for r in results]
-    @test first_fit.status === second_fit.status === :converged
-    @test !first_fit.used_previous && second_fit.used_previous
-    before, after = only(first_fit.prior_trace), only(second_fit.prior_trace)
-    @test before.sequence_status == "no_previous"
-    @test after.sequence_status == "previous_accepted"
-    @test after.previous_frame == 1
-    @test after.previous_sounding_id == first(scenes).sounding_id
-    @test after.warm_started
-    @test after.base_mean == 0. && after.base_sigma == 1.
-    @test only(second_fit.nonlinear_initial) ≈ first_fit.state[end]
-    @test only(second_fit.nonlinear_prior_mean) ≈ first_fit.state[end]
-    @test only(second_fit.nonlinear_prior_sigma) ≈ hypot(sqrt(first_fit.covariance[end,end]),0.25)
-end
-
-@testset "Retrieval applies its footprint sequence" begin
-    check_sequence_retrieval(CPU())
-end
-
-@testset "Mixed-precision spectral groups keep their own walking priors" begin
+# Two windows, each with its own walking shift, in the working precisions
+# `precisions`: the groups of one scene may differ in precision, and each
+# carries its own sequence from the first frame to the second.
+function check_sequence_retrieval(backend; precisions=(Float64,Float64))
     recipe = Recipe(Dict("recipe_version"=>1,
         "states"=>Dict("shift_$id"=>Dict("kind"=>"shift","mean"=>0.,"sigma"=>1.,
             "lower"=>-10.,"upper"=>10.,"walk_sigma"=>0.25) for id in ("a","b")),
@@ -228,20 +200,32 @@ end
         "solar"=>solar,"response"=>Matrix{Float64}(I,41,41)[pixels,:],"pressure_hpa"=>[750.],
         "radiance"=>0.8 .* solar[pixels],"noise_sigma"=>fill(0.002,length(pixels)))
     inputs = Dict("a"=>data,"b"=>data)
-    function mixed_scene(frame)
-        low = prepare(recipe,inputs;precision=Float32,frame,footprint=2)
-        high = prepare(recipe,inputs;precision=Float64,frame,footprint=2)
-        return SpectralScene([low.groups[1],high.groups[2]],frame,2,Int64(frame),UInt64(0),:ready)
+    function scene(frame)
+        sounding_id = 2026113000000000+frame
+        groups = [prepare(recipe,inputs;precision,frame,footprint=2,sounding_id).groups[j] for (j,precision) in pairs(precisions)]
+        return SpectralScene(groups,frame,2,sounding_id,UInt64(0),:ready)
     end
-    first_scene, second_scene = mixed_scene(1), mixed_scene(2)
-    first, second = retrieve_batch(recipe,[first_scene,second_scene])
-    @test isequal(retrieve(recipe,first_scene),first)
-    for (j,precision) in enumerate((Float32,Float64))
-        initial, next = only(first[j].fits), only(second[j].fits)
-        @test initial.status === next.status === :converged
-        @test eltype(initial.state) === eltype(next.state) === precision
-        @test !initial.used_previous && next.used_previous
-        @test only(next.prior_trace).previous_sounding_id == first_scene.sounding_id
-        @test only(next.nonlinear_prior_sigma) ≈ hypot(sqrt(initial.covariance[end,end]),0.25)
+    first_scene, second_scene = scene(1), scene(2)
+    first, second = retrieve_batch(recipe,[first_scene,second_scene];backend)
+    @test isequal(retrieve(recipe,first_scene;backend),first)
+    for (j,precision) in pairs(precisions)
+        first_fit, second_fit = only(first[j].fits), only(second[j].fits)
+        @test first_fit.status === second_fit.status === :converged
+        @test eltype(first_fit.state) === eltype(second_fit.state) === precision
+        @test !first_fit.used_previous && second_fit.used_previous
+        before, after = only(first_fit.prior_trace), only(second_fit.prior_trace)
+        @test before.sequence_status == "no_previous"
+        @test after.sequence_status == "previous_accepted"
+        @test after.previous_frame == 1
+        @test after.previous_sounding_id == first_scene.sounding_id
+        @test after.warm_started
+        @test after.base_mean == 0. && after.base_sigma == 1.
+        @test only(second_fit.nonlinear_initial) ≈ first_fit.state[end]
+        @test only(second_fit.nonlinear_prior_mean) ≈ first_fit.state[end]
+        @test only(second_fit.nonlinear_prior_sigma) ≈ hypot(sqrt(first_fit.covariance[end,end]),0.25)
     end
+end
+
+@testset "Retrieval applies each spectral group's footprint sequence, in mixed precision" begin
+    check_sequence_retrieval(CPU();precisions=(Float32,Float64))
 end
