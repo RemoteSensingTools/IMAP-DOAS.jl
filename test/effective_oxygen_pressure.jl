@@ -52,7 +52,13 @@ import OptimalEstimationRetrievals as OE
     water = State(:water,GasScale();species="H2O")
     mixed = Window(:mixed;range_nm=(first(λ),last(λ)),reference_nm=771.,
                    continuum_degree=0,states=(:pressure,:water),fixed_gases=("O2",))
-    @test_throws ArgumentError RetrievalModel((mixed,state,water);spectroscopy=Dict("O2"=>atlas))
+    @test_throws "requires fixed gas profiles" RetrievalModel((mixed,state,water);spectroscopy=Dict("O2"=>atlas))
+    # Surface emission would cross a surface column without the fitted gas: rejected the same way.
+    for (emission,line) in ((SurfaceSIF(),nothing),(ApparentSIF(),PotassiumLine(770.108,0.002,0.015,SurfaceSIF())))
+        emitting = Window(:emitting;range_nm=(first(λ),last(λ)),reference_nm=771.,continuum_degree=0,
+                          emission,potassium=line,states=(:pressure,:water),fixed_gases=("O2",))
+        @test_throws "requires fixed gas profiles" RetrievalModel((emitting,state,water);spectroscopy=Dict("O2"=>atlas))
+    end
     recipe = RetrievalModel((window,state);spectroscopy=Dict("O2"=>atlas),
                             algorithm=OE.SafeguardedGaussNewton(max_iter=30,tol=1e-7))
     scene = prepare(recipe,Dict("test"=>input))

@@ -5,8 +5,9 @@ Change of the surface-to-sensor optical depth per unit of a state that changes
 the reflected-path optical depth by `g`. Without a separately prepared surface
 column (`nothing`) both paths cross the same atmosphere, so it is `g`. The
 prepared surface column (effective O₂-path reflector with surface SIF or a
-surface K I line, see `surface_depth`) holds the fixed gases only and does not
-follow the fitted states: zero.
+surface K I line, see `surface_depth`) is the full meteorological column: it
+does not follow the fitted reflecting pressure, and fitted gas states, which
+would be absent from it, are rejected in such a window: zero.
 """
 @inline surface_depth_change(::Nothing,g) = g
 @inline surface_depth_change(surface_optical_depth,g) = zero(g)
