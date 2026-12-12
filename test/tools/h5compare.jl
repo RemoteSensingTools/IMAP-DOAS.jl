@@ -3,7 +3,12 @@
 # lists) are compared by the path of the object they point to, not by its file
 # address, which moves whenever a header grows. A dataset or attribute that
 # HDF5.jl cannot read in either file counts as a difference, never as equal.
-# Prints the count and each difference; exits 1 if any.
+# Objects of different kinds at one path (a group against a dataset), committed
+# datatypes and links that cannot be opened (dangling links) are reported as
+# differences too. Prints the count and each difference, always, even if the
+# comparison stops early; exits 1 if any.
+#
+# It needs only HDF5.jl; the package test environment has it:
 #
 #     julia --project=test test/tools/h5compare.jl <a.h5> <b.h5>
 using HDF5
@@ -30,6 +35,7 @@ function attribute_values(object)
     return Dict{String,Any}(k => readable(() -> resolved(file, read(a[k]))) for k in keys(a))
 end
 
+"""The groups, datasets or committed datatypes `x` and `y` at `path`: attributes, then values or children."""
 function compare!(diffs, count, x, y, path)
     ax, ay = attribute_values(x), attribute_values(y)
     for k in union(keys(ax), keys(ay))
@@ -37,26 +43,50 @@ function compare!(diffs, count, x, y, path)
         haskey(ax, k) && haskey(ay, k) && same(ax[k], ay[k]) ||
             push!(diffs, "attribute $path@$k: $(brief(get(ax, k, missing))) vs $(brief(get(ay, k, missing)))")
     end
-    x isa HDF5.Dataset && return
+    compare_contents!(diffs, count, x, y, path)
+end
+
+const Container = Union{HDF5.File,HDF5.Group}
+function compare_contents!(diffs, count, x::Container, y::Container, path)
     for k in union(keys(x), keys(y))
         p = path * "/" * k
         haskey(x, k) && haskey(y, k) || (push!(diffs, "only in one file: $p"); continue)
-        cx, cy = x[k], y[k]
-        if cx isa HDF5.Dataset
+        cx, cy = readable(() -> x[k]), readable(() -> y[k])
+        if any(c -> c isa Unreadable, (cx, cy))
             count[] += 1
-            vx, vy = readable(() -> resolved(HDF5.file(cx), read(cx))), readable(() -> resolved(HDF5.file(cy), read(cy)))
-            same(vx, vy) || push!(diffs, any(v -> v isa Unreadable, (vx, vy)) ?
-                "dataset $p unreadable: $(brief(vx)) vs $(brief(vy))" : "dataset $p differs")
+            push!(diffs, "object $p cannot be opened: $(brief(cx)) vs $(brief(cy))")
+            continue
         end
         compare!(diffs, count, cx, cy, p)
     end
 end
+function compare_contents!(diffs, count, x::HDF5.Dataset, y::HDF5.Dataset, path)
+    count[] += 1
+    vx, vy = readable(() -> resolved(HDF5.file(x), read(x))), readable(() -> resolved(HDF5.file(y), read(y)))
+    same(vx, vy) || push!(diffs, any(v -> v isa Unreadable, (vx, vy)) ?
+        "dataset $path unreadable: $(brief(vx)) vs $(brief(vy))" : "dataset $path differs")
+end
+# A committed (named) datatype: compare its definition.
+function compare_contents!(diffs, count, x::HDF5.Datatype, y::HDF5.Datatype, path)
+    count[] += 1
+    tx = readable(() -> HDF5.API.h5t_equal(x, y))
+    tx === true || push!(diffs, "committed datatype $path differs: $(brief(tx))")
+end
+# Objects of different kinds at the same path.
+function compare_contents!(diffs, count, x, y, path)
+    count[] += 1
+    push!(diffs, "object $path is a $(nameof(typeof(x))) in one file and a $(nameof(typeof(y))) in the other")
+end
 
 diffs, count = String[], Ref(0)
-h5open(ARGS[1]) do a
-    h5open(ARGS[2]) do b
-        compare!(diffs, count, a, b, "")
+try
+    h5open(ARGS[1]) do a
+        h5open(ARGS[2]) do b
+            compare!(diffs, count, a, b, "")
+        end
     end
+catch err
+    push!(diffs, "comparison stopped: $(sprint(showerror, err))")
 end
 println(count[], " datasets and attributes compared; ", length(diffs), " differ")
 foreach(println, diffs)
