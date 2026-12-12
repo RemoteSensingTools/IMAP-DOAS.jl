@@ -97,7 +97,10 @@ function add_layer_column!(destination,depth,weights::AbstractVector{<:Real},s)
 end
 
 # Fixed, per-state and reflecting-boundary optical depths from host layer optics.
-function assemble_layer_depth(::Type{T},g,w,states,gases,τ,subcolumns,archived_layers,archived_gases,pressure,abs_wl,pstate) where T
+# The reflecting-boundary arrays hold `virtual_layers` zero columns after the
+# Met layers, which the caller fills (`virtual_reflector_layers`).
+function assemble_layer_depth(::Type{T},g,w,states,gases,τ,subcolumns,archived_layers,archived_gases,pressure,abs_wl,pstate;
+                              virtual_layers=0) where T
     fixed = zeros(T,length(abs_wl))
     coefficients = zeros(T,length(abs_wl),length(states))
     reflector_layer_depth = zeros(T,length(abs_wl),0)
@@ -119,12 +122,14 @@ function assemble_layer_depth(::Type{T},g,w,states,gases,τ,subcolumns,archived_
                 throw(ArgumentError("pressure_edges_hpa must bracket each layer in increasing order"))
             if isempty(reflector_edges_hpa)
                 reflector_edges_hpa = raw_edges
-                reflector_layer_depth = zeros(T,size(τ[gas]))
-                reflector_layer_curvature = zeros(T,size(τ[gas]))
+                reflector_layer_depth = zeros(T,size(τ[gas],1),size(τ[gas],2)+virtual_layers)
+                reflector_layer_curvature = zeros(T,size(reflector_layer_depth))
             end
-            reflector_layer_depth .+= τ[gas]
+            # Every fixed gas must have the Met layers of the first.
+            met_layers = 1:size(reflector_layer_depth,2)-virtual_layers
+            view(reflector_layer_depth,:,met_layers) .+= τ[gas]
             if haskey(g,"optical_depth_quadratic/$gas")
-                reflector_layer_curvature .+= sample(g,"optical_depth_quadratic/$gas")
+                view(reflector_layer_curvature,:,met_layers) .+= sample(g,"optical_depth_quadratic/$gas")
             end
         elseif !(gas in archived_gases)
             fixed .+= sum_layer_depth!(similar(fixed),τ[gas],.!assigned)

@@ -161,6 +161,9 @@ end
 ReflectorPressure() = ReflectorPressure(PhysicalReflectorPressure())
 effective_oxygen_path(::StateKind) = false
 effective_oxygen_path(::ReflectorPressure{EffectiveOxygenPath}) = true
+"""Layers a reflecting-boundary state adds below the Met layers: the virtual dry O₂ layer of an effective O₂ path."""
+virtual_reflector_layers(::StateKind) = 0
+virtual_reflector_layers(::ReflectorPressure{EffectiveOxygenPath}) = 1
 reflector_limit(::ReflectorPressure{PhysicalReflectorPressure}, pressure) = pressure
 reflector_limit(kind::ReflectorPressure{EffectiveOxygenPath}, pressure) =
     kind.policy.maximum_pressure_factor * pressure

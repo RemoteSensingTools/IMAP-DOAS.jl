@@ -309,7 +309,8 @@ function read_window(g,w,states,::Type{T},sources; frame=0, footprint=0, soundin
                                                  corner_workspace=get(sources,:corner_workspace,nothing)),:layer_inputs)
         sums,sums,zeros(T,length(abs_wl),0),zeros(T,length(abs_wl),0),T[]
     else
-        assemble_layer_depth(T,g,w,states,gases,τ,subcolumns,archived_layers,archived_gases,pressure,abs_wl,pstate)
+        assemble_layer_depth(T,g,w,states,gases,τ,subcolumns,archived_layers,archived_gases,pressure,abs_wl,pstate;
+                             virtual_layers=isnothing(pstate) ? 0 : virtual_reflector_layers(states[pstate].kind))
     end
     surface_pressure = Float64(quantity(g,:surface_pressure_hpa,NaN))
     surface_optical_depth = nothing
@@ -334,13 +335,13 @@ function read_window(g,w,states,::Type{T},sources; frame=0, footprint=0, soundin
         if w.emission isa SurfaceSIF || surface_line
             # A source at ground level sees the full physical Met column on
             # the viewing path, even when the fitted O₂ reflector is elsewhere.
-            surface_optical_depth = fixed .+ vec(sum(reflector_layer_depth;dims=2))
+            surface_optical_depth = fixed .+ vec(sum(Base.view(reflector_layer_depth,:,1:length(pressure));dims=2))
         end
         # The extra layer extends only the O₂ path. Any fixed H₂O stays in
-        # the physical layers assembled above.
+        # the physical layers assembled above. Its column was left zero
+        # there, and its curvature stays zero.
         reflector_edges_hpa = [reflector_edges_hpa; T(slab_bottom_hpa)]
-        reflector_layer_depth = hcat(reflector_layer_depth,T.(slab))
-        reflector_layer_curvature = hcat(reflector_layer_curvature,zeros(T,length(slab)))
+        Base.view(reflector_layer_depth,:,lastindex(reflector_layer_depth,2)) .= T.(slab)
     end
     ref = window_center_nm(w)
     centered(x) = T.(x .- ref)
@@ -391,8 +392,9 @@ function read_window(g,w,states,::Type{T},sources; frame=0, footprint=0, soundin
     end
     check_line_sampling(w.potassium,λ,d[sel],tel,w,states,priors,T)
     solar_wl, solar = measure(() -> solar_table(sources.solar, g, w, λ, states, priors, solar_to_instrument, T; sources.interpolant), :solar_spectrum)
-    check_centered_solar_grid(sources.solar,centered(solar_wl))
-    centered_solar_wl = interpolation_grid(solar_wl,"$(w.id) solar wavelength grid")
+    centered_solar_wl = centered(solar_wl)
+    check_centered_solar_grid(sources.solar,centered_solar_wl)
+    checked_interpolation_grid(centered_solar_wl,"$(w.id) solar wavelength grid")
     if Bool(marker) || calibrated
         # Flat or unused inputs have no spectral edge dependence.
         if spectrally_varies(solar)
