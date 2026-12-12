@@ -1,0 +1,203 @@
+abstract type StateKind end
+"""Multiplicative scale on a gas prior profile."""
+struct GasScale <: StateKind end
+"""
+Natural logarithm of a multiplicative gas scale. A zero state reproduces the prior profile.
+
+```jldoctest
+julia> IMAPDOAS.scale(GasLogScale(), 0.0)
+1.0
+```
+"""
+struct GasLogScale <: StateKind end
+"""Pressure-bin edges (hPa) for independently scaled portions of a reference gas profile."""
+struct PressureLayers
+    edges_hpa::Vector{Float64}
+    function PressureLayers(edges)
+        p = collect(Float64,edges)
+        length(p)>=2 && all(isfinite,p) && first(p)>=0 && all(>(0),diff(p)) ||
+            throw(ArgumentError("pressure edges must be finite, nonnegative and strictly increasing"))
+        new(p)
+    end
+end
+
+"""
+    ArchivedOCOSubcolumns(intervals)
+
+Whole-layer groups from archived OCO IMAP. Each `[lower, upper]` is an
+inclusive fraction of the bottom full-level pressure for that gas. Intervals
+can share endpoints. Use with `GasProfile` to fit group reference multipliers.
+"""
+struct ArchivedOCOSubcolumns
+    fractions::Vector{Tuple{Float64,Float64}}
+    function ArchivedOCOSubcolumns(intervals)
+        bounds = Tuple{Float64,Float64}[interval(x,"OCO pressure fractions") for x in intervals]
+        !isempty(bounds) && all(b -> 0 <= first(b) < last(b) <= 1,bounds) ||
+            throw(ArgumentError("OCO pressure fractions must lie in [0, 1]"))
+        ordered = sort(bounds)
+        all(i -> last(ordered[i-1]) <= first(ordered[i]),2:length(ordered)) ||
+            throw(ArgumentError("OCO pressure intervals can overlap only at their endpoints"))
+        return new(bounds)
+    end
+end
+
+struct ArchivedOCOSubcolumn <: StateKind
+    fractions::Tuple{Float64,Float64}
+end
+
+"""Fractional VMR perturbation modes, one row per pressure interval and one column per fitted amplitude."""
+struct ProfileModes
+    pressure_edges_hpa::Vector{Float64}
+    vectors::Matrix{Float64}
+    function ProfileModes(edges,vectors::AbstractMatrix)
+        p = PressureLayers(edges).edges_hpa
+        U = Matrix{Float64}(vectors)
+        size(U,1)==length(p)-1 && 0<size(U,2)<=size(U,1) && all(isfinite,U) &&
+            rank(U)==size(U,2) || throw(ArgumentError("profile modes need independent finite columns, one row per pressure interval"))
+        new(p,U)
+    end
+end
+
+struct ProfileMode <: StateKind
+    basis::ProfileModes
+    index::Int
+end
+
+"""Signed apparent fluorescence offset relative to the log-continuum radiance."""
+struct RelativeSIF <: StateKind end
+"""Residual wavelength shift in picometers."""
+struct Shift <: StateKind end
+"""Detector wavelength calibration coefficient in pm for a positive monomial order."""
+struct WavelengthCalibration <: StateKind
+    order::Int
+    function WavelengthCalibration(order)
+        order isa Integer && !(order isa Bool) && 0 < order <= typemax(Int) ||
+            throw(ArgumentError("wavelength calibration order must be a positive integer; use Shift for order zero"))
+        return new(order)
+    end
+end
+"""Solar-only scale of absolute vacuum wavelength, with 1 preserving the fixed Doppler mapping."""
+struct SolarStretch <: StateKind end
+
+"""Solar-only LOS velocity correction in m/s. Positive recession redshifts solar lines."""
+struct ResidualSolarVelocity <: StateKind end
+
+const SolarWavelengthState = Union{SolarStretch,ResidualSolarVelocity}
+
+"""Solar stretch of the fixed Doppler mapping: the origin of its fitted coordinate."""
+const SOLAR_STRETCH_ORIGIN = 1.0
+
+"""
+    fitted_origin(kind) -> Float64
+
+Origin of the coordinate in which a state of `kind` is fitted: the solver,
+forward model and Jacobian see `value - fitted_origin(kind)`, while recipes,
+priors, bounds and products use `value`. The solar stretch `s` is fitted as
+`δ = s - 1`, because Float32 spaces `s` by 1.2 × 10⁻⁷ just above one
+(36 m/s of Doppler velocity; 6 × 10⁻⁸, 18 m/s, just below one), while it
+resolves `δ` to its own relative precision.
+"""
+fitted_origin(::StateKind) = zero(Float64)
+fitted_origin(::SolarStretch) = SOLAR_STRETCH_ORIGIN
+
+# Relative change of the solar wavelength for the fitted coordinate of the state.
+solar_wavelength_delta(::SolarStretch, δ) = δ
+function solar_wavelength_delta(::ResidualSolarVelocity, value)
+    return -value/(oftype(value,SPEED_OF_LIGHT_M_S)+value)
+end
+
+function solar_scale_limits(kind::SolarStretch,lower,upper,::Type{T}) where T
+    origin = fitted_origin(kind)
+    δlo, δhi = T(lower-origin), T(upper-origin)
+    -one(T) < δlo < δhi < Inf ||
+        throw(ArgumentError("solar stretch requires distinct finite positive bounds in $T precision"))
+    # Enclose the configured and the working-precision fitted bounds.
+    working_scale(δ) = origin+Float64(solar_wavelength_delta(kind,δ))
+    return min(lower,working_scale(δlo)), max(upper,working_scale(δhi))
+end
+
+function solar_scale_limits(::ResidualSolarVelocity,lower,upper,::Type{T}) where T
+    -T(SPEED_OF_LIGHT_M_S) < T(lower) < T(upper) < Inf ||
+        throw(ArgumentError("residual solar velocity requires distinct finite bounds in $T precision"))
+    correction = ResidualSolarVelocity()
+    nominal_scale(v) = SPEED_OF_LIGHT_M_S/(SPEED_OF_LIGHT_M_S+v)
+    working_scale(v) = 1+Float64(solar_wavelength_delta(correction,T(v)))
+    # The scale decreases with recession. Enclose both exact configured
+    # and working-precision endpoints before padding the wavelength grid.
+    lo = prevfloat(min(nominal_scale(upper),working_scale(upper)))
+    hi = nextfloat(max(nominal_scale(lower),working_scale(lower)))
+    0 < lo < hi < Inf ||
+        throw(ArgumentError("residual solar velocity needs finite positive wavelength scale bounds in $T"))
+    return lo,hi
+end
+
+abstract type ReflectorPressurePolicy end
+struct PhysicalReflectorPressure <: ReflectorPressurePolicy end
+
+"""
+    EffectiveOxygenPath(maximum_pressure_factor=1.3)
+
+Allow a reflecting-pressure state above the Met surface pressure as a dry O₂
+optical-path extension. Fixed H₂O contributes only within the physical
+atmosphere. The upper state bound may not exceed the given multiple of the Met
+surface pressure.
+"""
+struct EffectiveOxygenPath <: ReflectorPressurePolicy
+    maximum_pressure_factor::Float64
+    function EffectiveOxygenPath(factor=1.3)
+        factor isa Real && isfinite(Float64(factor)) && Float64(factor) > 1 ||
+            throw(ArgumentError("effective O₂ maximum pressure factor must be finite and greater than one"))
+        new(factor)
+    end
+end
+
+"""Reflecting boundary pressure in hPa, limited to the Met surface by default."""
+struct ReflectorPressure{P<:ReflectorPressurePolicy} <: StateKind
+    policy::P
+end
+ReflectorPressure() = ReflectorPressure(PhysicalReflectorPressure())
+effective_oxygen_path(::StateKind) = false
+effective_oxygen_path(::ReflectorPressure{EffectiveOxygenPath}) = true
+reflector_limit(::ReflectorPressure{PhysicalReflectorPressure}, pressure) = pressure
+reflector_limit(kind::ReflectorPressure{EffectiveOxygenPath}, pressure) =
+    kind.policy.maximum_pressure_factor * pressure
+"""Intrinsic Lorentz half-width at half maximum of the terrestrial potassium line, in picometers."""
+struct PotassiumWidth <: StateKind end
+
+const GasProfileState = Union{GasScale,GasLogScale,ProfileMode,ArchivedOCOSubcolumn}
+
+state_defaults(::ProfileMode) = (unit="1", lower=-Inf, step=0.001)
+state_defaults(::GasScale) = (unit="1", lower=0.0, step=0.001)
+state_defaults(::ArchivedOCOSubcolumn) = state_defaults(GasScale())
+state_defaults(::GasLogScale) = (unit="1", lower=-Inf, step=0.001)
+state_defaults(::RelativeSIF) = (unit="1", lower=-Inf, step=0.001)
+state_defaults(::PotassiumWidth) = (unit="pm", lower=0.0, step=0.1)
+state_defaults(::Shift) = (unit="pm", lower=-Inf, step=0.05)
+state_defaults(::WavelengthCalibration) = state_defaults(Shift())
+state_defaults(::SolarStretch) = (unit="1", lower=0.0, step=1e-6)
+state_defaults(::ResidualSolarVelocity) = (unit="m/s", lower=-Inf, step=1e-6*SPEED_OF_LIGHT_M_S)
+state_defaults(::ReflectorPressure) = (unit="hPa", lower=0.0, step=1.0)
+
+function state_profile(::GasProfileState, species, pressure, path)
+    species isa Union{Symbol,AbstractString,Gas,Isotopologue,AbstractDict} ||
+        throw(ArgumentError("$path requires a species name, Gas or Isotopologue"))
+    bounds = isnothing(pressure) ? (0.0,Inf) : interval(pressure,"$path.pressure_hpa")
+    return gas_id(species), bounds
+end
+
+function state_profile(::StateKind, species, pressure, path)
+    isnothing(species) && isnothing(pressure) || throw(ArgumentError("$path.kind does not take a gas profile"))
+    return "", (0.0, Inf)
+end
+
+default_state_prior(::StateKind) = Uninformative()
+default_state_prior(::RelativeSIF) = GaussianPrior(0.0,1.0)
+default_state_prior(::SolarStretch) = GaussianPrior(1.0,0.001)
+nominal_prior_initial(::SolarStretch) = 1.0
+
+"""
+Whether a state kind may carry its first guess between batches: offsets that
+drift slowly along a footprint. A new kind opts in with a method (see [`PreviousFootprintMedian`](@ref)).
+"""
+carries_first_guess(::StateKind) = false
+carries_first_guess(::Union{Shift,WavelengthCalibration,SolarStretch}) = true

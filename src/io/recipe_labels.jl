@@ -1,0 +1,42 @@
+const STATE_KINDS = Dict(
+    "scale" => GasScale(),
+    "log_scale" => GasLogScale(),
+    "relative_sif" => RelativeSIF(),
+    "shift" => Shift(),
+    "wavelength_calibration" => WavelengthCalibration,
+    "solar_stretch" => SolarStretch(),
+    "residual_solar_velocity" => ResidualSolarVelocity(),
+    "potassium_width" => PotassiumWidth(),
+    "reflector_pressure" => ReflectorPressure(),
+    "effective_oxygen_path_pressure" => EffectiveOxygenPath,
+)
+"""
+    state_kind_label(kind)
+
+Product label of a nonlinear state kind (the `kinds` dataset), in snake case:
+the recipe `kind` name, or for kinds built from other recipe keys, the name of
+that construction. Labels are defined per kind type by `kind_label`, so a new
+state kind (including one defined outside the package) adds a
+`kind_label(::Type{NewKind})` method; a kind without one is a `MethodError`.
+"""
+state_kind_label(kind::StateKind) = kind_label(typeof(kind))
+kind_label(::Type{GasScale}) = "scale"
+kind_label(::Type{GasLogScale}) = "log_scale"
+kind_label(::Type{RelativeSIF}) = "relative_sif"
+kind_label(::Type{Shift}) = "shift"
+kind_label(::Type{WavelengthCalibration}) = "wavelength_calibration"
+kind_label(::Type{SolarStretch}) = "solar_stretch"
+kind_label(::Type{ResidualSolarVelocity}) = "residual_solar_velocity"
+kind_label(::Type{PotassiumWidth}) = "potassium_width"
+kind_label(::Type{ReflectorPressure{PhysicalReflectorPressure}}) = "reflector_pressure"
+kind_label(::Type{ReflectorPressure{EffectiveOxygenPath}}) = "effective_oxygen_path_pressure"
+kind_label(::Type{ProfileMode}) = "profile_mode"
+kind_label(::Type{ArchivedOCOSubcolumn}) = "archived_oco_subcolumn"
+const CONTINUUM_PLACEMENTS = Dict("pre_ils" => BeforeILS(), "post_ils" => AfterILS())
+const FIT_SPACES = Dict("radiance" => RadianceSpace(), "log_radiance" => LogRadianceSpace())
+const EMISSION_PLANES = Dict("none" => NoEmission(), "apparent" => ApparentSIF(), "surface" => SurfaceSIF())
+const RESPONSE_SOURCES = Dict("prepared" => PreparedResponse(), "measured" => MeasuredResponse())
+const OPTICAL_PATHS = Dict("reflected_sun" => ReflectedSun(), "direct_sun" => DirectSun())
+const SOLVERS = Dict("safeguarded_gauss_newton" => OE.SafeguardedGaussNewton, "gauss_newton" => OE.GaussNewton)
+const BACKENDS = Dict("cpu" => CPU(), "cuda" => NVIDIA(), "cuda_footprint" => NVIDIA(FootprintConvolution()))
+const PRECISIONS = Dict("Float32" => Float32, "Float64" => Float64)

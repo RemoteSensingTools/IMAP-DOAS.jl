@@ -26,7 +26,7 @@ The [source map](docs/source-map.md) follows one sounding through the forward mo
 
 | To change | Start here |
 |---|---|
-| TOML or typed model choices | [Recipe parser](src/io/read_recipe.jl), [window and state types](src/model/components.jl), [model assembly](src/model/assembly.jl) |
+| TOML or typed model choices | [Recipe parser](src/io/read_recipe.jl), [state kinds](src/model/state_kinds.jl), [states](src/model/state.jl), [windows](src/model/window.jl), [model assembly](src/model/assembly.jl) |
 | L1B fields, Met joins, calibration, or native units | [OCO reader](ext/oco/reader.jl), [native window preparation](ext/oco/windows.jl) |
 | Array dimensions, units, or input bindings | [Scene contract](docs/scene.md), [window preparation](src/model/prepare_window.jl), [providers](src/model/providers.jl) |
 | Spectroscopy and vertical optical depth | [Cross sections](src/spectroscopy/cross_sections.jl), [window optics](src/spectroscopy/window_optics.jl) |
