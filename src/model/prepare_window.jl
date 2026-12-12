@@ -354,7 +354,7 @@ function read_window(g,w,states,::Type{T},sources; frame=0, footprint=0, soundin
     length(emission)==length(emission_wl) && all(isfinite,emission) || throw(ArgumentError("invalid sif_shape samples"))
     if w.fit_space isa LogRadianceSpace && w.emission isa ApparentSIF
         all(isone,emission) || throw(ArgumentError("$(w.id) log_radiance requires a flat unit sif_shape"))
-    elseif isnothing(w.sif_shape) && has_sample(g,:sif_shape) && !(w.emission isa NoEmission)
+    elseif isnothing(w.sif_shape) && has_sample(g,:sif_shape) && fits_emission(w.emission)
         r = quantity(g,:sif_reference_nm,NaN)
         r ≈ w.reference_nm || throw(ArgumentError("sif_reference_nm must equal windows.$(w.id).reference_nm"))
     end
@@ -385,7 +385,7 @@ function read_window(g,w,states,::Type{T},sources; frame=0, footprint=0, soundin
     if calibrated
         detector_calibration_bounds_nm(λ,w,states,s->priors[s.id].upper,T)
     end
-    if tabulated_shape(w.sif_shape) && !(w.emission isa NoEmission) && !all(==(first(emission)),emission)
+    if tabulated_shape(w.sif_shape) && fits_emission(w.emission) && !all(==(first(emission)),emission)
         bounds = spectral_support(λ,w,states,s->priors[s.id].upper,tel,T)
         check_spectral_support(emission_wl,bounds,"SIF shape";fixed=false,reach=stencil_reach(sources.interpolant))
     end

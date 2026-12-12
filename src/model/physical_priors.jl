@@ -36,6 +36,25 @@ end
 GasProfileContext(q::AbstractVector, humidity_field=OCO_MET_HUMIDITY_FIELD; pressure_hpa=nothing) =
     GasProfileContext(q,String(humidity_field),pressure_hpa)
 
+# Units of the pressure and mole-fraction columns of a pressure table, by their
+# labels in the prior file (`PRESSURE_TABLE_UNITS`, `VMR_TABLE_UNITS`).
+struct Hectopascal end
+struct Pascal end
+struct MoleFraction end
+struct PartsPerMillion end
+table_unit_label(::Hectopascal) = "hPa"
+table_unit_label(::Pascal) = "Pa"
+table_unit_label(::MoleFraction) = "1"
+table_unit_label(::PartsPerMillion) = "ppm"
+const PRESSURE_TABLE_UNITS = label_table(table_unit_label, (Hectopascal(), Pascal()))
+const VMR_TABLE_UNITS = label_table(table_unit_label, (MoleFraction(), PartsPerMillion()))
+"""The divisor that converts a tabulated pressure to hPa."""
+pressure_divisor(::Hectopascal) = 1.0
+pressure_divisor(::Pascal) = Float64(PASCAL_PER_HECTOPASCAL)
+"""The factor that converts a tabulated value to a dry mole fraction."""
+mole_fraction_scale(::MoleFraction) = 1.0
+mole_fraction_scale(::PartsPerMillion) = MOLE_FRACTION_PER_PPM
+
 """
     PressureTableVMR(file; pressure_unit, vmr_unit, pressure_column=1, vmr_column=2, expected_sha256=nothing)
 
@@ -55,8 +74,8 @@ struct PressureTableVMR
     dry_vmr::Vector{Float64}
 
     function PressureTableVMR(file; pressure_unit, vmr_unit, pressure_column=1, vmr_column=2, expected_sha256=nothing)
-        pressure_unit in ("hPa","Pa") || throw(ArgumentError("pressure_unit must be hPa or Pa"))
-        vmr_unit in ("1","ppm") || throw(ArgumentError("vmr_unit must be 1 or ppm"))
+        haskey(PRESSURE_TABLE_UNITS,pressure_unit) || throw(ArgumentError("pressure_unit must be hPa or Pa"))
+        haskey(VMR_TABLE_UNITS,vmr_unit) || throw(ArgumentError("vmr_unit must be 1 or ppm"))
         all(i -> i isa Integer && !(i isa Bool) && i > 0, (pressure_column,vmr_column)) && pressure_column != vmr_column ||
             throw(ArgumentError("pressure_column and vmr_column must be distinct positive indices"))
         path = abspath(file)
@@ -66,8 +85,8 @@ struct PressureTableVMR
         isnothing(expected_sha256) || digest == lowercase(expected_sha256) ||
             throw(ArgumentError("pressure table SHA-256 mismatch for $path"))
         pressure, vmr = Float64[], Float64[]
-        pdivisor = pressure_unit == "Pa" ? Float64(PASCAL_PER_HECTOPASCAL) : 1.0
-        vscale = vmr_unit == "ppm" ? MOLE_FRACTION_PER_PPM : 1.0
+        pdivisor = pressure_divisor(PRESSURE_TABLE_UNITS[pressure_unit])
+        vscale = mole_fraction_scale(VMR_TABLE_UNITS[vmr_unit])
         for (line_number,line) in enumerate(eachline(IOBuffer(bytes)))
             columns = split(first(split(line,r"[#;]";limit=2)))
             isempty(columns) && continue

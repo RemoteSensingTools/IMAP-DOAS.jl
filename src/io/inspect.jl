@@ -38,8 +38,7 @@ function inspect(io::IO,r::Recipe)
         function fit_layout(fire)
             layout(map(ws) do w
                 active = scene_window(w,fire)
-                states = filter(s->(!isnothing(active.potassium) || !(s.kind isa PotassiumWidth)) &&
-                                     (!(active.emission isa NoEmission) || !(s.kind isa RelativeSIF)),window_states(r,w))
+                states = filter(s->emission_state_enabled(s,active.emission,!isnothing(active.potassium)),window_states(r,w))
                 (;window=active,states)
             end)
         end

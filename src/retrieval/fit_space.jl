@@ -76,7 +76,7 @@ unaccepted_reason(status) = status == OE.BatchConverged ? :not_accepted : batch_
 # `accepted` is the recipe's fit-acceptance decision (`accepted_fit`).
 function sif_quality(w,status,accepted)
     requested = w.sif_requested
-    fitted = !(w.window.emission isa NoEmission)
+    fitted = fits_emission(w.window.emission)
     usable = fitted && accepted
     reason = !requested ? :not_requested : !fitted ? :fire : usable ? :usable : unaccepted_reason(status)
     return (;window=w.window.id,requested,usable,reason)

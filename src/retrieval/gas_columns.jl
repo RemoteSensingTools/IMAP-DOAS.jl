@@ -9,7 +9,7 @@ function apply_profile_coordinate!(layer_factors,kind::Union{GasScale,GasLogScal
     for j in eachindex(layer_factors,weights)
         weights[j] && (layer_factors[j] = factor)
     end
-    return kind isa GasScale ? one(x) : factor
+    return scale_derivative(kind,x)
 end
 function apply_profile_coordinate!(layer_factors,kind::Union{ProfileMode,ArchivedOCOSubcolumn},weights,x)
     layer_factors .+= weights .* x

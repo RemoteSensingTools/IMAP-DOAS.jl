@@ -19,7 +19,7 @@ end
 
 # Switch emission columns without recomputing spectroscopy, ILS or observation weights.
 emission_state_enabled(s,emission,fit_width) =
-    (fit_width || !(s.kind isa PotassiumWidth)) && (!(emission isa NoEmission) || !(s.kind isa RelativeSIF))
+    (fit_width || !(s.kind isa PotassiumWidth)) && (fits_emission(emission) || !(s.kind isa RelativeSIF))
 
 default_width(::Nothing) = Val(false)
 default_width(::PotassiumLine) = Val(true)
@@ -51,7 +51,7 @@ function read_sounding_windows(windows,r,T,frame,footprint,sources; sounding_id,
         # Keep the line-ready optics for the screen, even on unclassified soundings.
         input_window = screened ? w : active
         raw = read_window(input,input_window,states,T,sources;frame,footprint,sounding_id,is_fire)
-        full = (; raw..., sif_requested=!(w.emission isa NoEmission), recipe_fingerprint=sources.recipe_fingerprint)
+        full = (; raw..., sif_requested=fits_emission(w.emission), recipe_fingerprint=sources.recipe_fingerprint)
         normal = select_potassium_model(full,w,active.emission,active.potassium)
         screened ? (; normal..., potassium_template=full) : normal
     end

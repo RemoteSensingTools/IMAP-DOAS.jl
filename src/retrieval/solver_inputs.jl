@@ -31,6 +31,16 @@ reported_state(::Type{R},states,p,x) where R =
 """Nonlinear state values in the fitted coordinates; the inverse of `reported_state`."""
 fitted_state(states,x::AbstractVector{T}) where T = [x[j]-T(fitted_origin(s.kind)) for (j,s) in pairs(states)]
 
+"""
+    initial_sequence_status(sequence, use_walk)
+
+The prior-trace status of a state before any previous fit is applied:
+`independent`, or for a `PreviousAccepted` state `no_previous` when the run
+walks along the sequence and `disabled` when it does not.
+"""
+initial_sequence_status(::Independent,use_walk) = "independent"
+initial_sequence_status(::PreviousAccepted,use_walk) = use_walk ? "no_previous" : "disabled"
+
 # `first_guess` carries initial values between batches (`FirstGuessMemory`);
 # without it every state starts at its recipe value.
 function group_inputs(group,scene,history; acceptance::FitAcceptance, use_walk=true,
@@ -73,7 +83,7 @@ function group_inputs(group,scene,history; acceptance::FitAcceptance, use_walk=t
                            sigma_source=shared_prior_source(p->p.sigma_source,owners),
                            # Working-precision bounds in the reported coordinate.
                            lower=Float64(lower)+origin,upper=Float64(upper)+origin,
-                           sequence_status=s.sequence isa Independent ? "independent" : use_walk ? "no_previous" : "disabled",
+                           sequence_status=initial_sequence_status(s.sequence,use_walk),
                            previous_frame=0,previous_sounding_id=Int64(0),warm_started=false,
                            initial_source=isnothing(guess) ? "base" : first_guess_name(s.first_guess))
     end

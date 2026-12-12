@@ -18,6 +18,9 @@ struct NoEmission <: EmissionPlane end
 struct ApparentSIF <: EmissionPlane end
 """Surface fluorescence transmitted along the viewing leg."""
 struct SurfaceSIF <: EmissionPlane end
+"""Whether a window with this emission plane fits a SIF term."""
+fits_emission(::NoEmission) = false
+fits_emission(::Union{ApparentSIF,SurfaceSIF}) = true
 
 """K I Voigt emission line. The fitted coefficient is its wavelength-integrated radiance."""
 struct PotassiumLine{T,P<:EmissionPlane}

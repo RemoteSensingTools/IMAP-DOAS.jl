@@ -61,6 +61,11 @@ function shared_water_anchor(group,id,shift_id)
     return anchor
 end
 
+# A warm-started independent state records the sounding it started from; the
+# walking state's own trace already names it.
+warm_start_provenance(::Independent,previous_frame,previous_sounding_id) = (;previous_frame,previous_sounding_id)
+warm_start_provenance(::PreviousAccepted,previous_frame,previous_sounding_id) = (;)
+
 # The previous fit can have a different precision from the current scene.
 # Specialize the warm start on its stored posterior before using its values.
 # Warm starts are in the fitted coordinates (see `fitted_origin`), like `lo`,
@@ -77,8 +82,8 @@ function apply_walk_prior!(initial,lo,hi,prior_trace,states,group,shift,
             warm -= log(anchor)
         end
         initial[k, 1] = clamp(T(warm), lo[k, 1], hi[k, 1])
-        provenance = state.sequence isa Independent ? (;previous_frame,previous_sounding_id) : (;)
-        prior_trace[k] = merge(prior_trace[k],provenance,(;warm_started=true,initial_source="previous_posterior"))
+        prior_trace[k] = merge(prior_trace[k],warm_start_provenance(state.sequence,previous_frame,previous_sounding_id),
+                               (;warm_started=true,initial_source="previous_posterior"))
     end
     return eltype(initial)(hypot(posterior.sigma,process_sigma))
 end

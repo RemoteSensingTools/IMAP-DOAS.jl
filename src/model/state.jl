@@ -64,10 +64,14 @@ configured_mean(prior::Uninformative, state) = isnothing(prior.initial) ?
 configured_sigma(prior::GaussianPrior) = configured_value(prior.uncertainty)
 configured_sigma(::Uninformative) = Inf
 
+"""The process noise a state's sequence prior adds per step: none (`Inf`, no walk) for an independent state."""
+sequence_walk_sigma(sequence::PreviousAccepted) = sequence.process_sigma
+sequence_walk_sigma(::Independent) = Inf
+
 function Base.getproperty(state::State, key::Symbol)
     key === :mean && return configured_mean(getfield(state,:prior),state)
     key === :sigma && return configured_sigma(getfield(state,:prior))
-    key === :walk_sigma && return getfield(state,:sequence) isa PreviousAccepted ? getfield(state,:sequence).process_sigma : Inf
+    key === :walk_sigma && return sequence_walk_sigma(getfield(state,:sequence))
     key === :accept_chi2 && return getfield(state,:sequence).accept_chi2
     return getfield(state,key)
 end

@@ -4,6 +4,9 @@
 
 scale(::GasScale,x) = x
 scale(::GasLogScale,x) = exp(x)
+"""The derivative of a gas multiplier `scale(kind, x)` with respect to the fitted `x`."""
+scale_derivative(::GasScale,x) = one(x)
+scale_derivative(::GasLogScale,x) = exp(x)
 
 """
     add_optical_depth(term, τ, i, b, layers) -> τ

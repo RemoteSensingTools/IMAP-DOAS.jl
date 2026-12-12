@@ -1,6 +1,12 @@
 # Science recipe TOML → `Recipe`: windows, states, priors, solver and spectroscopy.
 # Labels become types here (`choice` with the tables of recipe_labels.jl).
 
+# A legacy `mean`/`sigma` state may omit a value its kind's Gaussian default prior supplies.
+legacy_mean(default::GaussianPrior,table,path) = get(table,"mean",default.center.value)
+legacy_mean(default::AbstractStatePrior,table,path) = required(table,"mean",path)
+legacy_sigma(default::GaussianPrior,table,path) = get(table,"sigma",default.uncertainty.value)
+legacy_sigma(default::AbstractStatePrior,table,path) = required(table,"sigma",path)
+
 function parse_state(id, table, directory=pwd())
     path = "states.$id"
     fields(table, ("kind", "order", "unit", "mean", "sigma", "lower", "upper", "species", "prior", "sequence",
@@ -21,8 +27,8 @@ function parse_state(id, table, directory=pwd())
     legacy = !haskey(table,"prior")
     prior = if legacy
         default = default_state_prior(kind)
-        mean = Float64(default isa GaussianPrior ? get(table,"mean",default.center.value) : required(table,"mean",path))
-        sigma = Float64(default isa GaussianPrior ? get(table,"sigma",default.uncertainty.value) : required(table,"sigma",path))
+        mean = Float64(legacy_mean(default,table,path))
+        sigma = Float64(legacy_sigma(default,table,path))
         legacy_state_prior(mean,sigma)
     else
         any(key -> haskey(table,key), ("mean","sigma")) &&
