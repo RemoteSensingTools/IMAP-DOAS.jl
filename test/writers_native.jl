@@ -62,6 +62,8 @@ function check_l1b_fields(nc, l1)
         @test all(r -> time[r] == Dates.datetime2unix(L1B_FIRST_TIME + Millisecond(333frames[r] + 10fps[r])), eachindex(frames))
         modes = read_nc("operation_mode")
         @test all(r -> IMAPDOAS.OCO_OPERATION_MODES[modes[r]+1] == (frames[r] == L1B_TARGET_FRAME ? "TG" : "ND"), eachindex(frames))
+        # Every mode decoded: no sounding carries the granule mode instead of its own.
+        @test read_nc("operation_mode_substituted") == zeros(UInt8, length(frames))
         # Bounds: the band-1 vertices, counterclockwise.
         lat, lon = read_nc("latitude_bounds"), read_nc("longitude_bounds")
         @test size(lat) == (4, length(frames))

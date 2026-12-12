@@ -3,7 +3,7 @@
 
 """Version of the columnar product layout (names, axes, types, encodings). Raise it with every
 change of the declared description that a reader can notice; `schema_sha256` identifies the exact schema."""
-const COLUMNAR_SCHEMA_VERSION = "1.1.0"
+const COLUMNAR_SCHEMA_VERSION = "1.2.0"
 """Product version written as `product_version` (ACDD)."""
 const COLUMNAR_PRODUCT_VERSION = "IMAP-DOAS columnar 1"
 """Metadata conventions the product follows (global `Conventions`)."""
@@ -194,8 +194,9 @@ L1B `Metadata/OperationMode` description, and the OCO-3 snapshot area map (AM).
 const OCO_OPERATION_MODES = ("GL", "ND", "TG", "DS", "LS", "SS", "BS", "NP", "GP", "TP", "DP", "LP", "SP", "BP",
                              "XS", "XP", "MS", "MP", "SB", "AM")
 const OPERATION_MODE_COMMENT = "codes of the L1B Metadata/OperationMode legend: GL glint, ND nadir, TG target, XS transition, " *
-    "the others calibration and special modes; AM is the OCO-3 snapshot area map; the global attribute " *
-    "l1b_operation_mode_substituted_soundings counts soundings of the input L1B granule given the granule mode because their own entry was undecodable"
+    "the others calibration and special modes; AM is the OCO-3 snapshot area map; operation_mode_substituted marks " *
+    "soundings given the granule mode because their own entry was undecodable, and the global attribute " *
+    "l1b_operation_mode_substituted_soundings counts them in the input L1B granule"
 """Glint and nadir science modes; every other mode (target, calibration, transition) is special and its spectra are always kept."""
 const ORDINARY_OPERATION_MODES = ("GL", "ND")
 """Meanings of L1B `sounding_land_water_indicator` values 0…3."""
