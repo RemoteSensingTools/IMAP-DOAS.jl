@@ -285,12 +285,13 @@ end
     for T in (Float64,Float32)
         check_stacked_retrieval(CPU();precision=T)
         check_stacked_streaming(CPU();precision=T)
-        check_first_guess(CPU();precision=T)
         groups,inputs,alg = stacked_fit_inputs(;precision=T)
         responses = IdDict{Any,Any}()
         fits = @inferred IMAPDOAS.stacked_fit(groups,inputs,alg,CPU(),responses;jacobian=AnalyticJacobian())
         @test eltype(eltype(fits)) |> isconcretetype
         JET.@test_opt target_modules=(IMAPDOAS,) skip_noncompileable_calls=false IMAPDOAS.stacked_fit(groups,inputs,alg,CPU(),responses;jacobian=AnalyticJacobian())
     end
+    check_first_guess(CPU())
+    extended_tests(() -> check_first_guess(CPU();precision=Float32))
     check_stacked_reflector(CPU())
 end

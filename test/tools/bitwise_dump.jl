@@ -12,8 +12,18 @@ root, out = ARGS
 include(joinpath(root,"test","fixtures.jl"))
 include(drop_testsets,joinpath(root,"test","analytic_jacobian.jl"))
 BLAS.set_num_threads(1)
+# The analytic Jacobian fixtures with every continuum basis, as named in
+# dumps made before the test suite kept the Legendre basis only.
+function bitwise_cases()
+    cases = Pair{String,Function}[]
+    for basis in (Legendre(),Chebyshev(),Monomial()), emission in (SurfaceSIF(),ApparentSIF())
+        push!(cases,"BeforeILS $(nameof(typeof(basis))) $(nameof(typeof(emission)))" =>
+                    (T -> rich_window_scene(;precision=T,basis,emission)))
+    end
+    return append!(cases,filter(c -> !startswith(first(c),"BeforeILS "),analytic_jacobian_cases()))
+end
 results = Dict{String,Any}()
-for (name,make) in analytic_jacobian_cases(), T in (Float64,Float32), scheme in (CatmullRomInterpolant(),LinearInterpolant())
+for (name,make) in bitwise_cases(), T in (Float64,Float32), scheme in (CatmullRomInterpolant(),LinearInterpolant())
     recipe, scene = make(T)
     for (gi,prepared) in enumerate(scene.groups)
         group = with_interpolant(prepared,scheme)

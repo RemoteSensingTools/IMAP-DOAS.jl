@@ -2,11 +2,18 @@
 # batched solver calls `OE.batch_trial_design!(design!, D, θ, trial)`, where
 # `trial = (; status, accepted)` marks the soundings that still need a model.
 # A response operator may skip the others (the CUDA footprint kernel does);
-# the CPU operators evaluate every sounding. The cases are the fixtures of
-# analytic_jacobian.jl.
+# the CPU operators evaluate every sounding. The trial path does not depend on
+# the state kinds, so two fixtures cover it: two windows (log radiance after
+# the ILS with an affine offset, radiance before it), and two soundings.
 using IMAPDOAS, Test
+import OptimalEstimationRetrievals as OE
+const IJac = IMAPDOAS
 isdefined(@__MODULE__, :stacked_scenes) || include("fixtures.jl")
-isdefined(@__MODULE__, :analytic_jacobian_cases) || include(drop_testsets, "analytic_jacobian.jl")
+
+const TRIAL_DESIGN_CASES = (
+    "two windows, log radiance and an affine offset" => (T -> mixed_fit_scene(;precision=T)[1:2]),
+    "two soundings" => (T -> ((;recipe,scene) = profile_mode_problem(;precision=T); (recipe,scene))),
+)
 
 """
 Response operator that records the trial it was given, then convolves like the
@@ -42,7 +49,7 @@ function check_trial_designs()
     # The solver's hook is specialized for the group design, not left at the solver's default.
     design_type = IJac.GroupDesign
     @test which(OE.batch_trial_design!,Tuple{design_type,Array{Float64,3},Matrix{Float64},NamedTuple}).module === IMAPDOAS
-    for (name,make) in analytic_jacobian_cases(), T in (Float64,Float32)
+    for (name,make) in TRIAL_DESIGN_CASES, T in (Float64,Float32)
         _, scene = make(T)
         for group in scene.groups
             args = IJac.group_inputs(group,scene,IJac.walk_history(T);acceptance=IJac.DEFAULT_FIT_ACCEPTANCE)

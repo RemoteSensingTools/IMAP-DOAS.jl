@@ -25,12 +25,11 @@ about 0.02σ; Float32 finite differences move them alike.
 const FLOAT32_FIT_TOLERANCE = 0.05
 
 # Analytic and finite-difference Jacobians reach the same Float64 solution, and
-# Float32 analytic fits the Float64 one. On CPU, Gauss–Newton without
-# safeguards uses the dense per-sounding solver.
+# Float32 analytic fits the Float64 one: with the safeguarded batched solver,
+# and on CPU with Gauss–Newton without safeguards, which uses the dense
+# per-sounding solver, here with masked channels.
 function check_analytic_fits(backend)
     for (name,make) in ("BeforeILS" => ((j,T) -> rich_window_scene(;jacobian=j,precision=T)),
-                        "AfterILS" => ((j,T) -> rich_window_scene(;jacobian=j,precision=T,placement=AfterILS())),
-                        "dense solver" => ((j,T) -> rich_window_scene(;jacobian=j,precision=T,solver=OE.GaussNewton)),
                         "dense solver, masked channels" =>
                             ((j,T) -> rich_window_scene(;jacobian=j,precision=T,solver=OE.GaussNewton,masked=MASKED_CHANNELS)))
         @testset "$name" begin

@@ -148,12 +148,13 @@ function analytic_jacobian_errors(recipe, scene; backend=CPU(), reference_scene=
     return errors
 end
 
-# Fixtures for every analytic derivative, as functions of the scene precision.
+# Fixtures for every analytic derivative, as functions of the scene precision:
+# each state kind, emission, placement and fit space once. The continuum basis
+# enters only the linear columns (continuum_polynomial.jl checks each family).
 function analytic_jacobian_cases()
     cases = Pair{String,Function}[]
-    for basis in (Legendre(),Chebyshev(),Monomial()), emission in (SurfaceSIF(),ApparentSIF())
-        push!(cases,"BeforeILS $(nameof(typeof(basis))) $(nameof(typeof(emission)))" =>
-                    (T -> rich_window_scene(;precision=T,basis,emission)))
+    for emission in (SurfaceSIF(),ApparentSIF())
+        push!(cases,"BeforeILS Legendre $(nameof(typeof(emission)))" => (T -> rich_window_scene(;precision=T,emission)))
     end
     push!(cases,"AfterILS" => (T -> rich_window_scene(;precision=T,placement=AfterILS())))
     push!(cases,"no emission, detector offset" =>

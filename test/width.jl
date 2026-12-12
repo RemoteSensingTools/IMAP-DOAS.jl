@@ -154,7 +154,7 @@ const POTASSIUM_OFFSET_RTOL = 1e-4
     check_potassium_width(CPU())
     check_dense_covariance_potassium_offset()
     check_float32_width(CPU())
-    for T in (Float32,Float64)
-        check_screened_width(CPU(),T)
-    end
+    # The screen in Float32; Float64 screens run in potassium_detection.jl.
+    check_screened_width(CPU(),Float32)
+    extended_tests(() -> check_screened_width(CPU(),Float64))
 end
