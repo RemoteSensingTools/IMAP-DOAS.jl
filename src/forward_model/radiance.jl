@@ -75,11 +75,17 @@ end
 @inline line_basis!(::Nothing,basis,i,b,state,width_row,atm_wavelength,τ_surface,view_path) = nothing
 
 """
-    radiance_basis!(...)
+    radiance_basis!(backend)(basis, λ, state, solar_table, absorption, emission_table, geometry,
+                             calibration, rows, spectral, jacobian; ndrange)
 
 Fill the fine-grid radiance basis for a non-scattering window. Each kernel
 index is one wavelength sample `i` and one sounding `b`; `j = columns[b]` is
-the sounding's column in the geometry arrays.
+the sounding's column in the geometry arrays. The inputs arrive in named
+groups (built by `window_basis!`): the solar and absorption tables, the
+emission shape, the per-sounding `geometry` (air masses and Doppler mappings),
+the wavelength `calibration` basis, the optional state `rows` and the window's
+`spectral` constants (continuum basis, grid center, emission plane, K I line,
+interpolation scheme).
 
 Wavelengths (nm, relative to `grid_center_nm`):
 
@@ -108,13 +114,16 @@ branches a window uses. The optional derivative pass reuses this sample's
 values and interpolation brackets. The same kernel serves CPU and CUDA through
 KernelAbstractions.
 """
-@kernel function radiance_basis!(basis, λ, solar_grid, solar, solar_lengths, gas_grid, gas_lengths, depth, surface_optical_depth,
-                                emission_grid, emission_shape,
-                                columns, state, shift_row, solar_row, solar_state_kind, basis_family, order, sun_path, view_path,
-                                telluric_factor, solar_factor, telluric_offset, solar_offset,
-                                calibration_basis, calibration_indices,
-                                grid_center_nm, half_width, plane, potassium, width_row, interpolant, jacobian)
+@kernel function radiance_basis!(basis, λ, state, solar_table, absorption, emission_table, geometry, calibration,
+                                 rows, spectral, jacobian)
     i,b = @index(Global,NTuple)
+    (; solar_grid, solar, solar_lengths) = solar_table
+    (; gas_grid, gas_lengths, depth, surface_optical_depth) = absorption
+    (; emission_grid, emission_shape) = emission_table
+    (; columns, sun_path, view_path, telluric_factor, solar_factor, telluric_offset, solar_offset) = geometry
+    (; calibration_basis, calibration_indices) = calibration
+    (; shift_row, solar_row, solar_state_kind, width_row) = rows
+    (; basis_family, order, grid_center_nm, half_width, plane, potassium, interpolant) = spectral
     j = columns[b]
     # All wavelength grids are centered before conversion to the working precision.
     shift = shift_nm(shift_row,state,b,eltype(basis))

@@ -282,11 +282,19 @@ function window_basis!(w::WindowDesign,θ,jacobian,trial=nothing)
     # into the workspace allocated with the design.
     prepared_depth = prepare_interpolant!(w.depth_workspace,w.interpolant,a.abs_wl,a.abs_len,depth)
     fine = work.fine
-    radiance_basis!(backend)(fine,a.λ,a.solar_wl,a.solar,a.solar_len,a.abs_wl,a.abs_len,prepared_depth,a.surface_optical_depth,
-        a.emission_wl,a.emission,a.columns,θ,
-        w.shift_row,w.solar_row,w.solar_state_kind,w.basis_family,w.order,a.incident_airmass,a.viewing_airmass,a.telluric_doppler,a.solar_doppler,a.telluric_offset_nm,a.solar_offset_nm,
-        a.calibration_basis,a.calibration_indices,
-        w.grid_center_nm,w.half_width,w.plane,w.potassium,w.width_row,w.interpolant,jacobian;
+    # Inputs that travel together reach the kernel as named groups (isbits on
+    # the device once adapted); the kernel unpacks them under the same names.
+    solar_table = (; solar_grid=a.solar_wl, solar=a.solar, solar_lengths=a.solar_len)
+    absorption = (; gas_grid=a.abs_wl, gas_lengths=a.abs_len, depth=prepared_depth, surface_optical_depth=a.surface_optical_depth)
+    emission_table = (; emission_grid=a.emission_wl, emission_shape=a.emission)
+    geometry = (; columns=a.columns, sun_path=a.incident_airmass, view_path=a.viewing_airmass,
+                  telluric_factor=a.telluric_doppler, solar_factor=a.solar_doppler,
+                  telluric_offset=a.telluric_offset_nm, solar_offset=a.solar_offset_nm)
+    calibration = (; calibration_basis=a.calibration_basis, calibration_indices=a.calibration_indices)
+    rows = (; shift_row=w.shift_row, solar_row=w.solar_row, solar_state_kind=w.solar_state_kind, width_row=w.width_row)
+    spectral = (; basis_family=w.basis_family, order=w.order, grid_center_nm=w.grid_center_nm, half_width=w.half_width,
+                  plane=w.plane, potassium=w.potassium, interpolant=w.interpolant)
+    radiance_basis!(backend)(fine,a.λ,θ,solar_table,absorption,emission_table,geometry,calibration,rows,spectral,jacobian;
         ndrange=(size(fine,1),size(fine,3)))
     convolve_response!(work.convolved_matrix,a.response,work.fine_matrix,trial,size(fine,2))
     detector_basis!(work,a.post,w.placement,w.fit_space)
