@@ -141,40 +141,37 @@ struct GasReference end
 scene_vmr_origin(g,species) = optional(g,"prior_vmr_origin/$species",nothing)
 
 function estimate(::PhysicalEstimate{GasReference}, state, context::PreparedPriorContext)
-    state.kind isa Union{GasScale,GasLogScale,ArchivedOCOSubcolumn} ||
-        throw(ArgumentError("gas_reference requires a scale or log_scale state"))
-    species = state.species
-    lo, hi = state.pressure_hpa
-    selected = if state.kind isa ArchivedOCOSubcolumn
-        lookup,bottom = archived_oco_pressure(context.window,species,context.pressure)
-        archived_oco_layers(state.kind,lookup,bottom)
-    else
-        (lo .< context.pressure) .& (context.pressure .<= hi)
-    end
-    provider = get(context.spectroscopy, species, PreparedDepth())
-    if provider isa PreparedDepth
-        index = findfirst(s -> s.id == state.id, context.states)
-        !isnothing(index) && any(>(0), view(context.coefficients,:,index)) ||
-            throw(ArgumentError("gas_reference needs positive optical depth/$species in the selected pressure group"))
-        whole_group = all(selected)
-        anchor = species == "H2O" && whole_group ? quantity(context.window,"h2o_anchor_kg_m2",nothing) : nothing
-        origin = isnothing(anchor) ? "gas_reference:optical_depth/$species" : "gas_reference:h2o_anchor_kg_m2"
-        if !isnothing(anchor)
-            anchor isa Real && isfinite(anchor) && anchor > 0 ||
-                throw(ArgumentError("gas_reference requires a finite positive h2o_anchor_kg_m2"))
-        end
-    else
-        profile = get(context.vmr, species, nothing)
-        !isnothing(profile) && any(i -> selected[i] &&
-                                      context.dry[i] > 0 && profile[i] > 0, eachindex(context.pressure)) ||
-            throw(ArgumentError("gas_reference needs a positive prior_vmr/$species column in the selected pressure group"))
-        origin = "gas_reference:prior_vmr/$species"
-        profile_origin = scene_vmr_origin(context.window,species)
-        if !isnothing(profile_origin)
-            origin *= " ($(prior_origin(profile_origin)))"
-        end
-    end
+    selected = reference_layers(state.kind, state, context)
+    provider = get(context.spectroscopy, state.species, PreparedDepth())
+    origin = reference_origin(provider, state, context, selected)
     return (; value=nominal_prior_initial(state.kind), units=state.unit, uncertainty=nothing, origin)
+end
+
+# `reference_layers` (state.jl) selects the pressure layers of the reference amount.
+# Prepared optical depths: the reference is the prepared gas column (for H₂O over the
+# whole group, the slant-column anchor). Other spectroscopy: the scene's prior VMR.
+function reference_origin(::PreparedDepth, state, context, selected)
+    species = state.species
+    index = findfirst(s -> s.id == state.id, context.states)
+    !isnothing(index) && any(>(0), view(context.coefficients,:,index)) ||
+        throw(ArgumentError("gas_reference needs positive optical depth/$species in the selected pressure group"))
+    whole_group = all(selected)
+    anchor = species == "H2O" && whole_group ? quantity(context.window,"h2o_anchor_kg_m2",nothing) : nothing
+    isnothing(anchor) && return "gas_reference:optical_depth/$species"
+    anchor isa Real && isfinite(anchor) && anchor > 0 ||
+        throw(ArgumentError("gas_reference requires a finite positive h2o_anchor_kg_m2"))
+    return "gas_reference:h2o_anchor_kg_m2"
+end
+function reference_origin(provider, state, context, selected)
+    species = state.species
+    profile = get(context.vmr, species, nothing)
+    !isnothing(profile) && any(i -> selected[i] &&
+                                  context.dry[i] > 0 && profile[i] > 0, eachindex(context.pressure)) ||
+        throw(ArgumentError("gas_reference needs a positive prior_vmr/$species column in the selected pressure group"))
+    origin = "gas_reference:prior_vmr/$species"
+    profile_origin = scene_vmr_origin(context.window,species)
+    isnothing(profile_origin) || (origin *= " ($(prior_origin(profile_origin)))")
+    return origin
 end
 
 """
@@ -281,31 +278,34 @@ function parse_sequence(table, path)
     throw(ArgumentError("$path.kind must be independent or previous_accepted"))
 end
 
-function validate_configured_value(source, state, path, is_sigma)
-    if source isa Union{Specified,SceneField}
-        isnothing(source.unit) || source.unit == state.unit ||
-            throw(ArgumentError("$path expected units $(state.unit), got $(source.unit)"))
-    end
-    if source isa Specified
-        value = prior_number(source.value,path)
-        isfinite(value) && (is_sigma ? value > 0 : state.lower <= value <= state.upper) ||
-            throw(ArgumentError("$path must be finite and $(is_sigma ? "positive" : "within state bounds")"))
-    end
-end
-
-function validate_configured_prior(state, path)
-    prior = state.prior
-    if prior isa GaussianPrior
-        validate_configured_value(prior.center,state,"$path.prior.center",false)
-        validate_configured_value(prior.uncertainty,state,"$path.prior.uncertainty",true)
-        if isnothing(prior.uncertainty) && prior.center isa Union{Specified,SceneField}
-            throw(ArgumentError("$path.prior requires an uncertainty source"))
-        end
-    elseif prior isa Uninformative
-        validate_configured_value(prior.initial,state,"$path.prior.initial",false)
-    end
+# A configured value checks what it carries: a unit (specified values and scene
+# fields) and a number (specified values). Providers and `nothing` carry neither.
+validate_configured_value(source, state, path, is_sigma) = nothing
+function validate_configured_value(source::SceneField, state, path, is_sigma)
+    isnothing(source.unit) || source.unit == state.unit ||
+        throw(ArgumentError("$path expected units $(state.unit), got $(source.unit)"))
     return nothing
 end
+function validate_configured_value(source::Specified, state, path, is_sigma)
+    isnothing(source.unit) || source.unit == state.unit ||
+        throw(ArgumentError("$path expected units $(state.unit), got $(source.unit)"))
+    value = prior_number(source.value,path)
+    isfinite(value) && (is_sigma ? value > 0 : state.lower <= value <= state.upper) ||
+        throw(ArgumentError("$path must be finite and $(is_sigma ? "positive" : "within state bounds")"))
+    return nothing
+end
+
+validate_configured_prior(state, path) = validate_configured_prior(state.prior, state, path)
+validate_configured_prior(prior::AbstractStatePrior, state, path) = nothing
+function validate_configured_prior(prior::GaussianPrior, state, path)
+    validate_configured_value(prior.center,state,"$path.prior.center",false)
+    validate_configured_value(prior.uncertainty,state,"$path.prior.uncertainty",true)
+    isnothing(prior.uncertainty) && prior.center isa Union{Specified,SceneField} &&
+        throw(ArgumentError("$path.prior requires an uncertainty source"))
+    return nothing
+end
+validate_configured_prior(prior::Uninformative, state, path) =
+    validate_configured_value(prior.initial,state,"$path.prior.initial",false)
 
 has_prior_fields(::Any) = false
 @inline has_prior_fields(::NamedTuple{names}) where names = :value in names && :units in names && :origin in names

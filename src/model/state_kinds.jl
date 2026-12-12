@@ -169,6 +169,50 @@ struct PotassiumWidth <: StateKind end
 
 const GasProfileState = Union{GasScale,GasLogScale,ProfileMode,ArchivedOCOSubcolumn}
 
+"""Role of a state kind that leaves the detector wavelengths unchanged."""
+struct FixedDetectorWavelength end
+"""
+    detector_wavelength_role(kind)
+
+How a state kind acts on the detector wavelengths: `FixedDetectorWavelength()`,
+or the kind itself for a term of the detector calibration polynomial (`Shift`,
+`WavelengthCalibration`). The spectral support (`detector_calibration_bounds_nm`
+in solar.jl) and the quick K I screen (`add_calibration!` in quick_potassium.jl)
+dispatch on it. There is no fallback: every state kind, including one defined
+outside the package, declares its role, so a new kind that moves detector
+wavelengths cannot be ignored there by mistake.
+"""
+detector_wavelength_role(::Union{GasProfileState,RelativeSIF,SolarStretch,ResidualSolarVelocity,
+                                 ReflectorPressure,PotassiumWidth}) = FixedDetectorWavelength()
+detector_wavelength_role(kind::Union{Shift,WavelengthCalibration}) = kind
+
+# One detector calibration term over the fine grid: its bounds `lo`, `hi` (pm), its
+# smallest contribution to the slope of the wavelength mapping and the number of
+# reduced-precision terms it adds. States that do not move detector wavelengths add none.
+calibration_term_bounds(::FixedDetectorWavelength, state, upper_bound, xlo, xhi, half, T) = nothing
+function calibration_state_bounds(state, upper_bound, ::Type{T}) where T
+    a, b = state.lower, upper_bound(state)
+    -Inf < T(a) < T(b) < Inf ||
+        throw(ArgumentError("spectral support requires distinct finite wavelength calibration bounds for $(state.id) in $T precision"))
+    return min(a,T(a)), max(b,T(b))
+end
+function calibration_term_bounds(::Shift, state, upper_bound, xlo, xhi, half, ::Type{T}) where T
+    a, b = calibration_state_bounds(state,upper_bound,T)
+    lo, hi = product_bounds(a,b,1.0,1.0)
+    return (; lo, hi, slope=0.0, terms=0)
+end
+function calibration_term_bounds(kind::WavelengthCalibration, state, upper_bound, xlo, xhi, half, ::Type{T}) where T
+    a, b = calibration_state_bounds(state,upper_bound,T)
+    f, g = power_bounds(xlo,xhi,kind.order)
+    # The kernel precomputes these powers at working precision.
+    ft, gt = power_bounds(T(xlo),T(xhi),kind.order)
+    f, g = min(f,ft), max(g,gt)
+    ds_lo, ds_hi = power_bounds(xlo,xhi,kind.order-1)
+    slope_lo, _ = product_bounds(a,b,ds_lo,ds_hi)
+    lo, hi = product_bounds(a,b,f,g)
+    return (; lo, hi, slope=pm_to_nm(kind.order) / half * slope_lo, terms=1)
+end
+
 state_defaults(::ProfileMode) = (unit="1", lower=-Inf, step=0.001)
 state_defaults(::GasScale) = (unit="1", lower=0.0, step=0.001)
 state_defaults(::ArchivedOCOSubcolumn) = state_defaults(GasScale())

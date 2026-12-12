@@ -68,6 +68,8 @@ IJac.radiance_term(::InertKind,slot::IJac.StateSlot) = InertTerm()
 IJac.radiance_derivative(::InertTerm,J,s,d) = (zero(d.P),zero(d.P))
 for K in (UndifferentiatedKind,InertKind)
     @eval IJac.state_defaults(::$K) = (unit="1", lower=-Inf, step=0.01)
+    # Neither moves the detector wavelengths.
+    @eval IJac.detector_wavelength_role(::$K) = IJac.FixedDetectorWavelength()
 end
 # Product labels of the kinds defined here.
 IJac.kind_label(::Type{UndifferentiatedKind}) = "undifferentiated_test_kind"

@@ -40,6 +40,20 @@ end
 nominal_prior_initial(::StateKind) = 0.0
 nominal_prior_initial(::GasScale) = 1.0
 nominal_prior_initial(::ArchivedOCOSubcolumn) = 1.0
+
+# The pressure layers of a gas state's reference amount: an archived subcolumn
+# selects whole layers by its pressure fractions, a scale state by its hPa bounds.
+reference_layers(kind::StateKind, state, context) =
+    throw(ArgumentError("gas_reference requires a scale or log_scale state"))
+function reference_layers(kind::Union{GasScale,GasLogScale}, state, context)
+    lo, hi = state.pressure_hpa
+    return (lo .< context.pressure) .& (context.pressure .<= hi)
+end
+function reference_layers(kind::ArchivedOCOSubcolumn, state, context)
+    lookup,bottom = archived_oco_pressure(context.window,state.species,context.pressure)
+    return archived_oco_layers(kind,lookup,bottom)
+end
+
 value_units(state::State) = state.unit
 
 configured_value(::Any) = NaN

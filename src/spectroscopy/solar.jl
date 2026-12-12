@@ -182,6 +182,8 @@ function product_bounds(a, b, f, g)
     return extrema((a*f,a*g,b*f,b*g))
 end
 
+# `calibration_term_bounds` (state_kinds.jl, after the state kind types) gives the
+# bounds of each state's detector calibration term by its `detector_wavelength_role`.
 function detector_calibration_bounds_nm(wavelength, window, states, upper_bound, ::Type{T}) where T
     center = window_center_nm(window)
     half = window_half_width_nm(window)
@@ -192,23 +194,11 @@ function detector_calibration_bounds_nm(wavelength, window, states, upper_bound,
     min_slope, magnitude = 1.0, 0.0
     terms = 0
     for state in states
-        kind = state.kind
-        kind isa Union{Shift,WavelengthCalibration} || continue
-        a, b = state.lower, upper_bound(state)
-        -Inf < T(a) < T(b) < Inf ||
-            throw(ArgumentError("spectral support requires distinct finite wavelength calibration bounds for $(state.id) in $T precision"))
-        a, b = min(a,T(a)), max(b,T(b))
-        f, g = kind isa Shift ? (1.0,1.0) : power_bounds(xlo,xhi,kind.order)
-        if kind isa WavelengthCalibration
-            # The kernel precomputes these powers at working precision.
-            ft, gt = power_bounds(T(xlo),T(xhi),kind.order)
-            f, g = min(f,ft), max(g,gt)
-            ds_lo, ds_hi = power_bounds(xlo,xhi,kind.order-1)
-            slope_lo, _ = product_bounds(a,b,ds_lo,ds_hi)
-            min_slope += pm_to_nm(kind.order) / half * slope_lo
-            terms += 1
-        end
-        lo, hi = product_bounds(a,b,f,g)
+        term = calibration_term_bounds(detector_wavelength_role(state.kind),state,upper_bound,xlo,xhi,half,T)
+        isnothing(term) && continue
+        (; lo, hi) = term
+        min_slope += term.slope
+        terms += term.terms
         lower += lo
         upper += hi
         magnitude += max(abs(lo),abs(hi))

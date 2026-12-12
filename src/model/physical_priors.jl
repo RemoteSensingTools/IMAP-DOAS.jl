@@ -182,13 +182,7 @@ end
 function estimate(source::SceneField, target::Union{GasVMR,SolarRelativeVelocity,SpacecraftLOSVelocity},
                   ctx::PreparedPhysicalContext)
     g = ctx.window
-    value, field_unit = if haskey(g,source.path)
-        read_prior_field(g,source.path)
-    elseif target isa GasVMR
-        nothing, nothing
-    else
-        quantity(g,source.path,nothing), nothing
-    end
+    value, field_unit = haskey(g,source.path) ? read_prior_field(g,source.path) : scalar_scene_field(target,g,source.path)
     isnothing(value) && throw(ArgumentError("missing scene field $(source.path)"))
     units = physical_units(source,target)
     isnothing(field_unit) || field_unit == units ||
@@ -196,6 +190,10 @@ function estimate(source::SceneField, target::Union{GasVMR,SolarRelativeVelocity
     return (; value, units, uncertainty=nothing,
         origin="scene_field:$(source.path)")
 end
+
+# Without a stored field, a velocity may be a scalar quantity of the scene; a gas profile may not.
+scalar_scene_field(::GasVMR, g, path) = (nothing, nothing)
+scalar_scene_field(::Union{SolarRelativeVelocity,SpacecraftLOSVelocity}, g, path) = (quantity(g,path,nothing), nothing)
 
 function parse_provider(::Val{:oco_geometry}, table)
     fields(table,("source","provider"),"oco_geometry source")
@@ -214,6 +212,8 @@ archived_oco_water_origin(humidity_field) = "oco_atmosphere:oco_v42_4:$humidity_
 const NativeGasInput = Union{Float64,FixedInput}
 
 native_gas_binding(value::Float64) = FixedInput(Specified(value))
+check_native_water_source(::PhysicalEstimate{OCOMeteorology}) = nothing
+check_native_water_source(source) = throw(ArgumentError("native OCO H2O is supplied by meteorological specific humidity"))
 native_gas_binding(value::FixedInput) = value
 
 function native_gas_input(inputs, target::GasVMR)
@@ -225,9 +225,7 @@ function native_gas_input(inputs, target::GasVMR)
         throw(ArgumentError("set the native dry-air prior in oco.gas_vmr.$species"))
     end
     source = native_gas_binding(item)
-    if normalized == "H2O" && !(source.source isa PhysicalEstimate{OCOMeteorology})
-        throw(ArgumentError("native OCO H2O is supplied by meteorological specific humidity"))
-    end
+    normalized == "H2O" && check_native_water_source(source.source)
     return source
 end
 

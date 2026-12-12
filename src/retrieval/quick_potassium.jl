@@ -97,7 +97,7 @@ end
 # Add one fitted wavelength state (pm) to the calibration polynomial (nm):
 # a shift is its constant term, a calibration state the term of its order.
 # Other states do not move the detector wavelengths.
-add_calibration!(polynomial,kind,value_pm) = polynomial
+add_calibration!(polynomial,::FixedDetectorWavelength,value_pm) = polynomial
 function add_calibration!(polynomial,::Shift,value_pm)
     polynomial[1] += pm_to_nm(value_pm)
     return polynomial
@@ -118,7 +118,7 @@ function quick_potassium_calibration(w,fit)
     for state in w.states
         i = findfirst(==(state.id),fit.names)
         isnothing(i) && continue
-        add_calibration!(polynomial,state.kind,fit.product_state[i])
+        add_calibration!(polynomial,detector_wavelength_role(state.kind),fit.product_state[i])
     end
     return polynomial
 end
