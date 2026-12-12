@@ -75,7 +75,7 @@ function screened_fit(recipe,scene,active,screen,j,detected,ambiguous,backend,hi
         probe.detected || continue
         for (i,s) in pairs(args.states)
             if s.kind isa PotassiumWidth && s.id in w.w.states
-                args.initial[i,1] = clamp(1000 * probe.seed_lorentz_hwhm_nm,args.lo[i,1],args.hi[i,1])
+                args.initial[i,1] = clamp(probe.seed_lorentz_hwhm_pm,args.lo[i,1],args.hi[i,1])
                 args.prior_trace[i] = merge(args.prior_trace[i],
                     (;previous_frame=0,previous_sounding_id=Int64(0),warm_started=false,initial_source="potassium_width_screen"))
             end

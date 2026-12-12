@@ -68,7 +68,15 @@ include("offline_oco.jl")
         flags = read_col(on,"detect_potassium_emission")
         @test outcomes[end] == 0 && flags[end] == typemax(UInt8)
         @test all(i -> outcomes[i] == 0 ? flags[i] == typemax(UInt8) : flags[i] == UInt8(outcomes[i]>=2), eachindex(flags))
+        # The selected template width is in pm, a value of the bank in the run attribute.
+        width_name = "potassium_quick_lorentz_hwhm_pm"
+        widths = read_col(on,width_name)
+        @test RetrievalIO.classic_variable(header,width_name).attributes["units"] == "pm"
+        @test all(i -> outcomes[i] == 0 ? isnan(widths[i]) : widths[i] in Float32.(header.attributes[width_name]),
+                  eachindex(widths))
         h5open(h5,"r") do f
+            @test all(k -> isequal(Float32(read(f["soundings/$k/potassium_quick/lorentz_hwhm_pm"])),widths[k]),
+                      eachindex(widths))
             @test read(f["soundings/4/potassium_quick/status"]) == "insufficient_data"
             @test !haskey(f,"soundings/4/potassium_quick/detected")
             @test length(keys(f["soundings"])) == length(outcomes)

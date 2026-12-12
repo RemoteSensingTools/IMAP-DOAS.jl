@@ -146,7 +146,7 @@ end
 write_potassium_screen(parent,::Nothing) = nothing
 function write_potassium_screen(parent,probe::QuickPotassiumResult)
     parent["potassium_quick/status"] = status_label(probe.status)
-    for key in (:snr, :area, :area_sigma, :lorentz_hwhm_nm, :core_pixels)
+    for key in (:snr, :area, :area_sigma, :lorentz_hwhm_pm, :core_pixels)
         parent["potassium_quick/$key"] = getproperty(probe,key)
     end
     write_emission_flag(parent,emission_flag(probe.status))

@@ -381,7 +381,7 @@ function potassium_screen_columns(g)
         k(:status, UInt8, "1", "potassium screen outcome"; encoding=Enumeration(SCREEN_STATUS_MEANINGS)),
         k(:detected, UInt8, "1", "1 where the line was detected"),
         k(:score, Float32, "1", "detection score"),
-        k(:seed_lorentz_hwhm_nm, Float32, "nm", "Lorentz half width seeding the fit"),
+        k(:seed_lorentz_hwhm_pm, Float32, "pm", "intrinsic Lorentz half width of the selected template, seeding the fit"),
         k(:clean_core_pixels, Int16, "1", "clean pixels in the line core"),
         k(:triggered_core_pixels, Int16, "1", "SpikeEOF-triggered pixels in the line core"),
         k(:spike_available, UInt8, "1", "1 where SpikeEOF scores were available"),
@@ -495,7 +495,7 @@ function quick_potassium_columns()
         value(:snr, Float32, "1", "signed potassium matched-filter score (area divided by local formal uncertainty)"),
         value(:area, Float32, "fit radiance units nm", "signed apparent area of the K I D1 emission template"),
         value(:area_sigma, Float32, "fit radiance units nm", "formal uncertainty of the K I D1 emission area"),
-        value(:lorentz_hwhm_nm, Float32, "nm", "intrinsic Lorentz half-width of the selected K I D1 template"),
+        value(:lorentz_hwhm_pm, Float32, "pm", "intrinsic Lorentz half-width of the selected K I D1 template"),
         value(:core_pixels, Int16, "1", "usable detector channels in the K I D1 line core")]
 end
 

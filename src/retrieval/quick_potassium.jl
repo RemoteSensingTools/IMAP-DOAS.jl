@@ -229,9 +229,9 @@ emission_flag(::Union{PotassiumWeakCandidate,PotassiumCandidate}) = true
 
 Screen outcome of one sounding: `status`; the signed line `area` and its formal
 uncertainty `area_sigma` (fit radiance units × nm); `snr = area / area_sigma`;
-the number of usable line-core pixels `core_pixels`; and the Lorentz half
-width `lorentz_hwhm_nm` (nm) of the selected template. Values that were not
-evaluated are NaN.
+the number of usable line-core pixels `core_pixels`; and the intrinsic
+Lorentz half width `lorentz_hwhm_pm` (pm) of the selected template, the
+configured bank value. Values that were not evaluated are NaN.
 """
 struct QuickPotassiumResult
     status::PotassiumScreenStatus
@@ -239,7 +239,7 @@ struct QuickPotassiumResult
     area_sigma::Float64
     snr::Float64
     core_pixels::Int
-    lorentz_hwhm_nm::Float64
+    lorentz_hwhm_pm::Float64
 end
 
 quick_potassium_insufficient(core_pixels=0) =
@@ -544,16 +544,16 @@ struct InterpolatedProfile end
 @inline undecided(::InterpolatedProfile,distance,tolerance) = distance <= tolerance
 
 """
-    quick_potassium_score(source, profile, data, width, parameters) -> (result, retry)
+    quick_potassium_score(source, profile, data, width_pm, parameters) -> (result, retry)
 
-Classify one trial width. Core pixels are those above the profile's half
+Classify one trial width `width_pm` (pm), whose `profile` is given. Core pixels are those above the profile's half
 maximum with enough sensitivity; too few give `PotassiumInsufficientData`.
 Otherwise the matched-filter score `snr` and the same score without its
 strongest pixel are compared with the candidate and weak thresholds. For an
 `InterpolatedProfile`, `retry` is true when any quantity lies within the
 bank's tolerance of a boundary; the caller then scores the exact profile.
 """
-function quick_potassium_score(source,profile,data,width,parameters)
+function quick_potassium_score(source,profile,data,width_pm,parameters)
     (;x,y,weights,minimum_weight) = data
     insufficient(core_pixels=0) = (quick_potassium_insufficient(core_pixels),false)
     retry = (quick_potassium_insufficient(),true)
@@ -596,29 +596,31 @@ function quick_potassium_score(source,profile,data,width,parameters)
     strong = snr >= min_snr && corroboration >= high_corroboration
     weak = snr >= weak_snr && corroboration >= weak_corroboration
     status = strong ? PotassiumCandidate() : weak ? PotassiumWeakCandidate() : PotassiumNotDetected()
-    return QuickPotassiumResult(status,area,area_sigma,snr,core_pixels,width), false
+    return QuickPotassiumResult(status,area,area_sigma,snr,core_pixels,width_pm), false
 end
 
 """
-    quick_potassium_trial(template, data, offset, center, width, parameters, near_unit_doppler)
+    quick_potassium_trial(template, data, offset, center, width_pm, parameters, near_unit_doppler)
 
-Score one trial Lorentz width. A banked template first scores its
+Score one trial Lorentz half width `width_pm` (pm). A banked template first scores its
 interpolated profile when the telluric Doppler factor is close to one
 (`near_unit_doppler`) and falls back to the exact profile near a decision
 boundary; other templates always evaluate the exact profile.
 """
-function quick_potassium_trial(template,data,offset,center,width,parameters,near_unit_doppler)
+function quick_potassium_trial(template,data,offset,center,width_pm,parameters,near_unit_doppler)
+    width = width_pm*NANOMETERS_PER_PICOMETER
     profile = quick_potassium_profile(template,offset,width,parameters)
-    return first(quick_potassium_score(ExactProfile(),profile,data,width,parameters))
+    return first(quick_potassium_score(ExactProfile(),profile,data,width_pm,parameters))
 end
-function quick_potassium_trial(template::BankedPotassiumTemplate,data,offset,center,width,parameters,near_unit_doppler)
+function quick_potassium_trial(template::BankedPotassiumTemplate,data,offset,center,width_pm,parameters,near_unit_doppler)
+    width = width_pm*NANOMETERS_PER_PICOMETER
     if near_unit_doppler
         profile = banked_potassium_profile(template,center,width,parameters)
-        result, retry = quick_potassium_score(InterpolatedProfile(),profile,data,width,parameters)
+        result, retry = quick_potassium_score(InterpolatedProfile(),profile,data,width_pm,parameters)
         retry || return result
     end
     profile = quick_potassium_profile(template,offset,width,parameters)
-    return first(quick_potassium_score(ExactProfile(),profile,data,width,parameters))
+    return first(quick_potassium_score(ExactProfile(),profile,data,width_pm,parameters))
 end
 
 """
@@ -665,9 +667,8 @@ function detect_potassium_emission(w,fit,rows,k;parameters=DEFAULT_POTASSIUM_SCR
     near_unit_doppler = length(calibration) == 1 && abs(telluric-1) <= QUICK_POTASSIUM_BANK_DOPPLER_LIMIT
     best = quick_potassium_insufficient()
     for width_pm in parameters.lorentz_hwhm_pm
-        width = width_pm*NANOMETERS_PER_PICOMETER
-        spacing <= width || continue
-        probe = quick_potassium_trial(template,data,offset,center,width,parameters,near_unit_doppler)::QuickPotassiumResult
+        spacing <= width_pm*NANOMETERS_PER_PICOMETER || continue
+        probe = quick_potassium_trial(template,data,offset,center,width_pm,parameters,near_unit_doppler)::QuickPotassiumResult
         quick_potassium_preference(probe) > quick_potassium_preference(best) && (best = probe)
     end
     return best

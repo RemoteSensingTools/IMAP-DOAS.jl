@@ -150,7 +150,7 @@ writes one K I D1 diagnostic per sounding even with `spectra = "none"`.
 | `potassium_quick_status` | 0 insufficient data, 1 not detected, 2 weak candidate, 3 candidate |
 | `potassium_quick_snr` | Signed matched-filter score (area divided by its local formal uncertainty) |
 | `potassium_quick_area`, `potassium_quick_area_sigma` | Apparent integrated line amplitude and formal uncertainty in fit radiance units × nm |
-| `potassium_quick_lorentz_hwhm_nm` | Intrinsic Lorentz half-width of the selected template |
+| `potassium_quick_lorentz_hwhm_pm` | Intrinsic Lorentz half-width of the selected template (pm, a value of the run attribute `potassium_quick_lorentz_hwhm_pm`) |
 | `potassium_quick_core_pixels` | Number of usable detector channels in the line core |
 
 The HDF5 sounding product stores the same diagnostics under

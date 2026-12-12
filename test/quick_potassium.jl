@@ -70,7 +70,7 @@ end
         @test length(cache) == 1
         @test found.status isa IMAPDOAS.PotassiumCandidate && IMAPDOAS.emission_flag(found.status)
         @test found.area ≈ area rtol=1e-4
-        @test found.lorentz_hwhm_nm == 0.015
+        @test found.lorentz_hwhm_pm == 15.0
         @test found.snr > 5
         @test found.core_pixels >= 2
 
@@ -189,8 +189,9 @@ end
         (;w,fit,rows) = quick_potassium_fixture(T)
         w = (;w...,states=(first(w.states),))
         cache = IMAPDOAS.QuickPotassiumCache()
-        for factor in (1-4.9e-5,1.0,1+4.9e-5), (shift,width) in zip((-32.65,-21.25,-8.73,0.23,35.13),
-                                                                      (0.0075,0.015,0.030,0.045,0.015))
+        for factor in (1-4.9e-5,1.0,1+4.9e-5), (shift,width_pm) in zip((-32.65,-21.25,-8.73,0.23,35.13),
+                                                                         (7.5,15.0,30.0,45.0,15.0))
+            width = width_pm*IMAPDOAS.NANOMETERS_PER_PICOMETER
             shifted = (;w...,tel=T[factor],tel_offset=T[w.ref*(1-factor)])
             result = (;fit...,product_state=[0.5,shift,0.0],residual=copy(fit.residual))
             center = (770.108-w.ref)*shifted.tel[1]-shifted.tel_offset[1]-shift/1000
@@ -199,7 +200,7 @@ end
             cached = IMAPDOAS.detect_potassium_emission(shifted,result,rows,1;cache)
             exact = IMAPDOAS.detect_potassium_emission(shifted,result,rows,1)
             @test cached.status === exact.status === IMAPDOAS.PotassiumCandidate()
-            @test cached.lorentz_hwhm_nm == exact.lorentz_hwhm_nm == width
+            @test cached.lorentz_hwhm_pm == exact.lorentz_hwhm_pm == width_pm
             @test cached.core_pixels == exact.core_pixels
             @test cached.area ≈ exact.area rtol=4e-4
             @test cached.snr ≈ exact.snr rtol=4e-4
@@ -216,7 +217,7 @@ end
         fallback = IMAPDOAS.detect_potassium_emission(unusual,positive,rows,1;cache=fallback_cache)
         exact = IMAPDOAS.detect_potassium_emission(unusual,positive,rows,1)
         @test fallback.status === exact.status === IMAPDOAS.PotassiumCandidate()
-        @test fallback.lorentz_hwhm_nm == exact.lorentz_hwhm_nm
+        @test fallback.lorentz_hwhm_pm == exact.lorentz_hwhm_pm
         @test fallback.snr ≈ exact.snr atol=1e-12
         @test isempty(only(values(fallback_cache)).profiles)
     end

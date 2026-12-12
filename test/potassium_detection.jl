@@ -45,7 +45,7 @@ import JET
         @test getproperty.(result,:status) == [:candidate,:not_detected,:not_detected,
                                                :spike_ambiguous,:insufficient_support]
         @test getproperty.(result,:detected) == [true,false,false,false,false]
-        @test result[1].seed_lorentz_hwhm_nm == 0.015
+        @test result[1].seed_lorentz_hwhm_pm == 15.0
         @test result[1].score > 5 && abs(result[2].score) < 1e-4 && result[3].score < 0
         @test result[4].triggered_core_pixels == 1 && result[4].spike_available
         @test result[5].clean_core_pixels <= 1
@@ -90,7 +90,7 @@ end
         positive, null = only(retrieve(recipe,scene)).fits
         p, n = (fit.potassium_screen["red"] for fit in (positive,null))
         @test p.status === :candidate && n.status === :not_detected
-        @test p.seed_lorentz_hwhm_nm == 0.015
+        @test p.seed_lorentz_hwhm_pm == 15.0
         @test p.clean_core_pixels >= 2
         @test abs(n.score) < 1e-2
         @test positive.potassium_products["red"].area ≈ 0.001 rtol=0.002

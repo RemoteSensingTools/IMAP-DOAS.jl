@@ -36,7 +36,7 @@ function potassium_core_support(w, profile, j)
 end
 
 const PotassiumScreenResult = @NamedTuple{status::Symbol,detected::Bool,score::Float64,
-    seed_lorentz_hwhm_nm::Float64,clean_core_pixels::Int,triggered_core_pixels::Int,
+    seed_lorentz_hwhm_pm::Float64,clean_core_pixels::Int,triggered_core_pixels::Int,
     spike_available::Bool,template_count::Int}
 
 # The CPU solver can return either batched or dense fit products at runtime.
@@ -94,7 +94,7 @@ function screen_template(data, configured, policy, width_pm, scene, algorithm, b
         else
             :not_detected
         end
-        results[j] = (;status, detected=status === :candidate, score, seed_lorentz_hwhm_nm=width_pm/1000,
+        results[j] = (;status, detected=status === :candidate, score, seed_lorentz_hwhm_pm=width_pm,
           clean_core_pixels=clean, triggered_core_pixels=spikes, spike_available=!isnothing(w.spike) && w.spike.available,
           template_count=length(policy.lorentz_hwhm_pm))
     end
