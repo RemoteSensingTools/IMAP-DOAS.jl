@@ -17,7 +17,7 @@ struct OCOInput
     detector_pixels::Dict{String,Dict{Int,UnitRange{Int}}}
     detector_pixel_map_path::Union{String,Nothing}
     detector_pixel_map_sha256::Union{String,Nothing}
-    detector_quality::DetectorQuality
+    detector_quality::Union{StrictDetectorQuality,EarlyO2SpatialQuality,ArchivedOCODetectorQuality}
     geometry::Union{PlaneParallelAirMass,ArchivedOCOAirMass}
     atmosphere::Union{HydrostaticOCOAtmosphere,ArchivedOCOAtmosphere}
     workers::Union{Int,Nothing}
