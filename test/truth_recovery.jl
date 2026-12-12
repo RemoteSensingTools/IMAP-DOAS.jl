@@ -1,6 +1,7 @@
 using IMAPDOAS, LinearAlgebra, Test, HDF5
 import OptimalEstimationRetrievals as OE
-isdefined(@__MODULE__, :stacked_scenes) || include("fixtures.jl")
+isdefined(Main, :TestFixtures) || Base.include(Main, joinpath(@__DIR__, "fixtures.jl"))
+using Main.TestFixtures
 
 # A 758 nm window with analytic solar and H₂O lines, a finite instrument
 # response, a first-degree continuum and flat SIF; the second sounding adds

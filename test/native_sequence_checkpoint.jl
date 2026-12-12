@@ -6,7 +6,8 @@ using IMAPDOAS: read_run, prepare, run_retrieval
 import InstrumentOperator
 using Test
 import TOML
-isdefined(@__MODULE__, :stacked_scenes) || include("fixtures.jl")
+isdefined(Main, :TestFixtures) || Base.include(Main, joinpath(@__DIR__, "fixtures.jl"))
+using Main.TestFixtures
 
 @testset "Continue a native walking retrieval across segments" begin
     mktempdir() do dir

@@ -1,7 +1,8 @@
 using IMAPDOAS, LinearAlgebra, Test
 import AtmosphericAbsorption as AA
 import OptimalEstimationRetrievals as OE
-isdefined(@__MODULE__, :stacked_scenes) || include("fixtures.jl")
+isdefined(Main, :TestFixtures) || Base.include(Main, joinpath(@__DIR__, "fixtures.jl"))
+using Main.TestFixtures
 
 function check_effective_surface_emission(backend; precision=Float64)
     (; center, gaussian_hwhm, λ, detector, R, solar_shape, receding, solar_factor, solar_grid, σ, recipe) =

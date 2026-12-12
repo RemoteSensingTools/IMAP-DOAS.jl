@@ -1,5 +1,6 @@
 using Test, IMAPDOAS, LinearAlgebra
-isdefined(@__MODULE__, :stacked_scenes) || include("fixtures.jl")
+isdefined(Main, :TestFixtures) || Base.include(Main, joinpath(@__DIR__, "fixtures.jl"))
+using Main.TestFixtures
 
 function check_potassium_width(backend)
     table,data = width_observation()

@@ -1,6 +1,7 @@
 using IMAPDOAS, LinearAlgebra, Test
 import OptimalEstimationRetrievals as OE
-isdefined(@__MODULE__, :stacked_scenes) || include("fixtures.jl")
+isdefined(Main, :TestFixtures) || Base.include(Main, joinpath(@__DIR__, "fixtures.jl"))
+using Main.TestFixtures
 
 function check_profile_modes_physics(backend; precision=Float64)
     (; pressure, U, modes, upper, window, recipe, R, incident, viewing, τ, dry, vmr, truth, injected_factors, data, scene) =

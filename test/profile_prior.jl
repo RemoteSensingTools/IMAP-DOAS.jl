@@ -1,5 +1,6 @@
 using Test, LinearAlgebra, IMAPDOAS
-isdefined(@__MODULE__, :stacked_scenes) || include("fixtures.jl")
+isdefined(Main, :TestFixtures) || Base.include(Main, joinpath(@__DIR__, "fixtures.jl"))
+using Main.TestFixtures
 # JET is in the test environment, not in examples/cuda, whose CUDA suites reuse these checks.
 Base.find_package("JET") === nothing || @eval import JET
 

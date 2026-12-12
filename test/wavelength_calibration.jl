@@ -1,6 +1,7 @@
 using IMAPDOAS, LinearAlgebra, Test
 import OptimalEstimationRetrievals as OE
-isdefined(@__MODULE__, :stacked_scenes) || include("fixtures.jl")
+isdefined(Main, :TestFixtures) || Base.include(Main, joinpath(@__DIR__, "fixtures.jl"))
+using Main.TestFixtures
 
 function check_wavelength_calibration(backend; precision=Float64)
     window = Window(:calibration; range_nm=(769.6,771.2), reference_nm=770.0,

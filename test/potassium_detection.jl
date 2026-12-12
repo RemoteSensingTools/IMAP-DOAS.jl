@@ -1,6 +1,7 @@
 using Test, IMAPDOAS, LinearAlgebra
 import JET
-isdefined(@__MODULE__, :stacked_scenes) || include("fixtures.jl")
+isdefined(Main, :TestFixtures) || Base.include(Main, joinpath(@__DIR__, "fixtures.jl"))
+using Main.TestFixtures
 
 # width_observation supplies an independent Gaussian–Lorentz convolution.
 @testset "K screen profiles broadband emission and keeps ordinary spike weights" begin

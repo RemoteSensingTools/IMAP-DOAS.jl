@@ -7,7 +7,7 @@ if abspath(PROGRAM_FILE) == @__FILE__
     CUDA.functional() || error("a CUDA device is required")
     CUDA.allowscalar(false)
     BLAS.set_num_threads(1)
-    include("fixtures.jl")
+    include("fixtures.jl"); using .TestFixtures
     include("footprint_response.jl")
     include(drop_testsets, "historical_sif.jl")
     include(drop_testsets, "width.jl")

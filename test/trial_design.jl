@@ -8,7 +8,8 @@
 using IMAPDOAS, Test
 import OptimalEstimationRetrievals as OE
 const IJac = IMAPDOAS
-isdefined(@__MODULE__, :stacked_scenes) || include("fixtures.jl")
+isdefined(Main, :TestFixtures) || Base.include(Main, joinpath(@__DIR__, "fixtures.jl"))
+using Main.TestFixtures
 
 const TRIAL_DESIGN_CASES = (
     "two windows, log radiance and an affine offset" => (T -> mixed_fit_scene(;precision=T)[1:2]),

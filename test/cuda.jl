@@ -103,7 +103,7 @@ function compare_float32(label, run)
 end
 
 # The CPU test files supply the checks; their own test sets run in runtests.jl.
-include("fixtures.jl")
+include("fixtures.jl"); using .TestFixtures
 include(drop_testsets, "historical_sif.jl")
 include(drop_testsets, "sequence_priors.jl")
 include(drop_testsets, "width.jl")

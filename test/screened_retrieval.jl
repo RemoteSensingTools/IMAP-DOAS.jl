@@ -1,5 +1,6 @@
 using Test, IMAPDOAS, HDF5
-isdefined(@__MODULE__, :stacked_scenes) || include("fixtures.jl")
+isdefined(Main, :TestFixtures) || Base.include(Main, joinpath(@__DIR__, "fixtures.jl"))
+using Main.TestFixtures
 
 @testset "One candidate in a two-spectrum scene" begin
     table,inputs = width_observation()

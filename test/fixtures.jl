@@ -1,10 +1,15 @@
 # Scenes, recipes and checks shared by several test files and by the CUDA
-# suites. A test file includes this file once:
+# suites, in one module that each process loads once. A test file that uses
+# them starts with
 #
-#     isdefined(@__MODULE__, :stacked_scenes) || include("fixtures.jl")
+#     isdefined(Main, :TestFixtures) || Base.include(Main, joinpath(@__DIR__, "fixtures.jl"))
+#     using Main.TestFixtures
 #
-# Everything here is a plain function or constant; a fixture builds its
-# synthetic measurement from closed-form lines, so the expected state is known.
+# Everything here is a plain function or constant, and nothing here is
+# mutated by a test; a fixture builds its synthetic measurement from
+# closed-form lines, so the expected state is known.
+module TestFixtures
+
 using IMAPDOAS, LinearAlgebra, Test, HDF5
 import AtmosphericAbsorption as AA
 import OptimalEstimationRetrievals as OE
@@ -13,6 +18,18 @@ using KernelAbstractions: @kernel, @index
 import TOML
 using Printf: @sprintf
 include("test_groups.jl")
+
+export drop_testsets, extended_tests, comparison_precisions, TEST_GROUP, DefaultTests, ExtendedTests
+export rich_window_input, rich_window_scene, dense_covariance_mixed_fixture, stacked_scenes,
+       effective_surface_setup, effective_surface_scenes, mixed_fit_scene, profile_mode_problem,
+       archived_subcolumn_problem, width_observation
+export DENSE_MIXED_WAVELENGTH, DENSE_MIXED_OFFSET_SHAPE, DENSE_MIXED_NOISE,
+       DENSE_MIXED_SIF_SHAPE_WAVELENGTH, DENSE_MIXED_SIF_SHAPE
+export UndifferentiatedKind, InertKind, InertTerm, NaturalCubicSpline
+export recipe_files, walking_water_recipe!, shift_oxygen_recipe!, offline_l1, offline_met
+export STATE_OFFSET_FRACTION, FULL_STATE_COVARIANCE_TOL, COVARIANCE_REFERENCE_STEP_FRACTION,
+       PRODUCT_ROUND_TRIP_RTOL, dense_joint_covariance, check_dense_covariance,
+       check_product_round_trip, single_sounding_fits, compare_stacked
 
 """
 Drop a top-level `@testset` when including a CPU test file: the CUDA suites
@@ -756,3 +773,5 @@ function compare_stacked(chunked,reference;tol,exact=tol < 1e-6)
     @test worst.state <= tol && worst.covariance <= tol
     return worst
 end
+
+end # module TestFixtures

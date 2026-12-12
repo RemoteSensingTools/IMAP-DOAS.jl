@@ -5,7 +5,8 @@
 using IMAPDOAS, LinearAlgebra, Test, HDF5
 import OptimalEstimationRetrievals as OE
 const IJac = IMAPDOAS
-isdefined(@__MODULE__, :stacked_scenes) || include("fixtures.jl")
+isdefined(Main, :TestFixtures) || Base.include(Main, joinpath(@__DIR__, "fixtures.jl"))
+using Main.TestFixtures
 isdefined(@__MODULE__, :analytic_jacobian_errors) || include(drop_testsets, "analytic_jacobian.jl")
 
 """

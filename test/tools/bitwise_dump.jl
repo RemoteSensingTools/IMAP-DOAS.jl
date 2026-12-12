@@ -10,7 +10,7 @@
 # the one the `--project` environment loads, so point both at the same tree.
 using IMAPDOAS, LinearAlgebra, Test, HDF5, Serialization
 root, out = ARGS
-include(joinpath(root,"test","fixtures.jl"))
+include(joinpath(root,"test","fixtures.jl")); using .TestFixtures
 include(drop_testsets,joinpath(root,"test","analytic_jacobian.jl"))
 BLAS.set_num_threads(1)
 # The analytic Jacobian fixtures with every pair of continuum basis and

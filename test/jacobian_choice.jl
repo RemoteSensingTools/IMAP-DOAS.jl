@@ -4,7 +4,8 @@
 # Jacobian and the interpolation scheme.
 using IMAPDOAS, Test, HDF5
 const IJac = IMAPDOAS
-isdefined(@__MODULE__, :stacked_scenes) || include("fixtures.jl")
+isdefined(Main, :TestFixtures) || Base.include(Main, joinpath(@__DIR__, "fixtures.jl"))
+using Main.TestFixtures
 
 function check_jacobian_selection()
     recipe, _ = rich_window_scene()

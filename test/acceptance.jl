@@ -14,6 +14,8 @@ function check_fit_acceptance()
     @test IAcc.accepted_fit(capped,converged,NaN,ACCEPTANCE_TEST_CEILING)
     @test !IAcc.accepted_fit(capped,converged,NaN,nextfloat(ACCEPTANCE_TEST_CEILING))
     @test IAcc.accepted_fit(capped,stalled,small,1.0) && !IAcc.accepted_fit(capped,stalled,large,1.0)
+    # The decrement bound itself is accepted; the next larger decrement is not.
+    @test IAcc.accepted_fit(base,stalled,base.bound,nothing) && !IAcc.accepted_fit(base,stalled,nextfloat(base.bound),nothing)
     @test !IAcc.accepted_fit(capped,limit,small,1.0)
     @test !IAcc.accepted_fit(capped,converged,NaN,NaN)
     @test IAcc.accepted_fit(base,converged,NaN,Inf)

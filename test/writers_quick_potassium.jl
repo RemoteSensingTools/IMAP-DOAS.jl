@@ -1,7 +1,8 @@
 using Test, IMAPDOAS, InstrumentOperator, HDF5, TOML
 const I = IMAPDOAS
 const RetrievalIO = I.RetrievalIO
-isdefined(@__MODULE__, :stacked_scenes) || include("fixtures.jl")
+isdefined(Main, :TestFixtures) || Base.include(Main, joinpath(@__DIR__, "fixtures.jl"))
+using Main.TestFixtures
 
 @testset "Quick K I screen in native sounding products" begin
     mktempdir() do dir

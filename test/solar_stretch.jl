@@ -1,6 +1,7 @@
 using IMAPDOAS, LinearAlgebra, Test
 import OptimalEstimationRetrievals as OE
-isdefined(@__MODULE__, :stacked_scenes) || include("fixtures.jl")
+isdefined(Main, :TestFixtures) || Base.include(Main, joinpath(@__DIR__, "fixtures.jl"))
+using Main.TestFixtures
 
 function check_solar_stretch(backend; precision=Float64, coordinate=SolarStretch())
     velocity = coordinate isa ResidualSolarVelocity

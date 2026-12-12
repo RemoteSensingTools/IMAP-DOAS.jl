@@ -81,7 +81,8 @@ end
     @test finished[] == 3
 end
 
-isdefined(@__MODULE__, :stacked_scenes) || include("fixtures.jl")
+isdefined(Main, :TestFixtures) || Base.include(Main, joinpath(@__DIR__, "fixtures.jl"))
+using Main.TestFixtures
 
 function write_run(dir, l1, met, frames, fps; atmosphere=nothing, workers=nothing)
     recipe_files(dir)
