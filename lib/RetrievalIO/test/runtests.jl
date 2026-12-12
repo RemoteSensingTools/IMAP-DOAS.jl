@@ -92,10 +92,11 @@ const FORMATS = [("cdf5", CDF5(), ".nc"), ("netcdf4", NetCDF4(), ".nc"),
             println("ready"); flush(stdout)
             sleep(600)
             """
-            # The child runs in this test environment (`Pkg.test` builds it), not
-            # in test/Project.toml, which has no manifest in a fresh clone. A
-            # child that dies closes its output, so `readline` returns at once;
-            # one that never reports is killed after CHILD_START_SECONDS.
+            # These tests run under `Pkg.test` (locally and in CI), which builds a
+            # temporary environment from test/Project.toml. The child runs in that
+            # active environment, not in test/Project.toml, which has no manifest
+            # in a fresh clone. A child that dies closes its output, so `readline`
+            # returns at once; one that never reports is killed after CHILD_START_SECONDS.
             child = open(`$(Base.julia_cmd()) --project=$(Base.active_project()) -e $script`; read=true)
             watchdog = Timer(_ -> kill(child, Base.SIGKILL), CHILD_START_SECONDS)
             reply = readline(child)
