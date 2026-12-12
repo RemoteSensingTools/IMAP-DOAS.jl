@@ -293,10 +293,10 @@ julia --project=test examples/oco2/native/check_inference.jl examples/spectrosco
 The script checks the actual prepared batch, each distinct single-sounding retrieval, column-ratio diagnostics, connected-group inputs and forward operators. Include both accepted and rejected slots in the native selection. Check concrete collection element types as well as the inferred container. Prepared window groups retain their concrete types across independent fits. Group membership follows the recipe’s shared state IDs. Use a Float32 and a Float64 run when modifying shared physics. Julia’s `@inferred` checks the returned type for a concrete call. JET also inspects dispatch *inside* that call. For a native file, the on-disk schema determines which variables exist. Resolve those fields at the reader boundary and pass concrete spectral arrays, physical providers and state types to the kernels. For a CUDA kernel, compile and run the device specialization as well.
 
 The same command accepts the staged Park Falls TCCON and GOSAT run files.
-The Float32 and Float64 audit included those spectra, the two-layer CO₂
-quickstart, a MethaneSAT case, and two native OCO selections, one containing
-an L1 rejection. All 12 batch calls inferred concrete results. JET reported
-zero findings across the 84 checked numerical signatures on Julia 1.12.6.
+The Float32 and Float64 audit of those spectra, the two-layer CO₂ quickstart
+and two native OCO selections, one containing an L1 rejection, inferred
+concrete results for every batch call. JET reported no findings in the checked
+numerical signatures on Julia 1.12.6.
 
 To audit both file entry points (`prepare` and `run_retrieval`), run
 

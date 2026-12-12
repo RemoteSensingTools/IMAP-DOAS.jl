@@ -73,7 +73,7 @@ end
     @test auxiliary == sort!(collect(keys(AUXILIARY_EXAMPLE_TOMLS)))
     # Examples that need solar spline bands are parsed next to staged bands in the next testset.
     parsed_in_place = setdiff(tomls, auxiliary, SOLAR_SPLINE_EXAMPLES)
-    @test length(parsed_in_place) >= 20
+    @test length(parsed_in_place) >= 15
     @testset "$file" for file in parsed_in_place
         @test readers[file](joinpath(EXAMPLES_ROOT, file)) isa Union{Recipe,Run}
     end

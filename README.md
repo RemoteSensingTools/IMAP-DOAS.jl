@@ -11,7 +11,7 @@ Build a model in Julia by composing typed windows, states and spectroscopy, or l
 | Inspect a fit in MATLAB | [MATLAB walkthrough](docs/src/matlab.md) |
 | Process native OCO L1B and meteorology | [Three-band OCO run](examples/oco2/native/README.md) |
 | Run the historical OCO preprocessor and compare with official IDP | [Four-window recipe and timings](examples/oco2/legacy/four_window.md) · [Full-orbit validation](examples/oco2/legacy/ratio_validation.md) |
-| Reproduce a mechanistic SIF or gas retrieval | [OCO-2 golden spectra](examples/oco2/README.md) · [MethaneSAT gas columns](examples/methanesat/README.md) |
+| Reproduce a mechanistic SIF or gas retrieval | [OCO-2 golden spectra](examples/oco2/README.md) |
 | Detect potassium emission and fit its intrinsic width | [OCO D1 detection recipe](examples/oco2/potassium_detection.toml) · [Washington fire and spike controls](docs/oco-sif-validation.md#fire-products) |
 | Compare column, layered, and EOF gas-profile fits | [Runnable comparison](examples/spectroscopy/compare_profiles.jl) · [Profile priors and comparison metrics](docs/src/profiles.md) |
 | Fit a ground-based direct-Sun spectrum | [TCCON Park Falls example](examples/tccon/README.md) |

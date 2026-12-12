@@ -1,7 +1,5 @@
 /Manifest.toml
 /examples/**/result*.h5
-# Local MethaneSAT scenes: not distributed, never committed.
-/examples/methanesat/band1*.h5
 /test/Manifest.toml
 /examples/cuda/Manifest.toml
 /examples/oco2/native/Manifest.toml

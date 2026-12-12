@@ -299,17 +299,6 @@ end
     end
 end
 
-const methanesat_example = joinpath(@__DIR__, "..", "examples", "methanesat")
-include(joinpath(methanesat_example, "verify.jl"))
-# The MethaneSAT scenes are not distributed with the repository; skip when absent.
-methanesat_scene(file) = joinpath(methanesat_example, parsefile(joinpath(methanesat_example, file))["scene"])
-@testset "Independent MethaneSAT retrieval: $file" for file in ("run.toml", "run_aod025.toml")
-    if isfile(methanesat_scene(file))
-        verify(read_run(joinpath(methanesat_example, file)))
-    else
-        @test_skip isfile(methanesat_scene(file))
-    end
-end
 include(joinpath(@__DIR__,"..","examples","oco2","compare_golden.jl"))
 # The golden reference is the original solver: finite-difference Jacobians and
 # linear spectral interpolation.

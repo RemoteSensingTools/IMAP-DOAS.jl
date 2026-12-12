@@ -1,5 +1,5 @@
 # Instantiate examples/cuda first. Add --profile for
-# measured transfer bytes. The three science fixture HDF5 files are required.
+# measured transfer bytes.
 import Pkg
 Pkg.activate(joinpath(@__DIR__, "..", "examples", "cuda"))
 using CUDA: CUDA, CuArray
@@ -17,7 +17,6 @@ println("Device ", CUDA.name(CUDA.device()), "; CUDA.jl ", pkgversion(CUDA),
         "; BLAS threads ", BLAS.get_num_threads())
 const EXAMPLES = joinpath(@__DIR__, "..", "examples")
 include(joinpath(EXAMPLES, "oco2", "compare_golden.jl"))
-include(joinpath(EXAMPLES, "methanesat", "verify.jl"))
 
 function transfer_report(job)
     trace = CUDA.@profile external=false job()
@@ -174,17 +173,6 @@ end
         @test fit.status == :converged
         @test fit.state[end] ≈ 1.04 atol=1e-5
         println("Native CUDA line-by-line CO₂ scale ",fit.state[end])
-    end
-    @testset "MethaneSAT" begin
-        for file in ("run.toml", "run_aod025.toml")
-            # The MethaneSAT scenes are not distributed with the repository; skip when absent.
-            scene = joinpath(EXAMPLES,"methanesat",parsefile(joinpath(EXAMPLES,"methanesat",file))["scene"])
-            isfile(scene) || (@test_skip isfile(scene); continue)
-            run = read_run(joinpath(EXAMPLES,"methanesat",file))
-            compare_backends("MethaneSAT $(basename(run.scene))",run)
-            compare_float32("MethaneSAT $(basename(run.scene))",run)
-            verify(on_backend(run,NVIDIA(),run.precision))
-        end
     end
     @testset "OCO-2" begin
         run = read_run(joinpath(EXAMPLES,"oco2","run_nvidia.toml"))

@@ -1,6 +1,0 @@
-run_version = 1
-recipe = "recipe.toml"
-scene = "band1_aod025.h5"
-output = "result_aod025.h5"
-backend = "cpu"
-precision = "Float64"
