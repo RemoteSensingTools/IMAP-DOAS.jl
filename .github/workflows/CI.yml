@@ -60,7 +60,8 @@ jobs:
         run: julia --color=yes --project=. -e 'using Pkg; Pkg.test()'
       - name: Test RetrievalIO
         working-directory: IMAP-DOAS.jl
-        run: julia --color=yes --project=lib/RetrievalIO -e 'using Pkg; Pkg.test()'
+        # The test project resolves RetrievalIO by path ([sources] in lib/RetrievalIO/test/Project.toml).
+        run: julia --color=yes --project=lib/RetrievalIO/test -e 'using Pkg; Pkg.instantiate(); include("lib/RetrievalIO/test/runtests.jl")'
 
   docs:
     name: Manual
