@@ -44,8 +44,8 @@ function write_continuum_windows(f,recipe)
         a["placement"] = placement_name(w.continuum)
         a["emission"] = emission_name(w.emission)
         a["range_nm"] = collect(Float64,w.range_nm)
-        a["center_nm"] = sum(w.range_nm)/2
-        a["half_width_nm"] = (w.range_nm[2] - w.range_nm[1])/2
+        a["center_nm"] = window_center_nm(w)
+        a["half_width_nm"] = window_half_width_nm(w)
         a["coordinate"] = continuum_coordinate_description(w.polynomial.basis)
         a["frame"] = continuum_frame(w.continuum,w.polynomial.basis)
         a["sif_shape"] = sif_shape_kind(w.emission,w.sif_shape)
@@ -56,7 +56,7 @@ function write_continuum_windows(f,recipe)
 end
 write_recipe_sif_shape(g,plane,shape,range_nm) = nothing
 function write_recipe_sif_shape(g,plane::Union{ApparentSIF,SurfaceSIF},shape::TabulatedShape,range_nm)
-    g["sif_shape_offset_nm"] = shape.wavelength_nm .- sum(range_nm)/2
+    g["sif_shape_offset_nm"] = shape.wavelength_nm .- interval_center_nm(range_nm)
     g["sif_shape_values"] = shape.values
     return nothing
 end

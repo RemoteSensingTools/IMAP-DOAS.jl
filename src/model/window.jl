@@ -1,3 +1,15 @@
+"""Midpoint (nm) of a wavelength interval `(lower, upper)`."""
+interval_center_nm(range_nm) = sum(range_nm)/2
+"""Half width (nm) of a wavelength interval `(lower, upper)`."""
+interval_half_width_nm(range_nm) = (range_nm[2]-range_nm[1])/2
+"""
+Midpoint of a window's `range_nm` (nm): the center of its prepared wavelength
+grids (`center_nm` of a prepared window) and the default reporting wavelength.
+"""
+window_center_nm(window) = interval_center_nm(window.range_nm)
+"""Half width of a window's `range_nm` (nm): the scale of its continuum polynomial coordinate."""
+window_half_width_nm(window) = interval_half_width_nm(window.range_nm)
+
 """A spectral fit interval with its own optical path, continuum and optional emission."""
 struct Window{C<:ContinuumPlacement,E<:EmissionPlane,I,P<:OpticalPath,K,F<:FitSpace,B<:Polynomial,S,O<:Tuple}
     id::String
@@ -67,7 +79,7 @@ function Window(id::Union{Symbol,AbstractString}; range_nm, states=(), fixed_gas
                 spike_eof::Union{Nothing,SpikeEOFPolicy}=nothing)
     name = "windows.$id"
     bounds = interval(range_nm,"$name.range_nm")
-    reference = isnothing(reference_nm) ? sum(bounds)/2 : Float64(reference_nm)
+    reference = isnothing(reference_nm) ? interval_center_nm(bounds) : Float64(reference_nm)
     if isnothing(polynomial)
         polynomial = Polynomial(default_basis(fit_space),something(continuum_degree,0))
     elseif !isnothing(continuum_degree)

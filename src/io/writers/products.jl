@@ -140,7 +140,7 @@ function continuum_windows_toml(recipe)
         t = Dict{String,Any}("basis" => basis_name(w.polynomial.basis), "degree" => w.degree,
             "fit_space" => fit_space_name(w.fit_space), "placement" => placement_name(w.continuum),
             "emission" => emission_name(w.emission), "range_nm" => collect(Float64, w.range_nm),
-            "center_nm" => sum(w.range_nm) / 2, "half_width_nm" => (w.range_nm[2] - w.range_nm[1]) / 2,
+            "center_nm" => window_center_nm(w), "half_width_nm" => window_half_width_nm(w),
             "coordinate" => continuum_coordinate_description(w.polynomial.basis),
             "frame" => continuum_frame(w.continuum, w.polynomial.basis),
             "sif_shape" => sif_shape_kind(w.emission, w.sif_shape), "sif_reference_nm" => Float64(w.reference_nm))
@@ -151,7 +151,7 @@ function continuum_windows_toml(recipe)
 end
 recipe_sif_shape!(t, plane, shape, range_nm) = t
 function recipe_sif_shape!(t, plane::Union{ApparentSIF,SurfaceSIF}, shape::TabulatedShape, range_nm)
-    t["sif_shape_offset_nm"] = collect(Float64, shape.wavelength_nm .- sum(range_nm) / 2)
+    t["sif_shape_offset_nm"] = collect(Float64, shape.wavelength_nm .- interval_center_nm(range_nm))
     t["sif_shape_values"] = collect(Float64, shape.values)
     return t
 end

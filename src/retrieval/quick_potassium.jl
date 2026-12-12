@@ -394,7 +394,7 @@ function detect_potassium_emission(w,fit,rows,k;parameters=DEFAULT_POTASSIUM_SCR
         quick_potassium_covers(w,parameters) && !haskey(fit.potassium_products,w.window.id) ||
         return quick_potassium_insufficient()
     calibration = quick_potassium_calibration(w,fit)
-    half = (w.window.range_nm[2]-w.window.range_nm[1])/2
+    half = window_half_width_nm(w.window)
     telluric = Float64(w.telluric_doppler[k])
     center_observed = (parameters.center_nm-w.center_nm)*telluric-w.telluric_offset_nm[k]
     offset(λ) = (λ+evalpoly(λ/half,calibration)-center_observed)/telluric

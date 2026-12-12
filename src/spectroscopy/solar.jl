@@ -180,8 +180,8 @@ function product_bounds(a, b, f, g)
 end
 
 function detector_calibration_bounds_nm(wavelength, window, states, upper_bound, ::Type{T}) where T
-    center = sum(window.range_nm)/2
-    half = (last(window.range_nm)-first(window.range_nm))/2
+    center = window_center_nm(window)
+    half = window_half_width_nm(window)
     left, right = first(wavelength)-center, last(wavelength)-center
     xlo = min(left/half,T(left)/T(half))
     xhi = max(right/half,T(right)/T(half))
@@ -221,7 +221,7 @@ end
 
 function rest_support_margin(lower, upper, window, ::Type{T}) where T
     T === Float64 && return lower, upper
-    center = sum(window.range_nm)/2
+    center = window_center_nm(window)
     padding = 8eps(T) * max(abs(lower-center),abs(upper-center))
     return lower-padding, upper+padding
 end

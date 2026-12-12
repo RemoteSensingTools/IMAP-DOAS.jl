@@ -142,7 +142,7 @@ function nonscattering_design(w,ids,backend,response,sounding,nsounding)
     pos(s) = only(findall(==(s.id),ids))
     fit_space = w.window.fit_space
     T = eltype(w.λ)
-    half = T((w.window.range_nm[2]-w.window.range_nm[1])/2)
+    half = T(window_half_width_nm(w.window))
     calibration = filter(s -> s.kind isa WavelengthCalibration,w.states)
     calibration_basis = T[(x/half)^s.kind.order for x in w.λ, s in calibration]
     arrays = (;λ=put(w.λ),emission=put(w.emission),emission_wl=put(w.emission_wl),response,
@@ -219,7 +219,7 @@ end
 
 function window_design(transport::PreparedTransport,w,ids,backend,cols)
     T = eltype(w.λ)
-    half = T((w.window.range_nm[2]-w.window.range_nm[1])/2)
+    half = T(window_half_width_nm(w.window))
     order = fine_order(w.window.continuum,w.window.degree)
     context = (; window=w.window, states=w.states, state_ids=ids, columns=cols,
                 wavelength_nm=w.λ, solar_wavelength_nm=w.solar_wl, absorption_wavelength_nm=w.abs_wl,

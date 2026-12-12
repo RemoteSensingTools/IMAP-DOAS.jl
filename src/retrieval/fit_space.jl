@@ -78,7 +78,7 @@ function sif_product(::LogRadianceSpace,w,names,x,covariance,status,accepted)
     # and Chebyshev terms can contribute there, including to its uncertainty.
     mid = middle_index(w.detector_offset_nm)
     family = w.window.polynomial.basis
-    half = eltype(w.detector_offset_nm)((w.window.range_nm[2]-w.window.range_nm[1])/2)
+    half = eltype(w.detector_offset_nm)(window_half_width_nm(w.window))
     u = continuum_coordinate(family,w,mid,half)
     indices = [only(findall(==(w.window.id*".P$k"),names)) for k in 0:w.window.degree]
     terms = [basis_value(family,k,u) for k in 0:w.window.degree]
