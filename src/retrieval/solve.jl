@@ -35,11 +35,7 @@ function cpu_fit(group,args,alg,k,output=nothing;jacobian::NonlinearJacobian)
     end
     nonlinear = dense_jacobian(group_nonlinear_jacobian(jacobian,designs,group,ids,CPU();affine_offset=false),
                                jacobian!,D,zeros(T,length(y),q,1),mask)
-    function failed(status)
-        x = fill(T(NaN),p+q)
-        output isa LineScreenOutput && return line_screen_output(args,x,T(NaN),status,T(NaN))
-        result(group,args,k,x,fill(T(NaN),p+q,p+q),fill(T(NaN),p+q,p+q),fill(T(NaN),length(y)),solver_outcome(status,0))
-    end
+    failed(status) = failed_fit(output,group,args,k,T,p+q,length(y),status)
     any(mask) || return failed(OE.BatchNoMeasurements)
     design = zeros(T,count(mask),p)
     design!(design,args.initial[:,k])
@@ -58,18 +54,35 @@ function cpu_fit(group,args,alg,k,output=nothing;jacobian::NonlinearJacobian)
         all(isfinite,x) && all(isfinite,sol.Ŝ) || return failed(OE.BatchRankDeficient)
         status = sol.converged ? OE.BatchConverged : OE.BatchIterationLimit
         criterion = q == 0 ? OE.StopExactLinear : dense_criterion(status)
-        if output isa LineScreenOutput
-            area = output.area_index
-            return line_screen_output(args,x,sol.Ŝ[area,area],status,T(NaN))
+        function modeled(x)
+            make_design!(D,reshape(x[p+1:end],:,1))
+            return D[:,:,1]*x[1:p]
         end
-        make_design!(D,reshape(x[p+1:end],:,1))
-        fit = D[:,:,1]*x[1:p]
-        result(group,args,k,x,Matrix(sol.Ŝ),sol.A,fit,solver_outcome(status,sol.iterations,criterion,NaN))
+        solved_fit(output,group,args,k,T,sol,status,criterion,modeled)
     catch err
         err isa Union{SingularException,PosDefException,LAPACKException} || rethrow()
         failed(OE.BatchRankDeficient)
     end
 end
+"""
+    failed_fit(output, group, args, k, T, n, nchannels, status)
+    solved_fit(output, group, args, k, T, sol, status, criterion, modeled)
+
+What `cpu_fit` returns for sounding `k`: the full `result` when `output` is
+`nothing`, or only the line-screen fields for a `LineScreenOutput`. A failed
+fit has `n` NaN states; a solved one takes the OptimalEstimationRetrievals
+solution `sol`, and `modeled(x)` evaluates the modeled spectrum only when
+the full result needs it.
+"""
+failed_fit(::Nothing,group,args,k,::Type{T},n,nchannels,status) where T =
+    result(group,args,k,fill(T(NaN),n),fill(T(NaN),n,n),fill(T(NaN),n,n),fill(T(NaN),nchannels),solver_outcome(status,0))
+failed_fit(::LineScreenOutput,group,args,k,::Type{T},n,nchannels,status) where T =
+    line_screen_output(args,fill(T(NaN),n),T(NaN),status,T(NaN))
+solved_fit(::Nothing,group,args,k,::Type{T},sol,status,criterion,modeled) where T =
+    result(group,args,k,sol.x̂,Matrix(sol.Ŝ),sol.A,modeled(sol.x̂),solver_outcome(status,sol.iterations,criterion,NaN))
+solved_fit(output::LineScreenOutput,group,args,k,::Type{T},sol,status,criterion,modeled) where T =
+    line_screen_output(args,sol.x̂,sol.Ŝ[output.area_index,output.area_index],status,T(NaN))
+
 # The dense solver's `nonlinear_jacobian(target, x, c)`: the differenced
 # `jacobian!`, or the analytic group Jacobian on the measured channels.
 dense_jacobian(::DifferencedJacobian,jacobian!,D,G,mask) = jacobian!
