@@ -67,10 +67,12 @@ Each `[states.ID]` declares a `kind`. Use the [prior guide](priors.md) to specif
 |---|---|---|---:|---:|
 | `"scale"` | Multiplier on a gas profile | `"1"` | `0` | `0.001` |
 | `"log_scale"` | Natural log of the multiplier | `"1"` | `-inf` | `0.001` |
+| `"relative_sif"` | Apparent fluorescence relative to the log-continuum radiance (log-radiance windows; prior N(0, 1) unless given) | `"1"` | `-inf` | `0.001` |
 | `"shift"` | Residual wavelength shift | `"pm"` | `-inf` | `0.05` |
 | `"solar_stretch"` | Multiplier of solar rest wavelength | `"1"` | Required positive bound | `1e-6` |
 | `"residual_solar_velocity"` | Additional solar-only recession | `"m/s"` | Required finite bound above `-c` | `299.792458` |
 | `"wavelength_calibration"` | One positive-order term in the detector wavelength correction | `"pm"` | Required finite bound | `0.05` |
+| `"potassium_width"` | Intrinsic Lorentz half-width at half maximum of the K I line (windows with a `potassium` line; see [potassium candidates](#Potassium-candidates-and-confirmed-fires)) | `"pm"` | `0` | `0.1` |
 | `"reflector_pressure"` | Reflecting pressure with fixed gas profiles, capped at the Met surface in native runs | `"hPa"` | `0` | `1.0` |
 | `"effective_oxygen_path_pressure"` | Reflecting pressure with fixed O₂ and optional fixed H₂O, allowing a dry O₂ path extension | `"hPa"` | `0` | `1.0` |
 
