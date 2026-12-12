@@ -100,6 +100,30 @@ function stack_layers(::Type{T},matrices,rows) where T
 end
 
 """
+    stacked_layers(T, matrices, rows, backend)
+
+`stack_layers` allocated on `backend` without a host copy of the whole batch:
+each sounding is padded in one reused host matrix and copied to its own
+contiguous slice. A batch that holds only positive zeros, such as the layer
+curvature of soundings without quadratic optical depths, stays the backend's
+zero fill and is not transferred.
+"""
+function stacked_layers(::Type{T},matrices,rows,backend) where T
+    layers = size(first(matrices),2)
+    out = KA.zeros(model_backend(to_backend(backend,T[])),T,rows,layers,length(matrices))
+    all(positive_zeros,matrices) && return out
+    staged = Matrix{T}(undef,rows,layers)
+    for (b,matrix) in pairs(matrices)
+        n = size(matrix,1)
+        copyto!(view(staged,1:n,:),matrix)
+        fill!(view(staged,n+1:rows,:),zero(T))
+        copyto!(out,(b-1)*length(staged)+1,staged,1,length(staged))
+    end
+    return out
+end
+positive_zeros(x) = all(v -> iszero(v) && !signbit(v),x)
+
+"""
 Stack the sounding-specific inputs of single-sounding windows with one shared
 detector sampling. Each sounding keeps its own absorption and solar grids,
 layer optical depths, reflecting-boundary layers, air masses and Doppler factors.
@@ -119,8 +143,8 @@ function stacked_sounding_arrays(ws::AbstractVector,backend)
               surface_optical_depth=stacked_surface_column(surface,ws,T,put),
               # Without a reflecting boundary these have zero layers per sounding.
               reflector_edges_hpa=put(stack_columns(T,[v.reflector_edges_hpa for v in ws])),
-              reflector_layer_depth=put(stack_layers(T,[v.reflector_layer_depth for v in ws],nabs)),
-              reflector_layer_curvature=put(stack_layers(T,[v.reflector_layer_curvature for v in ws],nabs)),
+              reflector_layer_depth=stacked_layers(T,[v.reflector_layer_depth for v in ws],nabs,backend),
+              reflector_layer_curvature=stacked_layers(T,[v.reflector_layer_curvature for v in ws],nabs,backend),
               incident_airmass=put(single(:incident_airmass)), viewing_airmass=put(single(:viewing_airmass)),
               telluric_doppler_factor=put(single(:telluric_doppler_factor)),
               solar_to_instrument_doppler_factor=put(single(:solar_to_instrument_doppler_factor)),
@@ -130,7 +154,7 @@ end
 
 # Host layer optics are stacked and uploaded; deferred windows evaluate theirs on the device.
 stacked_layer_sums(fixed,coefficients,rows,::Type{T},backend) where T =
-    to_backend(backend,stack_columns(T,fixed)), to_backend(backend,stack_layers(T,coefficients,rows))
+    to_backend(backend,stack_columns(T,fixed)), stacked_layers(T,coefficients,rows,backend)
 stacked_layer_sums(sums::AbstractVector{<:DeferredLayerSums},coefficients,rows,::Type{T},backend) where T =
     batched_layer_sums(sums,rows,T,backend)
 

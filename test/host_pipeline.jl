@@ -2,7 +2,8 @@
 # Host side of chunked fits. A chunk stream with several fitting tasks
 # (src/retrieval/batched_fit.jl) delivers every scene once, in acquisition
 # order, with the results of its own chunk, however the fits of different
-# chunks overlap.
+# chunks overlap. Stacked layer matrices uploaded one sounding at a time
+# (src/forward_model/window_design.jl) hold the bits of the host stack.
 module HostPipelineCheck
 import IMAPDOAS as I
 using Test
@@ -35,5 +36,21 @@ end
     end
     @test_throws Exception I.stream_chunks(reader,identity,(; size=1,fitters=3,fit=_ -> throw(FitFailure())))
     @test pushes[] < 1000
+end
+@testset "Stacked layer uploads hold the bits of the host stack" begin
+    same_bits(a,b) = typeof(a) === typeof(b) && size(a) == size(b) && reinterpret(UInt32,vec(a)) == reinterpret(UInt32,vec(b))
+    rows = 7
+    batches = (
+        # Soundings with their own row counts, a negative zero and a Float64 source.
+        [Float32[1 2 3; 4 5 6], fill(-0f0,5,3), Float32.(reshape(1:21,7,3)) ./ 3],
+        [reshape(collect(1.0:12.0),4,3) ./ 7, zeros(6,3)],
+        # Positive zeros only stay the backend's zero fill.
+        [zeros(Float32,3,2), zeros(Float32,7,2)],
+        # No layers.
+        [zeros(Float32,4,0), zeros(Float32,6,0)])
+    for matrices in batches
+        @test same_bits(I.stacked_layers(Float32,matrices,rows,I.CPU()),I.stack_layers(Float32,matrices,rows))
+    end
+    @test I.positive_zeros(zeros(3)) && !I.positive_zeros([0.0,-0.0]) && !I.positive_zeros([0.0,1e-300])
 end
 end
