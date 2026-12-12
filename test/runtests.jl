@@ -1,10 +1,10 @@
 # Runs the test files below, each in a module of its own, so the files share
-# no state and their order does not matter. With more than one job the files
-# are spread over worker processes (stdlib Distributed), slowest first, and
-# each file's output is printed whole when it finishes.
+# no state and their order does not matter. The files are spread over worker
+# processes (stdlib Distributed), slowest first, and each file's output is
+# printed whole when it finishes.
 #
 #     Pkg.test()                                  # every file, one job per CPU thread
-#     Pkg.test(test_args=["--jobs=1"])            # serially, in this process
+#     Pkg.test(test_args=["--jobs=1"])            # serially, in one worker
 #     Pkg.test(test_args=["priors.jl"])           # one or more files
 #     Pkg.test(test_args=["extended"])            # a group of test_groups.jl
 #
@@ -13,6 +13,7 @@ using Distributed: WorkerPool, addprocs, remotecall_fetch, remotecall_wait, rmpr
 using LinearAlgebra: BLAS
 using Printf: @printf
 
+# Workers run `run_test_file`; the name must exist here to be called there.
 include("run_file.jl")
 include("test_groups.jl")
 
@@ -23,56 +24,56 @@ ones start at once.
 """
 const TEST_FILES = [
     "quality.jl",
-    "analytic_jacobian.jl",
-    "analytic_fits.jl",
-    "jacobian_choice.jl",
     "native_oco.jl",
+    "analytic_jacobian.jl",
     "writers_continuum.jl",
-    "stacked_retrieval.jl",
-    "historical_sif.jl",
-    "potassium_detection.jl",
-    "width.jl",
     "writers.jl",
-    "profile_prior.jl",
+    "potassium_detection.jl",
     "golden_oco2.jl",
-    "batched_layer_optics.jl",
     "model.jl",
+    "historical_sif.jl",
+    "batched_layer_optics.jl",
+    "stacked_retrieval.jl",
+    "analytic_fits.jl",
+    "profile_prior.jl",
     "native_sequence_checkpoint.jl",
-    "fire.jl",
-    "truth_recovery.jl",
-    "writers_native.jl",
     "continuum_polynomial.jl",
-    "effective_surface_emission.jl",
-    "effective_oxygen_pressure.jl",
     "sequence_priors.jl",
-    "solar.jl",
-    "isotopologues.jl",
-    "recipe_snapshot.jl",
-    "absorption.jl",
-    "column_ratios.jl",
-    "archived_oco_subcolumns.jl",
+    "writers_native.jl",
     "solar_stretch.jl",
-    "profile_modes_physics.jl",
+    "solar.jl",
     "direct_sun.jl",
+    "truth_recovery.jl",
     "transport.jl",
-    "spectral_shapes.jl",
-    "trial_design.jl",
-    "priors.jl",
-    "providers.jl",
-    "example_recipes.jl",
-    "prepared_retrieval.jl",
+    "width.jl",
+    "profile_modes_physics.jl",
     "wavelength_calibration.jl",
-    "scene_fields.jl",
-    "continuum_model.jl",
-    "physical_priors.jl",
+    "jacobian_choice.jl",
+    "effective_oxygen_pressure.jl",
+    "archived_oco_subcolumns.jl",
+    "priors.jl",
+    "spectral_shapes.jl",
+    "example_recipes.jl",
+    "isotopologues.jl",
+    "providers.jl",
+    "fire.jl",
     "potassium.jl",
+    "continuum_model.jl",
+    "scene_fields.jl",
+    "effective_surface_emission.jl",
+    "absorption.jl",
     "quick_potassium.jl",
-    "layer_optics.jl",
-    "components.jl",
+    "trial_design.jl",
+    "column_ratios.jl",
+    "prepared_retrieval.jl",
+    "physical_priors.jl",
     "fire_footprints.jl",
+    "components.jl",
+    "recipe_snapshot.jl",
     "l1b_operation_mode.jl",
-    "acceptance.jl",
     "source_references.jl",
+    "layer_optics.jl",
+    "acceptance.jl",
     "software_provenance.jl",
 ]
 
@@ -105,16 +106,13 @@ end
 """Run `files` with `jobs` processes; return each file's name, outcome and seconds."""
 function run_files(files, jobs)
     paths = joinpath.(@__DIR__, files)
-    if jobs == 1
-        return map(files, paths) do file, path
-            seconds = @elapsed passed = run_test_file(path)
-            (; file, passed, seconds)
-        end
-    end
     # Workers run with this process's threads, one BLAS thread and its arguments.
+    # Nearly all of the suite's time is compiling the type combinations of its
+    # recipes, and the tests check results, not speed, so workers compile with
+    # basic optimizations (-O1): about half the compile time of the default -O2.
     # JET's package analysis (quality.jl) uses Revise, which initializes on a
     # worker only when asked to.
-    workers = addprocs(jobs; exeflags="--threads=$(Threads.nthreads())", env=["JULIA_REVISE_WORKER_ONLY" => "1"])
+    workers = addprocs(jobs; exeflags=`--threads=$(Threads.nthreads()) -O1`, env=["JULIA_REVISE_WORKER_ONLY" => "1"])
     pool = WorkerPool(workers)
     setup = quote
         include($(joinpath(@__DIR__, "run_file.jl")))
@@ -130,7 +128,7 @@ function run_files(files, jobs)
             seconds = @elapsed passed = try
                 remotecall_fetch(run_test_file, pool, path, log)
             catch err   # the worker died (out of memory, say)
-                open(io -> showerror(io, err), log, "a")
+                open(io -> (showerror(io, err); println(io)), log, "a")
                 false
             end
             # One call, so the blocks of two files do not interleave.

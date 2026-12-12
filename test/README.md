@@ -10,7 +10,7 @@ From the package root:
 
 ```sh
 julia --project=. -e 'using Pkg; Pkg.test()'                                  # every file, in parallel
-julia --project=. -e 'using Pkg; Pkg.test(test_args=["--jobs=1"])'            # serially, in one process
+julia --project=. -e 'using Pkg; Pkg.test(test_args=["--jobs=1"])'            # serially, in one worker
 julia --project=. -e 'using Pkg; Pkg.test(test_args=["priors.jl"])'           # one file (or several)
 julia --project=. -e 'using Pkg; Pkg.test(test_args=["extended"])'            # add the remaining precision repeats
 ```
@@ -18,13 +18,15 @@ julia --project=. -e 'using Pkg; Pkg.test(test_args=["extended"])'            # 
 [runtests.jl](runtests.jl) runs each file in a module of its own, so files
 share no names. A file sets up everything it uses, so the files can run in
 any order; quality.jl runs first, before other files add methods for their
-test types to IMAPDOAS functions. By default the runner starts one
-worker process (stdlib `Distributed`) per CPU thread that fits in memory, at
-most one per file, and prints each file's output whole when it finishes,
-then a table of files, outcomes and times. `--jobs=N` sets the number of
-workers; `--jobs=1` runs in the test process itself. Every process uses one
-BLAS thread, so a file computes the same serially and in parallel. Workers
-inherit the test process's Julia threads. A new test file must be added to
+test types to IMAPDOAS functions. The runner runs the files in worker
+processes (stdlib `Distributed`), by default one per CPU thread that fits in
+memory and at most one per file, and prints each file's output whole when it
+finishes, then a table of files, outcomes and times. `--jobs=N` sets the
+number of workers; `--jobs=1` runs the files one after another in one worker.
+Every worker uses one BLAS thread, so a file computes the same serially and
+in parallel, inherits the test process's Julia threads and bounds checks, and
+compiles with `-O1`: nearly all of the suite's time is compilation, and the
+tests check results, not speed. A new test file must be added to
 `TEST_FILES` in runtests.jl, which refuses to run while a file is unlisted.
 
 Shared scenes, recipes and checks are plain functions in the module
