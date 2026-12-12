@@ -27,11 +27,24 @@ BLAS thread, so a file computes the same serially and in parallel. Workers
 inherit the test process's Julia threads. A new test file must be added to
 `TEST_FILES` in runtests.jl, which refuses to run while a file is unlisted.
 
-Shared scenes, recipes and checks are plain functions in
-[fixtures.jl](fixtures.jl); a file that uses them includes it. The groups of
-[test_groups.jl](test_groups.jl) select precisions: the default runs Float64
-and one Float32 representative of each retrieval family, `extended` adds the
-remaining precision repeats.
+Shared scenes, recipes and checks are plain functions in the module
+`TestFixtures` ([fixtures.jl](fixtures.jl)), which each process loads once; a
+file that uses them starts with
+
+```julia
+isdefined(Main, :TestFixtures) || Base.include(Main, joinpath(@__DIR__, "fixtures.jl"))
+using Main.TestFixtures
+```
+
+The columnar-product checks of the writer tests are loaded the same way from
+[columnar_equivalence.jl](columnar_equivalence.jl). Almost all of the suite's
+time is compilation: each distinct type combination of a recipe (windows,
+states and their priors, solver, interpolant, precision) is compiled once per
+process. A test therefore reuses a fixture's recipe unless its own
+combination is the principle under test. The groups of
+[test_groups.jl](test_groups.jl) select repeats: the default runs each
+principle once, mostly in Float64, `extended` adds the remaining precision,
+interpolant and recipe repeats.
 
 The CUDA suites are run by hand on a GPU (instantiate `examples/cuda` first):
 
@@ -51,12 +64,12 @@ files' own test sets, and run those checks on the device.
 | Every path the guides cite exists; every source file has a header and a place in the source map | [source_references.jl](source_references.jl) |
 | Every example recipe, run and script parses and validates without its data | [example_recipes.jl](example_recipes.jl) |
 | A recipe is a typed model: constructors, TOML and a composed model give the same retrieval | [components.jl](components.jl), [model.jl](model.jl), [prepared_retrieval.jl](prepared_retrieval.jl) |
-| The same physical samples give the same answer in any window, fit space or profile representation | [model_comparison.jl](model_comparison.jl), [profile_prior.jl](profile_prior.jl) |
+| The same physical samples give the same answer in any window, fit space or profile representation | [model.jl](model.jl), [profile_prior.jl](profile_prior.jl) |
 | Priors: typed sources and laws, fixed physical inputs, provider validation, solver precision | [priors.jl](priors.jl), [physical_priors.jl](physical_priors.jl) |
-| Footprint sequences: walking priors, warm starts, shift acceptance, resets on fire | [sequence_priors.jl](sequence_priors.jl), [fire.jl](fire.jl) |
-| A product explains itself: priors, recipe, software fingerprints, acceptance and bound flags | [prior_audit.jl](prior_audit.jl), [recipe_snapshot.jl](recipe_snapshot.jl), [software_provenance.jl](software_provenance.jl), [acceptance.jl](acceptance.jl) |
-| Prepared file fields keep their precision and ownership | [scene_fields.jl](scene_fields.jl) |
-| A known state is recovered from an independent synthetic spectrum, for each state family | [truth_recovery.jl](truth_recovery.jl), [continuum_polynomial.jl](continuum_polynomial.jl), [spectral_shapes.jl](spectral_shapes.jl), [wavelength_calibration.jl](wavelength_calibration.jl), [solar_stretch.jl](solar_stretch.jl), [transport.jl](transport.jl), [profile_modes_physics.jl](profile_modes_physics.jl), [profile_prior.jl](profile_prior.jl), [archived_oco_subcolumns.jl](archived_oco_subcolumns.jl), [effective_oxygen_pressure.jl](effective_oxygen_pressure.jl), [effective_surface_emission.jl](effective_surface_emission.jl), [historical_sif.jl](historical_sif.jl), [direct_sun_recovery.jl](direct_sun_recovery.jl), [direct_sun.jl](direct_sun.jl) |
+| Footprint sequences: walking priors, warm starts, shift acceptance, resets on fire | [sequence_priors.jl](sequence_priors.jl), [native_sequence_checkpoint.jl](native_sequence_checkpoint.jl) |
+| A product explains itself: priors, recipe, software fingerprints, acceptance and bound flags | [recipe_snapshot.jl](recipe_snapshot.jl), [software_provenance.jl](software_provenance.jl), [acceptance.jl](acceptance.jl) |
+| Prepared file fields keep their precision and ownership; prepared scenes follow their frame metadata | [scene_fields.jl](scene_fields.jl) |
+| A known state is recovered from an independent synthetic spectrum, for each state family | [truth_recovery.jl](truth_recovery.jl), [continuum_polynomial.jl](continuum_polynomial.jl), [spectral_shapes.jl](spectral_shapes.jl), [wavelength_calibration.jl](wavelength_calibration.jl), [solar_stretch.jl](solar_stretch.jl), [transport.jl](transport.jl), [profile_modes_physics.jl](profile_modes_physics.jl), [profile_prior.jl](profile_prior.jl), [archived_oco_subcolumns.jl](archived_oco_subcolumns.jl), [effective_oxygen_pressure.jl](effective_oxygen_pressure.jl), [effective_surface_emission.jl](effective_surface_emission.jl), [historical_sif.jl](historical_sif.jl), [direct_sun.jl](direct_sun.jl) |
 | The fitted continuum is rebuilt from a product alone | [continuum_model.jl](continuum_model.jl), [column_ratios.jl](column_ratios.jl) |
 | The analytic Jacobian is the derivative of the forward model, for each state kind, continuum basis, placement and fit space | [analytic_jacobian.jl](analytic_jacobian.jl) |
 | Analytic and finite-difference Jacobians reach the same fit; a scheme defined outside IMAPDOAS runs through retrieval and products | [analytic_fits.jl](analytic_fits.jl) |
@@ -64,14 +77,14 @@ files' own test sets, and run those checks on the device.
 | A line-search trial reaches every window's response; the CPU evaluates every sounding | [trial_design.jl](trial_design.jl) |
 | Soundings fitted together in one batched solve equal their independent fits | [stacked_retrieval.jl](stacked_retrieval.jl) |
 | Batched device layer sums equal the host layer optics | [batched_layer_optics.jl](batched_layer_optics.jl) |
-| Spectroscopy inputs: ABSCO lookups and subcolumns, Float32 layer depths, line-by-line, isotopologues, providers | [absorption.jl](absorption.jl), [layer_optics.jl](layer_optics.jl), [isotopologues.jl](isotopologues.jl), [providers.jl](providers.jl) |
+| Spectroscopy inputs: ABSCO lookups and subcolumns, Float32 layer depths, isotopologues, providers; line-by-line in [model.jl](model.jl) | [absorption.jl](absorption.jl), [layer_optics.jl](layer_optics.jl), [isotopologues.jl](isotopologues.jl), [providers.jl](providers.jl) |
 | Solar spectra from a recipe | [solar.jl](solar.jl) |
-| Potassium: K I emission, the fitted linewidth, the screen and its detection keys, the quick screen | [potassium.jl](potassium.jl), [width.jl](width.jl), [potassium_detection.jl](potassium_detection.jl), [screened_retrieval.jl](screened_retrieval.jl), [quick_potassium.jl](quick_potassium.jl) |
+| Potassium: K I emission, the fitted linewidth, the screen and its detection keys, the quick screen | [potassium.jl](potassium.jl), [width.jl](width.jl), [potassium_detection.jl](potassium_detection.jl), [quick_potassium.jl](quick_potassium.jl) |
 | Fire classification changes the fitted state and the published SIF | [fire.jl](fire.jl), [fire_footprints.jl](fire_footprints.jl) |
 | Gas-column ratios and the OCO cloud decision | [column_ratios.jl](column_ratios.jl) |
 | The native OCO reader: measured ILS, quality bits, pressure, pixels, streaming and chunked runs | [native_oco.jl](native_oco.jl), [l1b_operation_mode.jl](l1b_operation_mode.jl) |
 | A walking run split into segments continues exactly as one continuous run | [native_sequence_checkpoint.jl](native_sequence_checkpoint.jl) |
-| Columnar products hold every value of the HDF5 product of the same run | [writers.jl](writers.jl), [writers_scenarios.jl](writers_scenarios.jl), [writers_native.jl](writers_native.jl), [writers_quick_potassium.jl](writers_quick_potassium.jl), [writers_continuum.jl](writers_continuum.jl) |
+| Columnar products hold every value of the HDF5 product of the same run; prepared scenes fitted in chunks equal one-by-one fits | [writers.jl](writers.jl), [writers_native.jl](writers_native.jl), [writers_continuum.jl](writers_continuum.jl) |
 | Real OCO-2 soundings reproduce the recorded reference fits (golden tests, below) | [golden_oco2.jl](golden_oco2.jl) |
 
 ## Golden tests

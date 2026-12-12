@@ -184,7 +184,9 @@ end
         l1, met = joinpath.(dir, ("l1b.h5", "met.h5"))
         ids = offline_l1(l1; frames=2)
         offline_met(met, ids; reduced=true)
+        # The recipe type of native_oco.jl's bounded fits, so no type is compiled for this test alone.
         recipe_files(dir)
+        shift_oxygen_recipe!(dir)
         function job(name, screen, format; overrides=nothing)
             config = Dict{String,Any}("run_version" => 1, "recipe" => "science.toml", "output" => name,
                           "detect_potassium_emission" => screen,

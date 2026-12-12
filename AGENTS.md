@@ -27,13 +27,13 @@ The [source map](docs/source-map.md) is the one location table: it lists every s
 For a change to priors, run the bundled case first. Check the state’s units, base center, effective center and initial value before investigating the numerical solver. Run the focused checks from the package root. They exercise physical inputs, sequence history and the HDF5 audit.
 
 ```sh
-julia --project=. -e 'using Pkg; Pkg.test(test_args=["priors.jl", "physical_priors.jl", "sequence_priors.jl", "prior_audit.jl"])'
+julia --project=. -e 'using Pkg; Pkg.test(test_args=["priors.jl", "physical_priors.jl", "sequence_priors.jl", "recipe_snapshot.jl"])'
 ```
 
 To check convergence from a displaced starting point, run the two independent synthetic experiments. The first fits apparent SIF, H₂O and wavelength shift near 758 nm. The second fits two direct-sun CO₂ layers and then removes sensitivity to the upper layer.
 
 ```sh
-julia --project=. -e 'using Pkg; Pkg.test(test_args=["truth_recovery.jl", "direct_sun_recovery.jl"])'
+julia --project=. -e 'using Pkg; Pkg.test(test_args=["truth_recovery.jl", "direct_sun.jl"])'
 ```
 
 For a new physical option, parse it once into a Julia type, dispatch where the physics changes and exercise it through a real recipe. Keep units and the order of operations visible. The [retrieval guide](docs/src/retrieval.md) explains the conventions to preserve.
