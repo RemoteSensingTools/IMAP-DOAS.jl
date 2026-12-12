@@ -130,15 +130,15 @@ function batch_solve(design!,group,args,alg,backend,affine_offset;jacobian)
     b = size(args.y,2)
     p = length(args.linear)
     linear_sigma = reduce(vcat,(fill(linear_prior_sigma(w.window.fit_space,T),nlinear(w.window)+length(w.window.detector_offsets),b) for w in group))
-    # Older batched solvers accept neither optional keyword. Supply each
-    # only when the retrieval uses the corresponding extension.
-    offset_options = affine_offset ? (;affine_offset=true) : (;)
-    prior_options = isnothing(args.prior_root) ? (;) : (;nonlinear_prior_root=put(args.prior_root))
-    options = (;offset_options...,prior_options...,line_search=OE.batch_line_search(alg),stopping=BATCH_STOPPING,
-               initial=put(args.initial),lower=put(args.lo),upper=put(args.hi),max_iter=alg.max_iter,tol=alg.tol)
     return OE.solve_batch(design!,put(args.y),put(args.noise),put(zeros(T,p,b)),put(linear_sigma),put(args.μ),put(args.σ);
-                          options...,jacobian_options(jacobian,args,b,put)...)
+                          affine_offset,nonlinear_prior_root=device_prior_root(args.prior_root,put),
+                          line_search=OE.batch_line_search(alg),stopping=BATCH_STOPPING,
+                          initial=put(args.initial),lower=put(args.lo),upper=put(args.hi),max_iter=alg.max_iter,tol=alg.tol,
+                          jacobian_options(jacobian,args,b,put)...)
 end
+# The root of the coupled nonlinear prior precision (profile modes), when the group has one.
+device_prior_root(::Nothing,put) = nothing
+device_prior_root(root,put) = put(root)
 # Linear coefficients are free in radiance space and weakly constrained in log space.
 linear_prior_sigma(::LogRadianceSpace,::Type{T}) where T = T(LOG_CONTINUUM_LINEAR_SIGMA)
 linear_prior_sigma(space,::Type{T}) where T = T(Inf)
