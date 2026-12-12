@@ -51,15 +51,21 @@ calibration, add the fitted `Shift` and any positive-order
 calibration terms are powers of the centered fine wavelength divided by
 `half_width_nm`. Both types of coefficient are fitted in pm and their
 contribution is converted to nm before adding it. The telluric and solar rest-frame coordinates are
-then `(shifted + offset_nm) / factor` with the respective
-`telluric_offset_nm`, `telluric_factor`, `solar_offset_nm` and `solar_factor`
-for each sounding. Apply any fitted solar stretch to the absolute solar
+then `(shifted + offset_nm) / factor` with, for each sounding,
+`telluric_offset_nm` and `telluric_doppler_factor` for the telluric frame and
+`solar_offset_nm` and `solar_to_instrument_doppler` for the solar frame. A
+factor maps a rest-frame wavelength to the instrument, `λ_obs = factor ·
+λ_rest`: `telluric_doppler_factor` is the scene's `telluric_doppler_factor`
+`D_t`, while `solar_to_instrument_doppler` is the product `D_t · D_s` with the
+scene's `solar_doppler_factor` `D_s`. Each offset is `grid_center_nm (1 −
+factor)`, so the formula is `λ_rest = λ_obs / factor` on centered wavelengths.
+Apply any fitted solar stretch to the absolute solar
 wavelength. The state matrix holds the solver's fitted coordinates, which
 differ from the reported ones by the state kind's `fitted_origin`: a solar
 stretch `s` arrives as `δ = s − 1`, which Float32 resolves near zero, so the
-stretched wavelength is `(1 + δ) λ`. Every other state kind has origin zero. The context also supplies `solar` on the solar grid, `sif_shape`
-on its own centered grid (`sif_wavelength_offset_nm`), and geometry through `incident_airmass` and
-`viewing_airmass`. `spectral_interpolant` is the recipe's interpolation scheme; an
+stretched wavelength is `(1 + δ) λ`. Every other state kind has origin zero. The context also supplies `solar` on the solar grid, the SIF shape
+`emission_shape` on its own centered grid (`emission_wavelength_nm`), and the
+slant air masses of the two legs, `incident_airmass` and `viewing_airmass`. `spectral_interpolant` is the recipe's interpolation scheme; an
 adapter that interpolates the tabulated inputs to shifted or stretched
 wavelengths can use it, with `bracket` and `interpolant_value`, to match the
 non-scattering model.
@@ -116,6 +122,6 @@ julia --project=. -e 'include("test/transport.jl"); check_transport(CPU())'
 ```
 
 A typed SIF shape can have its own sampling grid. Its coordinates are
-`sif_wavelength_offset_nm` relative to `grid_center_nm`. Evaluate the
-template there at the terrestrial wavelength. Detector offsets are appended
+`emission_wavelength_nm` relative to `grid_center_nm`. Evaluate the
+template there at the telluric wavelength. Detector offsets are appended
 by the common detector code after convolution.

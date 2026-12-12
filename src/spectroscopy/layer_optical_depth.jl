@@ -144,13 +144,25 @@ hydrostatic_moist_mass(width_hpa) = (PASCAL_PER_HECTOPASCAL / STANDARD_GRAVITY_M
 dry_molecular_column(moist_mass,q) =
     (AVOGADRO_PER_MOL / (SQUARE_CM_PER_SQUARE_M * DRY_AIR_MOLAR_MASS_KG_MOL)) * (1-q) * moist_mass
 
-function effective_oxygen_slab(model::AA.AbscoLUT,λ,surface,upper,temperature,humidity,oxygen_vmr;
+"""
+    effective_oxygen_slab(model, λ, surface_hpa, bottom_hpa, temperature, humidity, oxygen_vmr; absco_interpolation, nodes)
+
+Vertical O₂ optical depth on the absorption grid `λ` (nm) of the virtual layer
+of an effective O₂ path (`EffectiveOxygenPath`): a hydrostatic slab from the
+Met surface pressure `surface_hpa` down to `bottom_hpa`, the largest pressure
+the fitted reflector may reach (its upper bound, at most
+`maximum_pressure_factor` times the surface pressure). Its dry O₂ column uses
+the near-surface specific humidity `humidity` and dry mole fraction
+`oxygen_vmr`; its cross sections are the dry ABSCO lookup at the surface
+pressure and the temperature of the lowest Met layer `temperature` (K).
+"""
+function effective_oxygen_slab(model::AA.AbscoLUT,λ,surface_hpa,bottom_hpa,temperature,humidity,oxygen_vmr;
                                absco_interpolation,nodes=nothing)
     any(iszero,model.vmr) ||
         throw(ArgumentError("effective O₂ path pressure requires an ABSCO node at zero foreign broadener"))
-    0 < surface < upper < Inf && 0 <= humidity < 1 && 100 < temperature < 400 ||
+    0 < surface_hpa < bottom_hpa < Inf && 0 <= humidity < 1 && 100 < temperature < 400 ||
         throw(ArgumentError("effective O₂ path pressure needs finite surface pressure, temperature and humidity"))
-    p = eltype(model.p)(surface)
+    p = eltype(model.p)(surface_hpa)
     first(model.p) <= p <= last(model.p) ||
         throw(InvalidSounding(:effective_oxygen_spectroscopy_outside_table))
     right = searchsortedfirst(model.p,p)
@@ -158,11 +170,11 @@ function effective_oxygen_slab(model::AA.AbscoLUT,λ,surface,upper,temperature,h
     t = eltype(model.T)(temperature)
     all(i -> model.T[1,i] <= t <= model.T[end,i], (left,right)) ||
         throw(InvalidSounding(:effective_oxygen_spectroscopy_outside_table))
-    column = dry_molecular_column(hydrostatic_moist_mass(upper-surface),humidity) * oxygen_vmr
+    column = dry_molecular_column(hydrostatic_moist_mass(bottom_hpa-surface_hpa),humidity) * oxygen_vmr
     # The virtual layer uses dry O₂ spectroscopy even when the physical
     # layers interpolate O₂ at their measured wet broadener fractions.
     broadener_vmr = length(model.vmr)==1 ? nothing : [0.0]
-    slab = vec(optical_depth(model,λ,[surface],[temperature],[column];broadener_vmr,absco_interpolation,nodes))
+    slab = vec(optical_depth(model,λ,[surface_hpa],[temperature],[column];broadener_vmr,absco_interpolation,nodes))
     return checked_oxygen_slab(slab)
 end
 

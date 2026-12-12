@@ -314,7 +314,7 @@ radiance. In a log fit with other families, absolute SIF and its covariance
 use the complete polynomial at the reporting pixel.
 
 A SIF template is dimensionless and equals one at `reference_nm`. It is
-sampled in the terrestrial frame before the ILS. Tabulate its full span
+sampled in the telluric frame before the ILS. Tabulate its full span
 including Doppler, calibration bounds and instrument wings. A detector
 offset is sampled on nominal detector wavelengths after the ILS. Its
 coefficient has the radiance units of the scene. Align a template with known

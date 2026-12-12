@@ -30,7 +30,7 @@ function quick_potassium_fixture(::Type{T}) where T
     noise = T.(reshape(6e-5 .* (1 .+ 0.3 .* abs.(sin.(detector .* 90))),:,1))
     w = (;window,states=(shift,stretch),center_nm=ref,λ=T.(fine),detector_offset_nm=T.(detector),response=R,
           flag=zeros(Int,length(detector)),spike=nothing,noise,
-          telluric_doppler=T[telluric],telluric_offset_nm=T[ref*(1-telluric)])
+          telluric_doppler_factor=T[telluric],telluric_offset_nm=T[ref*(1-telluric)])
 
     # Include rows of a different group member ahead of red, and give the fit
     # a separate likelihood residual that cannot be used as radiance data.
@@ -195,10 +195,10 @@ end
         for factor in (1-4.9e-5,1.0,1+4.9e-5), (shift,width_pm) in zip((-32.65,-21.25,-8.73,0.23,35.13),
                                                                          (7.5,15.0,30.0,45.0,15.0))
             width = width_pm*IMAPDOAS.NANOMETERS_PER_PICOMETER
-            shifted = (;w...,telluric_doppler=T[factor],telluric_offset_nm=T[w.center_nm*(1-factor)])
+            shifted = (;w...,telluric_doppler_factor=T[factor],telluric_offset_nm=T[w.center_nm*(1-factor)])
             result = (;fit...,product_state=[0.5,shift,0.0],residual=copy(fit.residual))
-            center = (770.108-w.center_nm)*shifted.telluric_doppler[1]-shifted.telluric_offset_nm[1]-shift/1000
-            profile = IMAPDOAS.potassium_profile.((Float64.(w.λ) .- center)./shifted.telluric_doppler[1],0.002,width)
+            center = (770.108-w.center_nm)*shifted.telluric_doppler_factor[1]-shifted.telluric_offset_nm[1]-shift/1000
+            profile = IMAPDOAS.potassium_profile.((Float64.(w.λ) .- center)./shifted.telluric_doppler_factor[1],0.002,width)
             result.residual[rows] .+= T.(0.0001 .* (w.response.matrix*profile))
             cached = IMAPDOAS.detect_potassium_emission(shifted,result,rows,1;cache)
             exact = IMAPDOAS.detect_potassium_emission(shifted,result,rows,1)
@@ -211,10 +211,10 @@ end
         @test !isempty(only(values(cache)).profiles)
 
         factor = 1+7.5e-5
-        unusual = (;w...,telluric_doppler=T[factor],telluric_offset_nm=T[w.center_nm*(1-factor)])
+        unusual = (;w...,telluric_doppler_factor=T[factor],telluric_offset_nm=T[w.center_nm*(1-factor)])
         positive = (;fit...,residual=copy(fit.residual))
-        center = (770.108-w.center_nm)*unusual.telluric_doppler[1]-unusual.telluric_offset_nm[1]-0.011
-        profile = IMAPDOAS.potassium_profile.((Float64.(w.λ) .- center)./unusual.telluric_doppler[1],0.002,0.015)
+        center = (770.108-w.center_nm)*unusual.telluric_doppler_factor[1]-unusual.telluric_offset_nm[1]-0.011
+        profile = IMAPDOAS.potassium_profile.((Float64.(w.λ) .- center)./unusual.telluric_doppler_factor[1],0.002,0.015)
         positive.residual[rows] .+= T.(0.0001 .* (w.response.matrix*profile))
         fallback_cache = IMAPDOAS.QuickPotassiumCache()
         fallback = IMAPDOAS.detect_potassium_emission(unusual,positive,rows,1;cache=fallback_cache)

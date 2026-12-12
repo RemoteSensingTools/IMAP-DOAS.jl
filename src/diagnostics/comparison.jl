@@ -122,7 +122,7 @@ function comparison_rows(scenes,fits)
     profile_inputs = map(scenes) do scene
         groups = comparison_groups(scene.groups)
         isempty(groups) && return Dict{String,NamedTuple}()
-        Dict(w.window.id=>(;w.window,w.pressure,w.vmr,w.states,w.dry_air_column,w.archived_layers) for g in groups for w in g)
+        Dict(w.window.id=>(;w.window,w.pressure_hpa,w.vmr,w.states,w.dry_air_column_molec_cm2,w.archived_layers) for g in groups for w in g)
     end
     return ModelComparison(reference.sounding_id,reference.frame,reference.footprint,reference.status,fits,rows,profile_inputs)
 end

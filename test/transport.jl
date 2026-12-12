@@ -27,7 +27,7 @@ function IMAPDOAS.transport_evaluator(::AnalyticSlab, prepared, backend, c)
     gas = only(c.states)
     gas.id == "upper" && gas.kind isa GasScale && gas.pressure_hpa == (0.,500.) ||
         throw(ArgumentError("the analytic slab supports only an upper layer scale"))
-    all(isone,c.telluric_factor) && all(isone,c.solar_factor) &&
+    all(isone,c.telluric_doppler_factor) && all(isone,c.solar_to_instrument_doppler) &&
         c.wavelength_nm == c.absorption_wavelength_nm == c.solar_wavelength_nm ||
         throw(ArgumentError("the analytic slab requires coincident rest-frame wavelength grids"))
     i = only(findall(==(gas.id),c.state_ids))
@@ -35,7 +35,7 @@ function IMAPDOAS.transport_evaluator(::AnalyticSlab, prepared, backend, c)
     Bupper,Blower = put(prepared.source[:,1]),put(prepared.source[:,2])
     sun = put(reshape(c.incident_airmass[c.columns],1,:))
     view_airmass = put(reshape(c.viewing_airmass[c.columns],1,:))
-    solar,shape = put(c.solar),put(c.sif_shape)
+    solar,shape = put(c.solar),put(c.emission_shape)
     x = c.wavelength_nm ./ c.half_width_nm
     P = put([IMAPDOAS.basis_value(c.window.polynomial.basis,k,z) for z in x, k in 1:c.polynomial_order])
     upper_transmission = similar(upper,length(upper),length(c.columns))

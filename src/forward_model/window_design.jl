@@ -1,24 +1,24 @@
 # The design of one window: device arrays of a prepared sounding (`sounding_arrays`),
 # the fine-grid basis and its detector integration (`window_basis!`) and the continuum terms.
 
-struct WindowDesign{A,W,C,E,T,K,F,B,S,I<:SpectralInterpolant,D<:Tuple,R1<:OptionalStateRow,R2<:OptionalStateRow,
-                    R3<:OptionalStateRow,R4<:OptionalStateRow,P}
+"""
+    WindowDesign
+
+The prepared non-scattering design of one window: device `arrays` and `work`
+buffers, the window's optical-depth terms, and `kernel`, the input groups of
+`radiance_basis!` built once by `nonscattering_design` under the names the
+kernel reads (`solar_table`, `absorption`, `emission_table`, `geometry`,
+`calibration`, `rows`, `spectral`). Only the vertical optical depth of the
+trial state is added to `absorption` at each evaluation (`window_basis!`).
+"""
+struct WindowDesign{A,W,G<:NamedTuple,C,F,I<:SpectralInterpolant,D<:Tuple,R<:OptionalStateRow,P}
     arrays::A
     work::W
     nstates::Int
-    basis_family::B
-    order::Int
     depth_terms::D
-    shift_row::R1
-    solar_row::R2
-    solar_state_kind::S
-    width_row::R3
-    relative_sif_row::R4
-    grid_center_nm::T
-    half_width::T
+    kernel::G
+    relative_sif_row::R
     placement::C
-    plane::E
-    potassium::K
     fit_space::F
     interpolant::I
     depth_workspace::P
@@ -69,12 +69,14 @@ stacked_surface_column(surface,ws,T,put) = put(stack_columns(T,[v.surface_optica
 function sounding_arrays(w,backend,cols)
     put(x) = to_backend(backend,x)
     surface_optical_depth = get(w,:surface_optical_depth,nothing)
-    return (; abs_wl=put(w.abs_wl), abs_len=nothing, solar_wl=put(w.solar_wl), solar=put(w.solar), solar_len=nothing,
+    return (; absorption_wavelength_nm=put(w.absorption_wavelength_nm), absorption_lengths=nothing,
+              solar_wavelength_nm=put(w.solar_wavelength_nm), solar=put(w.solar), solar_lengths=nothing,
               fixed=put(w.fixed), coefficients=put(w.coefficients),
               surface_optical_depth=optional_column(put,surface_optical_depth),
-              edges=put(w.edges), pressure_depth=put(w.pressure_depth), curvature=put(w.curvature),
+              reflector_edges_hpa=put(w.reflector_edges_hpa), reflector_layer_depth=put(w.reflector_layer_depth),
+              reflector_layer_curvature=put(w.reflector_layer_curvature),
               incident_airmass=put(w.incident_airmass), viewing_airmass=put(w.viewing_airmass),
-              telluric_doppler=put(w.telluric_doppler), solar_doppler=put(w.solar_doppler),
+              telluric_doppler_factor=put(w.telluric_doppler_factor), solar_to_instrument_doppler=put(w.solar_to_instrument_doppler),
               telluric_offset_nm=put(w.telluric_offset_nm), solar_offset_nm=put(w.solar_offset_nm),
               columns=put(collect(cols)))
 end
@@ -105,20 +107,22 @@ function stacked_sounding_arrays(ws::AbstractVector,backend)
     put(x) = to_backend(backend,x)
     w = first(ws)
     T = eltype(w.λ)
-    nabs = maximum(v -> length(v.abs_wl),ws)
+    nabs = maximum(v -> length(v.absorption_wavelength_nm),ws)
     single(field) = T[only(getfield(v,field)) for v in ws]
     surface = get(w,:surface_optical_depth,nothing)
     fixed, coefficients = stacked_layer_sums([v.fixed for v in ws],[v.coefficients for v in ws],nabs,T,backend)
-    return (; abs_wl=put(stack_columns(T,[v.abs_wl for v in ws])), abs_len=put([length(v.abs_wl) for v in ws]),
-              solar_wl=put(stack_columns(T,[v.solar_wl for v in ws])), solar=put(stack_columns(T,[v.solar for v in ws])),
-              solar_len=put([length(v.solar_wl) for v in ws]), fixed, coefficients,
+    return (; absorption_wavelength_nm=put(stack_columns(T,[v.absorption_wavelength_nm for v in ws])),
+              absorption_lengths=put([length(v.absorption_wavelength_nm) for v in ws]),
+              solar_wavelength_nm=put(stack_columns(T,[v.solar_wavelength_nm for v in ws])), solar=put(stack_columns(T,[v.solar for v in ws])),
+              solar_lengths=put([length(v.solar_wavelength_nm) for v in ws]), fixed, coefficients,
               surface_optical_depth=stacked_surface_column(surface,ws,T,put),
               # Without a reflecting boundary these have zero layers per sounding.
-              edges=put(stack_columns(T,[v.edges for v in ws])),
-              pressure_depth=put(stack_layers(T,[v.pressure_depth for v in ws],nabs)),
-              curvature=put(stack_layers(T,[v.curvature for v in ws],nabs)),
+              reflector_edges_hpa=put(stack_columns(T,[v.reflector_edges_hpa for v in ws])),
+              reflector_layer_depth=put(stack_layers(T,[v.reflector_layer_depth for v in ws],nabs)),
+              reflector_layer_curvature=put(stack_layers(T,[v.reflector_layer_curvature for v in ws],nabs)),
               incident_airmass=put(single(:incident_airmass)), viewing_airmass=put(single(:viewing_airmass)),
-              telluric_doppler=put(single(:telluric_doppler)), solar_doppler=put(single(:solar_doppler)),
+              telluric_doppler_factor=put(single(:telluric_doppler_factor)),
+              solar_to_instrument_doppler=put(single(:solar_to_instrument_doppler)),
               telluric_offset_nm=put(single(:telluric_offset_nm)), solar_offset_nm=put(single(:solar_offset_nm)),
               columns=put(collect(eachindex(ws))))
 end
@@ -148,21 +152,22 @@ function nonscattering_design(w,ids,backend,response,sounding,nsounding)
     half = T(window_half_width_nm(w.window))
     calibration = filter(s -> s.kind isa WavelengthCalibration,w.states)
     calibration_basis = T[(x/half)^s.kind.order for x in w.λ, s in calibration]
-    arrays = (;λ=put(w.λ),emission=put(w.emission),emission_wl=put(w.emission_wl),response,
+    arrays = (;λ=put(w.λ),emission_shape=put(w.emission_shape),emission_wavelength_nm=put(w.emission_wavelength_nm),response,
         calibration_basis=put(calibration_basis),calibration_indices=put(Int[pos(s) for s in calibration]),
         post=put(continuum_basis(w,half)),sounding...)
     # Static tables are prepared once for the window's interpolation scheme.
     scheme = w.interpolant
-    arrays = (; arrays..., solar=prepare_interpolant(scheme,arrays.solar_wl,arrays.solar_len,arrays.solar),
-                emission=prepare_interpolant(scheme,arrays.emission_wl,nothing,arrays.emission),
-                surface_optical_depth=prepare_optional(scheme,arrays.abs_wl,arrays.abs_len,arrays.surface_optical_depth))
+    arrays = (; arrays..., solar=prepare_interpolant(scheme,arrays.solar_wavelength_nm,arrays.solar_lengths,arrays.solar),
+                emission_shape=prepare_interpolant(scheme,arrays.emission_wavelength_nm,nothing,arrays.emission_shape),
+                surface_optical_depth=prepare_optional(scheme,arrays.absorption_wavelength_nm,arrays.absorption_lengths,
+                                                       arrays.surface_optical_depth))
     # Each solve constructs its own design and calls it sequentially for the same columns.
     # Both matrix views share their underlying buffers with the 3-D kernel layout.
     b = nsounding
     p = nlinear(w.window)
     order = fine_order(fit_space,w.window.continuum,w.window.degree)
     sources = order + 1 + emission_count(w.window)
-    depth = similar(arrays.λ, size(arrays.abs_wl,1), b)
+    depth = similar(arrays.λ, size(arrays.absorption_wavelength_nm,1), b)
     fine = similar(arrays.λ, length(arrays.λ), sources, b)
     convolved = similar(arrays.λ, length(w.detector_offset_nm), sources, b)
     detector = detector_work(fit_space,w.window.continuum,convolved,arrays.post,p)
@@ -171,10 +176,32 @@ function nonscattering_design(w,ids,backend,response,sounding,nsounding)
     plane = linear_emission_plane(w.window)
     solar_kind = solar_wavelength_kind(w.states...)
     row(K) = optional_state_row(K,w.states,pos)
-    WindowDesign(arrays,work,length(ids),w.window.polynomial.basis,order,window_terms(depth_term,w.states,pos),
-                 row(Shift),row(SolarWavelengthState),solar_kind,row(PotassiumWidth),row(RelativeSIF),
-                 eltype(w.λ)(w.center_nm),half,w.window.continuum,plane,kernel_line(w.window.potassium,w.center_nm,eltype(w.λ)),fit_space,
-                 scheme,interpolant_workspace(scheme,depth))
+    WindowDesign(arrays,work,length(ids),window_terms(depth_term,w.states,pos),
+                 kernel_groups(arrays,row,solar_kind,w.window.polynomial.basis,order,T(w.center_nm),half,plane,
+                               kernel_line(w.window.potassium,w.center_nm,T),scheme),
+                 row(RelativeSIF),w.window.continuum,fit_space,scheme,interpolant_workspace(scheme,depth))
+end
+
+"""
+    kernel_groups(arrays, row, solar_state_kind, basis_family, order, grid_center_nm, half_width, plane, potassium, interpolant)
+
+The input groups of `radiance_basis!` that do not change with the state,
+under the names the kernel unpacks. Each group is a NamedTuple of the
+design's device arrays and isbits values; `window_basis!` adds the trial
+optical depth to `absorption`. A new optional state row (a nonlinear state
+kind that moves wavelengths) is added to `rows` here.
+"""
+function kernel_groups(a,row,solar_state_kind,basis_family,order,grid_center_nm,half_width,plane,potassium,interpolant)
+    return (; solar_table=(; solar_wavelength_nm=a.solar_wavelength_nm, solar=a.solar, solar_lengths=a.solar_lengths),
+              absorption=(; absorption_wavelength_nm=a.absorption_wavelength_nm, absorption_lengths=a.absorption_lengths,
+                            surface_optical_depth=a.surface_optical_depth),
+              emission_table=(; emission_wavelength_nm=a.emission_wavelength_nm, emission_shape=a.emission_shape),
+              geometry=(; columns=a.columns, incident_airmass=a.incident_airmass, viewing_airmass=a.viewing_airmass,
+                          telluric_doppler_factor=a.telluric_doppler_factor, solar_to_instrument_doppler=a.solar_to_instrument_doppler,
+                          telluric_offset_nm=a.telluric_offset_nm, solar_offset_nm=a.solar_offset_nm),
+              calibration=(; calibration_basis=a.calibration_basis, calibration_indices=a.calibration_indices),
+              rows=(; shift_row=row(Shift), solar_row=row(SolarWavelengthState), solar_state_kind, width_row=row(PotassiumWidth)),
+              spectral=(; basis_family, order, grid_center_nm, half_width, plane, potassium, interpolant))
 end
 
 """
@@ -225,10 +252,12 @@ function window_design(transport::PreparedTransport,w,ids,backend,cols)
     half = T(window_half_width_nm(w.window))
     order = fine_order(w.window.continuum,w.window.degree)
     context = (; window=w.window, states=w.states, state_ids=ids, columns=cols,
-                wavelength_nm=w.λ, solar_wavelength_nm=w.solar_wl, absorption_wavelength_nm=w.abs_wl,
+                wavelength_nm=w.λ, solar_wavelength_nm=w.solar_wavelength_nm, absorption_wavelength_nm=w.absorption_wavelength_nm,
                 grid_center_nm=T(w.center_nm), half_width_nm=half, polynomial_order=order,
-                solar=w.solar, sif_shape=w.emission,sif_wavelength_offset_nm=w.emission_wl, incident_airmass=w.incident_airmass, viewing_airmass=w.viewing_airmass,
-                telluric_factor=w.telluric_doppler, solar_factor=w.solar_doppler, telluric_offset_nm=w.telluric_offset_nm, solar_offset_nm=w.solar_offset_nm,
+                solar=w.solar, emission_shape=w.emission_shape, emission_wavelength_nm=w.emission_wavelength_nm,
+                incident_airmass=w.incident_airmass, viewing_airmass=w.viewing_airmass,
+                telluric_doppler_factor=w.telluric_doppler_factor, solar_to_instrument_doppler=w.solar_to_instrument_doppler,
+                telluric_offset_nm=w.telluric_offset_nm, solar_offset_nm=w.solar_offset_nm,
                 spectral_interpolant=w.interpolant)
     evaluate! = transport_evaluator(transport.model,transport.data,backend,context)
     λ = to_backend(backend,w.λ)
@@ -280,23 +309,16 @@ function window_basis!(w::WindowDesign,θ,jacobian,trial=nothing)
     work = w.work
     size(θ) == (w.nstates,size(work.depth,2)) || throw(DimensionMismatch("state matrix must match the prepared states and sounding columns"))
     depth = work.depth
-    optical_layers!(backend)(depth,a.fixed,a.coefficients,θ,w.depth_terms,a.edges,a.pressure_depth,a.curvature;ndrange=size(depth))
+    optical_layers!(backend)(depth,a.fixed,a.coefficients,θ,w.depth_terms,a.reflector_edges_hpa,a.reflector_layer_depth,
+                             a.reflector_layer_curvature;ndrange=size(depth))
     # Optical depths follow the states, so they are prepared at every evaluation,
     # into the workspace allocated with the design.
-    prepared_depth = prepare_interpolant!(w.depth_workspace,w.interpolant,a.abs_wl,a.abs_len,depth)
+    prepared_depth = prepare_interpolant!(w.depth_workspace,w.interpolant,a.absorption_wavelength_nm,a.absorption_lengths,depth)
     fine = work.fine
-    # Inputs that travel together reach the kernel as named groups (isbits on
-    # the device once adapted); the kernel unpacks them under the same names.
-    solar_table = (; solar_grid=a.solar_wl, solar=a.solar, solar_lengths=a.solar_len)
-    absorption = (; gas_grid=a.abs_wl, gas_lengths=a.abs_len, depth=prepared_depth, surface_optical_depth=a.surface_optical_depth)
-    emission_table = (; emission_grid=a.emission_wl, emission_shape=a.emission)
-    geometry = (; columns=a.columns, sun_path=a.incident_airmass, view_path=a.viewing_airmass,
-                  telluric_factor=a.telluric_doppler, solar_factor=a.solar_doppler,
-                  telluric_offset=a.telluric_offset_nm, solar_offset=a.solar_offset_nm)
-    calibration = (; calibration_basis=a.calibration_basis, calibration_indices=a.calibration_indices)
-    rows = (; shift_row=w.shift_row, solar_row=w.solar_row, solar_state_kind=w.solar_state_kind, width_row=w.width_row)
-    spectral = (; basis_family=w.basis_family, order=w.order, grid_center_nm=w.grid_center_nm, half_width=w.half_width,
-                  plane=w.plane, potassium=w.potassium, interpolant=w.interpolant)
+    # Inputs that travel together reach the kernel as the named groups built
+    # with the design (isbits on the device once adapted).
+    (; solar_table, emission_table, geometry, calibration, rows, spectral) = w.kernel
+    absorption = (; w.kernel.absorption..., depth=prepared_depth)
     radiance_basis!(backend)(fine,a.λ,θ,solar_table,absorption,emission_table,geometry,calibration,rows,spectral,jacobian;
         ndrange=(size(fine,1),size(fine,3)))
     convolve_response!(work.convolved_matrix,a.response,work.fine_matrix,trial,size(fine,2))

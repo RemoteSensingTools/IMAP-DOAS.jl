@@ -63,16 +63,16 @@ import OptimalEstimationRetrievals as OE
                             algorithm=OE.SafeguardedGaussNewton(max_iter=30,tol=1e-7))
     scene = prepare(recipe,Dict("test"=>input))
     prepared = only(only(scene.groups))
-    @test prepared.pressure == layer_p
-    @test prepared.dry_air_column == dry
-    @test prepared.edges == [200.,600.,surface,upper]
+    @test prepared.pressure_hpa == layer_p
+    @test prepared.dry_air_column_molec_cm2 == dry
+    @test prepared.reflector_edges_hpa == [200.,600.,surface,upper]
     @test prepared.surface_pressure_hpa == surface
     @test prepared.priors["pressure"].mean == surface
     @test prepared.priors["pressure"].upper == upper
-    @test iszero(prepared.curvature)
+    @test iszero(prepared.reflector_layer_curvature)
     slab = oxygen_vmr * dry_column(upper-surface,humidity[end]) .*
         absorption.(λ,surface,layer_t[end])
-    @test prepared.pressure_depth[:,end] ≈ slab rtol=1e-12
+    @test prepared.reflector_layer_depth[:,end] ≈ slab rtol=1e-12
 
     c, sif = 0.91,0.017
     function expected_radiance(p)
@@ -89,7 +89,7 @@ import OptimalEstimationRetrievals as OE
     physical_input = merge(input,Dict("prior_upper/pressure"=>surface))
     delete!(physical_input,"near_surface_specific_humidity")
     physical_scene = prepare(physical_recipe,Dict("test"=>physical_input))
-    @test only(only(physical_scene.groups)).edges == [200.,600.,surface]
+    @test only(only(physical_scene.groups)).reflector_edges_hpa == [200.,600.,surface]
     @test simulate(physical_scene,[c,sif],[700.]) == simulate(scene,[c,sif],[700.])
     @test simulate(physical_scene,[c,sif],[surface]) == simulate(scene,[c,sif],[surface])
     @test simulate(prepare(recipe,Dict("test"=>input);precision=Float32),[c,sif],[1110.]) ≈

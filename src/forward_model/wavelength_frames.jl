@@ -21,8 +21,8 @@ const OptionalStateRow = Union{StateRow,NoStateRow}
 @inline shift_nm(r::StateRow,state,b,::Type{T}) where T = pm_to_nm(state[r.row,b],T)
 
 # Solar wavelength and its relative change δ; the unstretched wavelength without a solar state.
-@inline solar_wavelength(::NoStateRow,kind,state,b,unstretched,center) = (unstretched,zero(unstretched))
-@inline function solar_wavelength(r::StateRow,kind,state,b,unstretched,center)
+@inline stretched_solar_wavelength(::NoStateRow,kind,state,b,unstretched,center) = (unstretched,zero(unstretched))
+@inline function stretched_solar_wavelength(r::StateRow,kind,state,b,unstretched,center)
     delta = solar_wavelength_delta(kind,state[r.row,b])
     # Preserve a small coordinate through subtraction of the reference wavelength.
     return muladd(delta,unstretched+center,unstretched), delta

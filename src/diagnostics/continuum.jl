@@ -299,8 +299,8 @@ end
 # shape (flat when the scene supplies ones, as `write_fit_sif_shape` stores none).
 window_sif_shape(::FlatShape,w) = FlatFluorescenceShape()
 window_sif_shape(::TabulatedShape,w) = tabulated_window_shape(w)
-window_sif_shape(::Nothing,w) = all(isone,w.emission) ? FlatFluorescenceShape() : tabulated_window_shape(w)
-tabulated_window_shape(w) = TabulatedFluorescenceShape(w.emission_wl,w.emission,w.interpolant,Float64(w.center_nm))
+window_sif_shape(::Nothing,w) = all(isone,w.emission_shape) ? FlatFluorescenceShape() : tabulated_window_shape(w)
+tabulated_window_shape(w) = TabulatedFluorescenceShape(w.emission_wavelength_nm,w.emission_shape,w.interpolant,Float64(w.center_nm))
 function fluorescence_term(::LogRadianceSpace,::Union{ApparentSIF,SurfaceSIF},w,names)
     ids = String[s.id for s in w.states if relative_fluorescence(s.kind)]
     return RelativeFluorescence(), [only(findall(==(only(ids)),names))]

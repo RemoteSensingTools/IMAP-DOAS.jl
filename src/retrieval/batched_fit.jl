@@ -22,7 +22,7 @@ same_response(a::CachedNativeResponse,b::CachedNativeResponse) = a === b
 # Detector sampling that a stacked design takes from its first sounding.
 function shares_sampling(a,b)
     a.center_nm == b.center_nm && a.λ == b.λ && a.detector_offset_nm == b.detector_offset_nm && a.detector_ids == b.detector_ids &&
-        a.detector_nm == b.detector_nm && a.emission == b.emission && a.emission_wl == b.emission_wl &&
+        a.detector_nm == b.detector_nm && a.emission_shape == b.emission_shape && a.emission_wavelength_nm == b.emission_wavelength_nm &&
         same_response(a.response,b.response)
 end
 shares_sampling(a::Tuple,b::Tuple) = all(map(shares_sampling,a,b))
@@ -42,7 +42,7 @@ stackable_scene(recipe,scene::SpectralScene{<:PreparedWindowGroups}) =
 
 # Group types fix the physical model choices; dimensions fix the array shapes.
 stack_key(group,args) = (typeof(group),args.linear,String[s.id for s in args.states],
-    map(w -> (w.window.id,length(w.λ),length(w.detector_offset_nm),length(w.states),length(w.edges)),group))
+    map(w -> (w.window.id,length(w.λ),length(w.detector_offset_nm),length(w.states),length(w.reflector_edges_hpa)),group))
 
 """
 Concatenate per-sounding solver inputs. Priors, bounds, initial values and

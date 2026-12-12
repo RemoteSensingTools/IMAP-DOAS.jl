@@ -313,11 +313,11 @@ function nonfinite_layer_sums_message(sums::DeferredLayerSums,rows,::Type{T},bac
            "(frame $(sums.frame), footprint $(sums.footprint))"
 end
 
-layer_depth_varies(fixed,coefficients,pressure_depth,curvature) =
+layer_depth_varies(fixed,coefficients,reflector_layer_depth,reflector_layer_curvature) =
     spectrally_varies(fixed) || any(spectrally_varies,eachcol(coefficients)) ||
-    any(spectrally_varies,eachcol(pressure_depth)) || any(spectrally_varies,eachcol(curvature))
+    any(spectrally_varies,eachcol(reflector_layer_depth)) || any(spectrally_varies,eachcol(reflector_layer_curvature))
 # Deferred spectroscopy is assumed to vary, so the support check always runs.
-layer_depth_varies(::DeferredLayerSums,coefficients,pressure_depth,curvature) = true
+layer_depth_varies(::DeferredLayerSums,coefficients,reflector_layer_depth,reflector_layer_curvature) = true
 spectrally_varies(x) = !isempty(x) && !all(==(first(x)),x)
 
 select_state_columns(coefficients,columns) = coefficients[:,columns]

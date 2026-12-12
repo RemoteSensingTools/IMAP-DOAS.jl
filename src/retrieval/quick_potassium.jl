@@ -237,7 +237,7 @@ function quick_potassium_profile(template,offset,width,parameters)
 end
 
 # A native footprint reuses these detector-convolved profiles. Interpolate
-# at the actual terrestrial center and use the nominal line width in the
+# at the actual (Doppler-shifted) line center and use the nominal line width in the
 # detector frame; the caller restricts this to near-unit Doppler factors.
 function banked_potassium_profile(template,center,width,parameters)
     profiles = template.profiles
@@ -382,9 +382,9 @@ local baseline, conditional on the completed fit. The fitted state and scene's
 fire flag are unmodified.
 
 The line is placed at its observed detector wavelength
-`(center_nm − w.center_nm)·t − w.telluric_offset_nm[k]`, with `t = w.telluric_doppler[k]` the telluric
+`(center_nm − w.center_nm)·t − w.telluric_offset_nm[k]`, with `t = w.telluric_doppler_factor[k]` the telluric
 Doppler factor, and moved by the fitted wavelength calibration. The template's
-wavelength offset from the line in the terrestrial rest frame is
+wavelength offset from the line in the telluric rest frame is
 `(λ + calibration(λ) − center_observed)/t`.
 """
 function detect_potassium_emission(w,fit,rows,k;parameters=DEFAULT_POTASSIUM_SCREEN_PARAMETERS,cache=nothing,
@@ -395,7 +395,7 @@ function detect_potassium_emission(w,fit,rows,k;parameters=DEFAULT_POTASSIUM_SCR
         return quick_potassium_insufficient()
     calibration = quick_potassium_calibration(w,fit)
     half = window_half_width_nm(w.window)
-    telluric = Float64(w.telluric_doppler[k])
+    telluric = Float64(w.telluric_doppler_factor[k])
     center_observed = (parameters.center_nm-w.center_nm)*telluric-w.telluric_offset_nm[k]
     offset(λ) = (λ+evalpoly(λ/half,calibration)-center_observed)/telluric
     center = quick_potassium_center(center_observed,calibration,half,Float64(first(w.detector_offset_nm)),Float64(last(w.detector_offset_nm)))

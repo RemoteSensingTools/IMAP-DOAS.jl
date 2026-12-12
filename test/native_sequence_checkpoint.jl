@@ -93,7 +93,7 @@
         @test trace(last_part,1,4).sequence_status == "previous_rejected"
         @test trace(last_part,1,5).sequence_status == "fire_change"
         @test trace(last_part,1,8).sequence_status == "frame_gap"
-        water_anchor(fp,frame) = only(only(only(s.groups for s in initial if s.sounding_id == ids[fp,frame]))).water_anchor
+        water_anchor(fp,frame) = only(only(only(s.groups for s in initial if s.sounding_id == ids[fp,frame]))).h2o_anchor_kg_m2
         first_anchor, second_anchor = water_anchor(1,1), water_anchor(1,2)
         first_water = trace(first_part,1,1,"water").fitted
         @test trace(second_part,1,2,"water").initial == Float32(Float32(first_water+log(first_anchor))-log(second_anchor))

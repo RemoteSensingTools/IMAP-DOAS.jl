@@ -97,7 +97,7 @@ function write_sounding(parent::Group, scene::SpectralScene, results; prior_sour
                 end
                 g["radiance_scale_photons"] = [w.radiance_scale for w in windows]
                 g["surface_pressure_hpa"] = [w.surface_pressure_hpa for w in windows]
-                g["h2o_anchor_kg_m2"] = [w.water_anchor for w in windows]
+                g["h2o_anchor_kg_m2"] = [w.h2o_anchor_kg_m2 for w in windows]
                 g["radiance"] = reduce(vcat,(w.y[:,j] for w in windows))
                 g["noise_sigma"] = reduce(vcat,(w.noise[:,j] for w in windows))
                 a["spike_eof_score_available"] = UInt8[!isnothing(w.spike) && w.spike.available for w in windows]

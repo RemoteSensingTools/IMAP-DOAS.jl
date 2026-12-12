@@ -47,13 +47,13 @@ The native OCO reader matches spectra and meteorology by sounding ID and exposes
 
 Read the fine-grid kernel in [radiance.jl](../src/forward_model/radiance.jl) with the [forward equation](src/retrieval.md) alongside it.
 
-1. Apply detector calibration, then evaluate absorption and irradiance at their respective terrestrial and solar rest wavelengths. Centering wavelength grids before converting to Float32 preserves small wavelength corrections.
+1. Apply detector calibration, then evaluate absorption and irradiance at their respective telluric and solar rest wavelengths. Centering wavelength grids before converting to Float32 preserves small wavelength corrections.
 2. Multiply solar irradiance by Beer–Lambert transmission along the incident and viewing legs. A direct-sun window sets the viewing leg to zero. Apparent SIF adds radiance at the sensor. Surface SIF first traverses the viewing leg.
 3. Integrate the fine-grid spectrum with the instrument line shape. Apply a detector-space continuum after that integration. The historical OCO likelihood takes the logarithm **after** convolving the reflected beam and adding the relative SIF offset.
 
 ### Check one wavelength by hand
 
-Take a unit solar irradiance, a unit continuum, and a flat unit emission shape. Two layers of one gas contribute vertical depths 0.03 and 0.07 at the sampled terrestrial wavelength. The incident air mass is 2 and the viewing air mass is 1.
+Take a unit solar irradiance, a unit continuum, and a flat unit emission shape. Two layers of one gas contribute vertical depths 0.03 and 0.07 at the sampled telluric wavelength. The incident air mass is 2 and the viewing air mass is 1.
 
 | Quantity | Arithmetic at this wavelength | Where it enters |
 | --- | --- | --- |

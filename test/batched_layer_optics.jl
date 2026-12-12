@@ -109,7 +109,7 @@ function check_layer_sums(backend; precision=Float64, table=precision, archived=
                                         layer_optics=AnyBackendLayerSums(),absco_interpolation)
     hosts, sums = windows_of(host), windows_of(deferred)
     @test all(w -> w.fixed isa IBatch.DeferredLayerSums,sums) && all(w -> w.fixed isa Vector{Float64},hosts)
-    rows = maximum(w -> length(w.abs_wl),hosts)
+    rows = maximum(w -> length(w.absorption_wavelength_nm),hosts)
     fixed, coefficients = IBatch.batched_layer_sums([w.fixed for w in sums],rows,precision,backend)
     @test eltype(fixed) === eltype(coefficients) === precision
     expected_fixed = IBatch.stack_columns(Float64,[w.fixed for w in hosts])
@@ -119,7 +119,7 @@ function check_layer_sums(backend; precision=Float64, table=precision, archived=
     @test error <= rtol
     @test maximum(abs,Array(fixed) .- expected_fixed) <= rtol*fixed_scale
     # Padding beyond each sounding's own grid stays zero.
-    @test all(iszero(Array(fixed)[length(w.abs_wl)+1:end,k]) for (k,w) in pairs(hosts))
+    @test all(iszero(Array(fixed)[length(w.absorption_wavelength_nm)+1:end,k]) for (k,w) in pairs(hosts))
     # A window fitted on its own resolves the same sums on the host.
     resolved = IBatch.resolve_layer_sums(first(sums),backend)
     @test resolved.coefficients isa Matrix{precision} && resolved.fixed isa Vector{precision}
@@ -127,7 +127,7 @@ function check_layer_sums(backend; precision=Float64, table=precision, archived=
     # Dropping a state keeps the remaining columns and the fixed depth.
     kept = [1,3]
     subset = IBatch.select_state_columns(first(sums).coefficients,kept)
-    f, c = IBatch.batched_layer_sums([subset],length(first(hosts).abs_wl),precision,backend)
+    f, c = IBatch.batched_layer_sums([subset],length(first(hosts).absorption_wavelength_nm),precision,backend)
     @test maximum(abs,Array(c)[:,:,1] .- first(hosts).coefficients[:,kept]) <= rtol*scale
     @test maximum(abs,vec(Array(f)) .- first(hosts).fixed) <= rtol*fixed_scale
     return error
@@ -230,7 +230,7 @@ function check_device_precision(backend; architecture=IBatch.AA.CPU(), opt=nothi
     design = IBatch.stacked_window_design(ws,ids,backend,IBatch.shared_response!(IdDict{Any,Any}(),backend,first(ws)))
     leaves = device_leaves(design.work,device_leaves(design.arrays,Any[]))
     @test all(a -> eltype(a) === Float32 || eltype(a) <: Integer,leaves)
-    @test design.grid_center_nm isa Float32 && design.half_width isa Float32
+    @test design.kernel.spectral.grid_center_nm isa Float32 && design.kernel.spectral.half_width isa Float32
     θ = IBatch.to_backend(backend,repeat(Float32[0.4,1.0,0.1],1,length(ws)))
     @test length(ids) == size(θ,1)
     @test eltype(@inferred design(θ)) === Float32
@@ -270,7 +270,7 @@ function check_production_layer_sums(backend; architecture, rtol, tol)
     ws, hosts = windows_of(deferred), windows_of(host)
     @test all(w -> w.fixed isa IBatch.DeferredLayerSums,ws)
     @test all(w -> length(w.fixed.gases) == 2 && w.fixed.gases[1].stencil.lower === w.fixed.gases[2].stencil.lower,ws)
-    rows = maximum(w -> length(w.abs_wl),hosts)
+    rows = maximum(w -> length(w.absorption_wavelength_nm),hosts)
     fixed, coefficients = IBatch.batched_layer_sums([w.fixed for w in ws],rows,Float32,backend)
     expected = IBatch.stack_layers(Float64,[w.coefficients for w in hosts],rows)
     expected_fixed = IBatch.stack_columns(Float64,[w.fixed for w in hosts])

@@ -100,9 +100,9 @@ end
 function assemble_layer_depth(::Type{T},g,w,states,gases,τ,subcolumns,archived_layers,archived_gases,pressure,abs_wl,pstate) where T
     fixed = zeros(T,length(abs_wl))
     coefficients = zeros(T,length(abs_wl),length(states))
-    pressure_depth = zeros(T,length(abs_wl),0)
-    curvature = similar(pressure_depth)
-    edges = T[]
+    reflector_layer_depth = zeros(T,length(abs_wl),0)
+    reflector_layer_curvature = similar(reflector_layer_depth)
+    reflector_edges_hpa = T[]
     for gas in gases
         if subcolumns !== nothing && haskey(subcolumns,gas)
             columns = findall(s -> s.species == gas,states)
@@ -117,27 +117,27 @@ function assemble_layer_depth(::Type{T},g,w,states,gases,τ,subcolumns,archived_
             raw_edges = scene_vector(T,sample(g,:pressure_edges_hpa))
             length(raw_edges)==length(pressure)+1 && all(diff(raw_edges).>0) ||
                 throw(ArgumentError("pressure_edges_hpa must bracket each layer in increasing order"))
-            if isempty(edges)
-                edges = raw_edges
-                pressure_depth = zeros(T,size(τ[gas]))
-                curvature = zeros(T,size(τ[gas]))
+            if isempty(reflector_edges_hpa)
+                reflector_edges_hpa = raw_edges
+                reflector_layer_depth = zeros(T,size(τ[gas]))
+                reflector_layer_curvature = zeros(T,size(τ[gas]))
             end
-            pressure_depth .+= τ[gas]
+            reflector_layer_depth .+= τ[gas]
             if haskey(g,"optical_depth_quadratic/$gas")
-                curvature .+= sample(g,"optical_depth_quadratic/$gas")
+                reflector_layer_curvature .+= sample(g,"optical_depth_quadratic/$gas")
             end
         elseif !(gas in archived_gases)
             fixed .+= sum_layer_depth!(similar(fixed),τ[gas],.!assigned)
         end
     end
-    !isnothing(pstate) && isempty(edges) && throw(ArgumentError("reflector_pressure needs fixed gas layer optics"))
-    return fixed,coefficients,pressure_depth,curvature,edges
+    !isnothing(pstate) && isempty(reflector_edges_hpa) && throw(ArgumentError("reflector_pressure needs fixed gas layer optics"))
+    return fixed,coefficients,reflector_layer_depth,reflector_layer_curvature,reflector_edges_hpa
 end
 
 """
     prepare_window_optics(T, observation, window, states, sources, wavelength_nm, pressure_hpa, nsounding)
 
-Prepare vertical layer optical depths on the terrestrial rest-frame grid.
+Prepare vertical layer optical depths on the telluric rest-frame grid.
 The result carries fixed-gas layers and the pressure masks of fitted gas
 subcolumns. For eligible CUDA batches, it carries the inputs for layer sums
 that the device evaluates when the window design is assembled. All depths

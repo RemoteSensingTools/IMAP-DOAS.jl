@@ -23,12 +23,12 @@ little memory.
 """
 window_record(w) = (; id=w.window.id, pixel=w.pixel, flag=w.flag, y=w.y, noise=w.noise, spike=w.spike, channels=length(w.detector_offset_nm),
     native_band=w.native_band, radiance_scale=w.radiance_scale, surface_pressure_hpa=w.surface_pressure_hpa,
-    water_anchor=w.water_anchor, surface_emission=!isnothing(w.surface_optical_depth), effective=effective_reflector(w),
+    h2o_anchor_kg_m2=w.h2o_anchor_kg_m2, surface_emission=!isnothing(w.surface_optical_depth), effective=effective_reflector(w),
     detector_factor=detector_sample_factor(w.window.polynomial.basis), detector_ids=w.detector_ids, ref_nm=detector_wavelengths(Float64(w.center_nm), w.detector_offset_nm),
     scene_sif_shape=scene_sif_shape(w.window.emission, w.window.sif_shape, w))
 # Whether the HDF5 product stores a scene SIF shape for this window (`write_fit_sif_shape`).
 scene_sif_shape(plane, shape, w) = SCENE_SIF_SHAPE_NONE
-scene_sif_shape(::Union{ApparentSIF,SurfaceSIF}, ::Nothing, w) = all(isone, w.emission) ? SCENE_SIF_SHAPE_NONE : SCENE_SIF_SHAPE_TABULATED
+scene_sif_shape(::Union{ApparentSIF,SurfaceSIF}, ::Nothing, w) = all(isone, w.emission_shape) ? SCENE_SIF_SHAPE_NONE : SCENE_SIF_SHAPE_TABULATED
 # The detector wavelengths `ref + d` as the HDF5 product computes them, without holding the prepared window.
 detector_wavelengths(ref, d) = lazymap(x -> ref + Float64(x), d)
 

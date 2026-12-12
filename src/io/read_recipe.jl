@@ -49,7 +49,7 @@ end
 
 function parse_potassium(table, path)
     fields(table, ("center_nm", "gaussian_hwhm_nm", "lorentz_hwhm_nm", "plane", "fire_only", "detection"), path)
-    # The D1 line center is a vacuum wavelength in the terrestrial rest frame.
+    # The D1 line center is a vacuum wavelength in the telluric (Earth) rest frame.
     center = Float64(get(table,"center_nm",POTASSIUM_D1_VACUUM_NM))
     g = Float64(required(table,"gaussian_hwhm_nm",path))
     l = Float64(required(table,"lorentz_hwhm_nm",path))

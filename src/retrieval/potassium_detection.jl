@@ -67,7 +67,7 @@ function screen_template(data, configured, policy, width_pm, scene, algorithm, b
     line = PotassiumLine(reference_line.center_nm, reference_line.gaussian_hwhm_nm,
                          pm_to_nm(width_pm), reference_line.plane)
     w = select_potassium_model(data, configured, ApparentSIF(), line, Val(false))
-    check_line_sampling(line,w.center_nm .+ w.λ,w.center_nm .+ w.detector_offset_nm,w.telluric_doppler,w.window,w.states,w.priors,eltype(w.λ))
+    check_line_sampling(line,w.center_nm .+ w.λ,w.center_nm .+ w.detector_offset_nm,w.telluric_doppler_factor,w.window,w.states,w.priors,eltype(w.λ))
     group = (w,)
     args = group_inputs(group, scene, nothing; acceptance, use_walk=false)
     # Evaluate the actual convolved K signature at each fitted shift and gas state.
@@ -120,9 +120,9 @@ ambiguous spike or insufficient support can still require a fire-conditional fit
 """
 function potassium_screen(window_data, configured, policy, scene, algorithm, backend; jacobian::NonlinearJacobian,
                           acceptance::FitAcceptance)
-    T = eltype(window_data.emission)
+    T = eltype(window_data.emission_shape)
     data = (;window_data..., noise=potassium_screen_noise(window_data),
-            emission=ones(T,length(window_data.emission)))
+            emission_shape=ones(T,length(window_data.emission_shape)))
     trials = Vector{PotassiumScreenResult}[screen_template(data, configured, policy, width, scene, algorithm, backend; jacobian, acceptance)
               for width in policy.lorentz_hwhm_pm]
     return map(axes(data.y,2)) do j

@@ -37,9 +37,10 @@ function window_jacobian(design::WindowDesign,w,ids,backend)
     convolved = similar(a.λ,ndetector,columns,b)
     weights = similar(a.λ,sources,b)
     # Node derivatives of the optical depth, prepared like the depth itself.
-    prepared(values) = prepare_interpolant(design.interpolant,a.abs_wl,a.abs_len,values)
-    kernel = (; out=fine, weights, terms, coefficients=prepared(a.coefficients), edges=a.edges, pressure_depth=prepared(a.pressure_depth), curvature=prepared(a.curvature),
-                layers=size(a.pressure_depth,2), mode)
+    prepared(values) = prepare_interpolant(design.interpolant,a.absorption_wavelength_nm,a.absorption_lengths,values)
+    kernel = (; out=fine, weights, terms, coefficients=prepared(a.coefficients), reflector_edges_hpa=a.reflector_edges_hpa,
+                reflector_layer_depth=prepared(a.reflector_layer_depth), reflector_layer_curvature=prepared(a.reflector_layer_curvature),
+                layers=size(a.reflector_layer_depth,2), mode)
     jwork = (; fine, convolved, fine_matrix=reshape(fine,nfine,columns*b), convolved_matrix=reshape(convolved,ndetector,columns*b),
                coefficients=similar(a.λ,p,b), continuum=similar(a.λ,ndetector,b), scale=similar(a.λ,ndetector,b))
     return WindowJacobian(design,kernel,jwork,mode,positions)

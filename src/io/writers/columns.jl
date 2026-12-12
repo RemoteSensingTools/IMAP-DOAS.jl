@@ -332,7 +332,7 @@ function detector_columns(g)
           long_name="radiance scale of the window's fit units: physical radiance = fit radiance x this (native OCO)"),
         d("surface_pressure_hpa", Float32, v -> native(() -> per_window(w -> w.surface_pressure_hpa, v), v);
           units="hPa", long_name="surface pressure of the window's atmosphere"),
-        d("h2o_anchor_kg_m2", Float32, v -> native(() -> per_window(w -> w.water_anchor, v), v);
+        d("h2o_anchor_kg_m2", Float32, v -> native(() -> per_window(w -> w.h2o_anchor_kg_m2, v), v);
           units="kg m-2", long_name="slant water column (meteorological column times the incident plus viewing airmass) " *
                                     "anchoring the water scale"),
         d("spike_eof_score_available", UInt8, v -> native(() -> per_window(w -> !isnothing(w.spike) && w.spike.available, v), v);

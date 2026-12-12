@@ -84,10 +84,10 @@ function write_fit_coordinate(g,::DetectorPolynomial,w)
 end
 write_fit_sif_shape(g,plane,shape,w) = nothing
 function write_fit_sif_shape(g,plane::Union{ApparentSIF,SurfaceSIF},::Nothing,w)
-    all(isone,w.emission) && return nothing
+    all(isone,w.emission_shape) && return nothing
     path = "continuum_sif_shape/$(w.window.id)/"
-    g[path * "offset_nm"] = Float64.(w.emission_wl)
-    g[path * "values"] = Float64.(w.emission)
+    g[path * "offset_nm"] = Float64.(w.emission_wavelength_nm)
+    g[path * "values"] = Float64.(w.emission_shape)
     return nothing
 end
 

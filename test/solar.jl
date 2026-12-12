@@ -54,7 +54,7 @@ using IMAPDOAS: SpectralScene, prepare, read_recipe, read_run, run_retrieval, si
         )
         scene = prepare(recipe, Dict("red" => data))
         prepared = only(only(scene.groups))
-        rest_grid = prepared.solar_wl .+ prepared.center_nm
+        rest_grid = prepared.solar_wavelength_nm .+ prepared.center_nm
         # The support is padded by the reach of the interpolation stencil.
         # The support is padded by the reach of the interpolation stencil; the
         # last node lies less than one node spacing beyond the padded support.
@@ -190,7 +190,7 @@ end
         padding = IMAPDOAS.solar_padding_nodes(recipe.spectral_interpolant)
         kept = (findfirst(==(lo),grid)-padding):(findfirst(==(hi),grid)+padding)
         @test 1 < first(kept) && last(kept) < length(grid)
-        @test window.solar_wl .+ window.center_nm ≈ grid[kept]
+        @test window.solar_wavelength_nm .+ window.center_nm ≈ grid[kept]
         @test window.solar == transmission[kept]
         # A table that covers the interval but not the stencil reach beyond it is rejected.
         @test IMAPDOAS.read_solar_band(recipe.solar,grid[1+padding],grid[end-padding],Float64;padding) == (grid,transmission)

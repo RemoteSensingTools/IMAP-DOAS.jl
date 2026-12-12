@@ -70,8 +70,8 @@ function water_metrics(fit, window, propagated, sif_sigma)
     return (; log_water_scale=log_scale,log_water_prior=mean,log_water_prior_sigma=sigma,
             log_water_posterior_sigma=posterior,water_ak=ak,water_posterior_to_prior_sigma=posterior/sigma,
             water_log_pull_prior_sigma=(log_scale-mean)/sigma,water_center_sif_correlation=correlation,
-            water_at_bound=at_bound,water_slant_met_kg_m2=window.water_anchor,
-            water_slant_fitted_kg_m2=exp(log_scale)*window.water_anchor)
+            water_at_bound=at_bound,water_slant_met_kg_m2=window.h2o_anchor_kg_m2,
+            water_slant_fitted_kg_m2=exp(log_scale)*window.h2o_anchor_kg_m2)
 end
 
 function fit_metrics(row)
@@ -97,7 +97,7 @@ end
 function verify_control(fitted, control)
     @assert (fitted.scene.frame,fitted.scene.footprint,fitted.scene.sounding_id) ==
             (control.scene.frame,control.scene.footprint,control.scene.sounding_id)
-    for field in (:y,:noise,:λ,:detector_offset_nm,:response,:solar_wl,:solar,:abs_wl,:incident_airmass,:viewing_airmass,:telluric_doppler,:solar_doppler,:pixel,:emission,:radiance_scale)
+    for field in (:y,:noise,:λ,:detector_offset_nm,:response,:solar_wavelength_nm,:solar,:absorption_wavelength_nm,:incident_airmass,:viewing_airmass,:telluric_doppler_factor,:solar_to_instrument_doppler,:pixel,:emission_shape,:radiance_scale)
         @assert isequal(getproperty(fitted.window,field),getproperty(control.window,field))
     end
     @assert fitted.fit.mask == control.fit.mask

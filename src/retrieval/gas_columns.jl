@@ -1,7 +1,7 @@
 # Gas column products from fitted profile states: dry-air mole fraction and vertical
 # column with uncertainty, gradient and averaging kernel (`gas_column_product`).
 
-profile_weights(state,window) = profile_state_weight.(Ref(state),window.pressure)
+profile_weights(state,window) = profile_state_weight.(Ref(state),window.pressure_hpa)
 profile_weights(state::State{ArchivedOCOSubcolumn},window) = window.archived_layers[state.id]
 
 function apply_profile_coordinate!(layer_factors,kind::Union{GasScale,GasLogScale},weights,x)
@@ -22,8 +22,8 @@ const GasColumnProduct{T,V} = @NamedTuple{dry_mole_fraction::Float64,
 
 # The gradient is in the full retrieval coordinates, including zero entries for continuum.
 function gas_column_product(window, species, profile, states, nlinear, x, covariance, A)
-    dry_air = sum(window.dry_air_column)
-    contribution = window.dry_air_column .* profile ./ dry_air
+    dry_air = sum(window.dry_air_column_molec_cm2)
+    contribution = window.dry_air_column_molec_cm2 .* profile ./ dry_air
     archived = any(s -> s.species==species && s.kind isa ArchivedOCOSubcolumn,window.states)
     reference_mole_fraction = archived ? 0.0 : sum(contribution)
     layer_factors = fill(archived ? 0.0 : 1.0,length(profile))
@@ -83,13 +83,13 @@ function profile_diagnostics(fit, window, species::Union{AbstractString,Symbol,G
     posterior = reference .* layer_factors
     covariance = jacobian * view(fit.covariance,fit_indices,fit_indices) * jacobian'
     coordinate_response = jacobian * view(fit.averaging_kernel,fit_indices,:)
-    diagnostic = (; pressure_hpa=copy(window.pressure), reference_vmr=copy(reference), posterior_vmr=posterior,
+    diagnostic = (; pressure_hpa=copy(window.pressure_hpa), reference_vmr=copy(reference), posterior_vmr=posterior,
                    covariance, coordinate_names, jacobian, response_coordinate_names=copy(fit.names), coordinate_response)
     archived || return diagnostic
-    reference_column_cm2 = jacobian' * window.dry_air_column
+    reference_column_cm2 = jacobian' * window.dry_air_column_molec_cm2
     to_amount = Diagonal(reference_column_cm2)
     archive_dry_air_subvcd_cm2 = gas == "H2O" ? reference_column_cm2 :
-        [sum(window.dry_air_column[profile_weights(state,window)]) for state in states]
+        [sum(window.dry_air_column_molec_cm2[profile_weights(state,window)]) for state in states]
     subcolumns = (; reference_column_cm2, archive_dry_air_subvcd_cm2,
                    retrieved_column_cm2=to_amount * fit.state[fit_indices],
                    covariance=to_amount * view(fit.covariance,fit_indices,fit_indices) * to_amount)

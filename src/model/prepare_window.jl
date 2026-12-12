@@ -209,6 +209,39 @@ group or an in-memory field map. Prepare detector and rest-frame grids,
 vertical optical depths, solar and emission samples, and priors for the
 forward design. Wavelength grids are centered in Float64 before conversion
 to `T`. The returned air masses remain separate from the vertical depths.
+
+The result is a NamedTuple, the *prepared window*. Its wavelength arrays are
+offsets in nm from `center_nm`, in precision `T`, except `detector_nm`, which
+is absolute:
+
+- `λ`: fine (instrument-frame) grid; `detector_offset_nm`: detector centres;
+  `detector_nm`: the same centres, absolute.
+- `solar_wavelength_nm`, `solar`: solar spectrum on its grid in the solar rest
+  frame; `absorption_wavelength_nm`: grid of the vertical optical depths in
+  the telluric (Earth atmosphere) rest frame; `emission_wavelength_nm`,
+  `emission_shape`: unit-amplitude SIF shape in the telluric frame.
+- Doppler mapping per sounding: a rest-frame wavelength `λ_rest` is observed
+  at `λ_obs = factor · λ_rest`. `telluric_doppler_factor` is the telluric
+  factor `D_t` (scene key `telluric_doppler_factor`);
+  `solar_to_instrument_doppler` is the product `D_t · D_s` with the scene's
+  `solar_doppler_factor` `D_s`, the whole map from the solar rest frame to the
+  instrument. For centred wavelengths the map is
+  `rest = (observed + offset_nm) / factor` with `telluric_offset_nm =
+  center_nm (1 − D_t)` and `solar_offset_nm = center_nm (1 − D_t D_s)`
+  (negative for a factor above one), which is `λ_rest = λ_obs / factor` for
+  absolute wavelengths.
+- `incident_airmass`, `viewing_airmass`: dimensionless slant-path air masses
+  of the two legs, per sounding.
+- `pressure_hpa`: layer pressures (hPa); `dry_air_column_molec_cm2`: vertical
+  dry-air column of each layer (molecules cm⁻²); `vmr`: prior dry mole
+  fraction by gas and layer; `h2o_anchor_kg_m2`: slant H₂O column (kg m⁻²)
+  that converts a previous water fit to the log-scale coordinate.
+- `fixed`, `coefficients`: vertical optical depth of the fixed gases, and per
+  unit of each state (absorption grid × state); `reflector_layer_depth`,
+  `reflector_layer_curvature`, `reflector_edges_hpa`: the layers a fitted
+  reflecting pressure cuts (see `add_optical_depth` for `PressureTerm`);
+  `surface_optical_depth`: the full Met column seen by surface emission when
+  the reflector is an effective O₂ path, otherwise `nothing`.
 """
 function read_window(g,w,states,::Type{T},sources; frame=0, footprint=0, sounding_id=0, is_fire=false) where T
     λ = grid(g,:wavelength_nm)
@@ -267,7 +300,7 @@ function read_window(g,w,states,::Type{T},sources; frame=0, footprint=0, soundin
     pstate = findfirst(s->s.kind isa ReflectorPressure,states)
     !isnothing(pstate) && is_archived_oco_atmosphere(g) &&
         throw(ArgumentError("oco_v42_4 atmosphere is incompatible with a fitted reflecting boundary"))
-    fixed,coefficients,pressure_depth,curvature,edges = if deferred
+    fixed,coefficients,reflector_layer_depth,reflector_layer_curvature,reflector_edges_hpa = if deferred
         sums = measure(() -> deferred_layer_sums(T,w,states,gases,inputs,archived_layers,archived_gases,pressure,abs_wl,
                                                  sources.absco_interpolation;sounding_id,frame,footprint,
                                                  corner_workspace=get(sources,:corner_workspace,nothing)),:layer_inputs)
@@ -279,16 +312,18 @@ function read_window(g,w,states,::Type{T},sources; frame=0, footprint=0, soundin
     surface_optical_depth = nothing
     if !isnothing(pstate) && effective_oxygen_path(states[pstate].kind)
         state = states[pstate]
-        upper = quantity(g,"prior_upper/$(state.id)",NaN)
+        # The virtual O₂ layer reaches from the Met surface down to the
+        # state's upper bound, the largest pressure the fit may reach.
+        slab_bottom_hpa = quantity(g,"prior_upper/$(state.id)",NaN)
         mean = quantity(g,"prior_mean/$(state.id)",NaN)
         expected = min(state.upper,reflector_limit(state.kind,surface_pressure))
-        surface_pressure==last(sample(g,:pressure_edges_hpa)) && surface_pressure==mean && upper==expected ||
+        surface_pressure==last(sample(g,:pressure_edges_hpa)) && surface_pressure==mean && slab_bottom_hpa==expected ||
             throw(ArgumentError("effective O₂ path pressure needs the physical surface edge, a Met-centered prior and the declared upper bound"))
-        last(edges) < T(upper) < Inf ||
+        last(reflector_edges_hpa) < T(slab_bottom_hpa) < Inf ||
             throw(InvalidSounding(:incompatible_effective_oxygen_pressure))
         model = window_provider(sources,g,"O2",abs_wl,w.id)
         slab = measure(:layer_spectroscopy) do
-            effective_oxygen_slab(model,abs_wl,surface_pressure,upper,last(sample(g,:temperature_k)),
+            effective_oxygen_slab(model,abs_wl,surface_pressure,slab_bottom_hpa,last(sample(g,:temperature_k)),
                                   quantity(g,:near_surface_specific_humidity,NaN),last(prepared_vmr(g,"O2"));
                                   sources.absco_interpolation,nodes=spectral_nodes(sources,model))
         end
@@ -296,13 +331,13 @@ function read_window(g,w,states,::Type{T},sources; frame=0, footprint=0, soundin
         if w.emission isa SurfaceSIF || surface_line
             # A source at ground level sees the full physical Met column on
             # the viewing path, even when the fitted O₂ reflector is elsewhere.
-            surface_optical_depth = fixed .+ vec(sum(pressure_depth;dims=2))
+            surface_optical_depth = fixed .+ vec(sum(reflector_layer_depth;dims=2))
         end
         # The extra layer extends only the O₂ path. Any fixed H₂O stays in
         # the physical layers assembled above.
-        edges = [edges; T(upper)]
-        pressure_depth = hcat(pressure_depth,T.(slab))
-        curvature = hcat(curvature,zeros(T,length(slab)))
+        reflector_edges_hpa = [reflector_edges_hpa; T(slab_bottom_hpa)]
+        reflector_layer_depth = hcat(reflector_layer_depth,T.(slab))
+        reflector_layer_curvature = hcat(reflector_layer_curvature,zeros(T,length(slab)))
     end
     ref = window_center_nm(w)
     centered(x) = T.(x .- ref)
@@ -310,7 +345,7 @@ function read_window(g,w,states,::Type{T},sources; frame=0, footprint=0, soundin
     # precision, where a repeated node would have no slope.
     interpolation_grid(x,name) = checked_interpolation_grid(centered(x),name)
     # File-backed scenes and the typed interface agree on unit amplitude at
-    # the reporting wavelength. A typed table keeps its own terrestrial grid.
+    # the reporting wavelength. A typed table keeps its own telluric-frame grid.
     samples = shape_samples(w.sif_shape,λ,g)
     emission_wl,emission = emission_table(samples,T)
     length(emission)==length(emission_wl) && all(isfinite,emission) || throw(ArgumentError("invalid sif_shape samples"))
@@ -361,7 +396,7 @@ function read_window(g,w,states,::Type{T},sources; frame=0, footprint=0, soundin
             check_spectral_support(solar_wl, solar_spectral_support(λ,w,states,priors,sol,T), "solar";
                                    fixed=Bool(marker), reach=stencil_reach(sources.interpolant))
         end
-        if layer_depth_varies(fixed,coefficients,pressure_depth,curvature)
+        if layer_depth_varies(fixed,coefficients,reflector_layer_depth,reflector_layer_curvature)
             check_spectral_support(abs_wl, spectral_support(λ,w,states,s->priors[s.id].upper,tel,T), "gas";
                                    fixed=Bool(marker), reach=stencil_reach(sources.interpolant))
         end
@@ -372,10 +407,17 @@ function read_window(g,w,states,::Type{T},sources; frame=0, footprint=0, soundin
     spike = spike_weights!(noise,y,g,w,d,sel,pixel,flag,footprint,is_fire)
     native_band = Int(quantity(g,:native_band,0))::Int
     radiance_scale = Float64(quantity(g,:radiance_scale_photons,NaN))::Float64
-    (;window=w,states,transport,interpolant=sources.interpolant,center_nm=ref,pixel,detector_ids,detector_nm=d[sel],flag,spike,native_band,radiance_scale,λ=centered(λ),detector_offset_nm=centered(d[sel]),solar_wl=centered_solar_wl,abs_wl=interpolation_grid(abs_wl,"$(w.id) absorption wavelength grid"),
-      solar,emission,emission_wl=interpolation_grid(emission_wl,"$(w.id) emission shape grid"),response=R,y,noise,pressure,dry_air_column=dry,vmr,priors,archived_layers,water_anchor=Float64(quantity(g,:h2o_anchor_kg_m2,1)),
-      surface_pressure_hpa=surface_pressure,surface_optical_depth,
-      fixed,coefficients,pressure_depth,curvature,edges,incident_airmass=sun,viewing_airmass=view,
-      telluric_doppler=T.(tel),solar_doppler=T.(sol),
-      telluric_offset_nm=T.(ref .* (1 .- tel)),solar_offset_nm=T.(ref .* (1 .- sol)))
+    return (; window=w, states, transport, interpolant=sources.interpolant, center_nm=ref,
+              pixel, detector_ids, detector_nm=d[sel], flag, spike, native_band, radiance_scale,
+              λ=centered(λ), detector_offset_nm=centered(d[sel]),
+              solar_wavelength_nm=centered_solar_wl, solar,
+              absorption_wavelength_nm=interpolation_grid(abs_wl,"$(w.id) absorption wavelength grid"),
+              emission_shape=emission, emission_wavelength_nm=interpolation_grid(emission_wl,"$(w.id) emission shape grid"),
+              response=R, y, noise, pressure_hpa=pressure, dry_air_column_molec_cm2=dry, vmr, priors, archived_layers,
+              h2o_anchor_kg_m2=Float64(quantity(g,:h2o_anchor_kg_m2,1)),
+              surface_pressure_hpa=surface_pressure, surface_optical_depth,
+              fixed, coefficients, reflector_layer_depth, reflector_layer_curvature, reflector_edges_hpa,
+              incident_airmass=sun, viewing_airmass=view,
+              telluric_doppler_factor=T.(tel), solar_to_instrument_doppler=T.(sol),
+              telluric_offset_nm=T.(ref .* (1 .- tel)), solar_offset_nm=T.(ref .* (1 .- sol)))
 end

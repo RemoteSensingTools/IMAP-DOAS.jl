@@ -4,7 +4,7 @@
 
 We replayed 117 OCO-2 footprint-4 soundings in four nadir orbits (50142a, 56244a, 57394a, 58704a). The 39 [surface-sample anchors](../examples/oco2/native/trace_gas/surface_sample.csv) span land-cover classes. Each anchor begins a three-frame block. Each window had 39 shift-prior resets and 78 carried priors. The product names 757 and 771 nm refer to SIF reporting wavelengths. All soundings used one-based detector pixels 38–89 and 780–833, respectively.
 
-The first window fits apparent SIF, a cubic continuum, wavelength shift and log H₂O slant-column scaling with GGG2020 atm.161 spectroscopy. The second uses a quadratic continuum, SIF, shift and reflecting pressure with dry O₂ from ABSCO 5.2. Both fit radiance. Solar and terrestrial Doppler shifts are distinct. The preparation pads the tabulated spectra for the measured ILS and the full ±5 pm shift range.
+The first window fits apparent SIF, a cubic continuum, wavelength shift and log H₂O slant-column scaling with GGG2020 atm.161 spectroscopy. The second uses a quadratic continuum, SIF, shift and reflecting pressure with dry O₂ from ABSCO 5.2. Both fit radiance. Solar and telluric Doppler shifts are distinct. The preparation pads the tabulated spectra for the measured ILS and the full ±5 pm shift range.
 
 | Metric across 117 paired soundings | 757 nm | 771 nm |
 |---|---:|---:|

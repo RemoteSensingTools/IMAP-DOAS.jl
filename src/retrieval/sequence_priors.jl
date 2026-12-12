@@ -53,7 +53,7 @@ function shared_water_anchor(group,id,shift_id)
     anchor = nothing
     for window in group
         owns_states(window,id,shift_id) || continue
-        value = window.water_anchor
+        value = window.h2o_anchor_kg_m2
         isfinite(value) && value > 0 && (isnothing(anchor) || value == anchor) ||
             throw(ArgumentError("walking H2O state $id needs one positive slant-column anchor across its windows"))
         anchor = value

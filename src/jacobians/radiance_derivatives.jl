@@ -24,7 +24,7 @@ per unit at the sample:
     ∂reflected/∂x = -(m_sun + m_view) · g · reflected · P
     ∂emitted/∂x   = (a_sif · shape · ∂T_sif/∂τ + a_line · line · ∂T_line/∂τ) · g_surface
 
-with `d.path = m_sun + m_view` the two-way air mass, `s.reflected` the
+with `d.path = m_sun + m_view` the total slant air mass, `s.reflected` the
 reflected beam per unit continuum, `d.P` the fine-grid continuum polynomial,
 `a_sif = d.emission_weight` and `a_line = d.line_weight` the fitted emission
 amplitudes, `∂T/∂τ` the optical-depth slopes of their transmissions
@@ -39,7 +39,7 @@ amplitudes, `∂T/∂τ` the optical-depth slopes of their transmissions
 end
 # Optical depth per unit of a gas state at the sample: the window's scheme
 # applied to the prepared node coefficients, as to the optical depth itself.
-@inline gas_coefficient(J,s,d,column) = interpolant_value(s.interpolant,s.gas,node_column(J.coefficients,column),s.ka,s.fa,d.b)
+@inline gas_coefficient(J,s,d,column) = interpolant_value(s.interpolant,s.absorption_grid,node_column(J.coefficients,column),s.ka,s.fa,d.b)
 @inline radiance_derivative(t::GasTerm,J,s,d) = optical_depth_derivative(gas_coefficient(J,s,d,t.column),s,d)
 @inline radiance_derivative(t::LogGasTerm,J,s,d) =
     optical_depth_derivative(gas_coefficient(J,s,d,t.column)*exp(s.state[t.position,d.b]),s,d)
@@ -53,8 +53,8 @@ per unit, through the telluric and solar wavelengths, the continuum and the
 emission.
 """
 @inline function wavelength_derivative(h,s,d)
-    dλ_telluric = h/s.telluric_factor[d.j]
-    dλ_solar = h/s.solar_factor[d.j]*(one(h)+s.delta)
+    dλ_telluric = h/s.telluric_doppler_factor[d.j]
+    dλ_solar = h/s.solar_to_instrument_doppler[d.j]*(one(h)+s.delta)
 
     # Product rule for P × S × T. The two spectral slopes use different rest frames.
     solar_term = d.solar_slope*dλ_solar*s.attenuation
@@ -153,13 +153,13 @@ end
     slope = zero(T)
     half = one(T)/2
     for l in Base.OneTo(J.layers)
-        lower, upper = at_sounding(J.edges,l,b), at_sounding(J.edges,l+1,b)
+        lower, upper = at_sounding(J.reflector_edges_hpa,l,b), at_sounding(J.reflector_edges_hpa,l+1,b)
         upper > lower || continue
         raw = (p-lower)/(upper-lower)
         if zero(T) <= raw <= one(T)
             weight = (raw == zero(T) || raw == one(T)) ? half : one(T)
-            total = interpolant_value(s.interpolant,s.gas,node_column(J.pressure_depth,l),s.ka,s.fa,b)
-            curvature = interpolant_value(s.interpolant,s.gas,node_column(J.curvature,l),s.ka,s.fa,b)
+            total = interpolant_value(s.interpolant,s.absorption_grid,node_column(J.reflector_layer_depth,l),s.ka,s.fa,b)
+            curvature = interpolant_value(s.interpolant,s.absorption_grid,node_column(J.reflector_layer_curvature,l),s.ka,s.fa,b)
             slope += weight*muladd(2raw-one(T),curvature,total)/(upper-lower)
         end
     end
@@ -170,8 +170,8 @@ end
     derivative_context(J, i, b, j, s) -> NamedTuple
 
 Quantities shared by the `radiance_derivative` methods of one fine-grid
-sample: its indices `i`, `b`, `j`; the two-way air mass `path` and
-`view_path`; the wavelength slopes of the optical depth (`τ_slope`,
+sample: its indices `i`, `b`, `j`; the total air mass `path` (incident plus
+viewing; the incident leg alone for a direct-sun window) and `viewing_airmass`; the wavelength slopes of the optical depth (`τ_slope`,
 `τ_surface_slope`), solar spectrum (`solar_slope`) and emission shape
 (`shape_slope`); the fine-grid continuum `P` and its derivative `dP` in the
 normalized wavelength; and the weighted emission and potassium line values and
@@ -180,14 +180,14 @@ slopes. Terms that do not read a value leave its computation to be eliminated.
 @inline function derivative_context(J,i,b,j,s)
     T = typeof(s.reflected)
     scheme = s.interpolant
-    path = s.sun_path[j] + s.view_path[j]
-    view_path = s.view_path[j]
-    τ_slope = interpolant_slope(scheme,s.gas,s.depth,s.ka,s.fa,s.atm_wavelength,b)
-    τ_surface_slope = surface_slope(scheme,s.surface_optical_depth,s.gas,s.ka,s.fa,s.atm_wavelength,b,τ_slope)
-    solar_slope = interpolant_slope(scheme,s.sun_grid,s.solar,s.ks,s.fs,s.sun_wavelength,b)
+    path = s.incident_airmass[j] + s.viewing_airmass[j]
+    viewing_airmass = s.viewing_airmass[j]
+    τ_slope = interpolant_slope(scheme,s.absorption_grid,s.depth,s.ka,s.fa,s.telluric_wavelength,b)
+    τ_surface_slope = surface_slope(scheme,s.surface_optical_depth,s.absorption_grid,s.ka,s.fa,s.telluric_wavelength,b,τ_slope)
+    solar_slope = interpolant_slope(scheme,s.solar_grid,s.solar,s.ks,s.fs,s.solar_wavelength,b)
     weights = J.weights
     # Fine-grid continuum and its derivative in the normalized wavelength x.
-    x = s.atm_wavelength/s.half_width
+    x = s.telluric_wavelength/s.half_width
     P, dP = weights[1,b], zero(T)
     previous, current, dprevious, dcurrent = one(x), x, zero(x), one(x)
     for n in 1:s.order
@@ -196,35 +196,35 @@ slopes. Terms that do not read a value leave its computation to be eliminated.
         previous, current, dprevious, dcurrent = current, next_term(s.basis_family,n,x,previous,current),
             dcurrent, next_term_derivative(s.basis_family,n,x,previous,current,dprevious,dcurrent)
     end
-    emission = emission_context(s.plane,J,b,view_path,s)
-    line = line_context(s.potassium,J,b,view_path,s)
-    return (; i, b, j, path, view_path, τ_slope, τ_surface_slope, solar_slope, P, dP, emission..., line...)
+    emission = emission_context(s.plane,J,b,viewing_airmass,s)
+    line = line_context(s.potassium,J,b,viewing_airmass,s)
+    return (; i, b, j, path, viewing_airmass, τ_slope, τ_surface_slope, solar_slope, P, dP, emission..., line...)
 end
 
 # Weighted emission shape and its transmission, with their wavelength and
 # optical-depth derivatives; zero without linear emission.
-@inline function emission_context(plane,J,b,view_path,s)
+@inline function emission_context(plane,J,b,viewing_airmass,s)
     ke, fe = s.emission_at
     return (; emission_weight=J.weights[s.order+2,b],
-              shape=interpolant_value(s.interpolant,s.emission_grid,s.emission_shape,ke,fe,b),
-              shape_slope=interpolant_slope(s.interpolant,s.emission_grid,s.emission_shape,ke,fe,s.atm_wavelength,b),
-              emission=emitted(plane,s.τ_surface,view_path), emission_slope=emitted_derivative(plane,s.τ_surface,view_path))
+              shape=interpolant_value(s.interpolant,s.emission_wavelength_nm,s.emission_shape,ke,fe,b),
+              shape_slope=interpolant_slope(s.interpolant,s.emission_wavelength_nm,s.emission_shape,ke,fe,s.telluric_wavelength,b),
+              emission=emitted(plane,s.τ_surface,viewing_airmass), emission_slope=emitted_derivative(plane,s.τ_surface,viewing_airmass))
 end
-@inline function emission_context(::NoEmission,J,b,view_path,s)
+@inline function emission_context(::NoEmission,J,b,viewing_airmass,s)
     z = zero(s.reflected)
     return (; emission_weight=z, shape=z, shape_slope=z, emission=z, emission_slope=z)
 end
 
 # Weighted potassium line profile with its offset and width derivatives and
 # its transmission; zero without a line.
-@inline function line_context(k::PotassiumLine,J,b,view_path,s)
+@inline function line_context(k::PotassiumLine,J,b,viewing_airmass,s)
     T = typeof(s.reflected)
     width = lorentz_width(k,s.width_row,s.state,b,T)
-    line, line_offset_slope, line_width_slope = potassium_profile_derivatives(s.atm_wavelength-k.center_nm,k.gaussian_hwhm_nm,width)
+    line, line_offset_slope, line_width_slope = potassium_profile_derivatives(s.telluric_wavelength-k.center_nm,k.gaussian_hwhm_nm,width)
     return (; line_weight=J.weights[size(J.weights,1),b], line, line_offset_slope, line_width_slope,
-              line_emission=emitted(k.plane,s.τ_surface,view_path), line_emission_slope=emitted_derivative(k.plane,s.τ_surface,view_path))
+              line_emission=emitted(k.plane,s.τ_surface,viewing_airmass), line_emission_slope=emitted_derivative(k.plane,s.τ_surface,viewing_airmass))
 end
-@inline function line_context(::Nothing,J,b,view_path,s)
+@inline function line_context(::Nothing,J,b,viewing_airmass,s)
     z = zero(s.reflected)
     return (; line_weight=z, line=z, line_offset_slope=z, line_width_slope=z, line_emission=z, line_emission_slope=z)
 end

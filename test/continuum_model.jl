@@ -29,8 +29,8 @@ function continuum_test_window(basis,space,emission,::Type{T}) where T
     window = (; id="w",degree=2,polynomial=Polynomial(basis,2),fit_space=space,emission,range_nm=CONTINUUM_TEST_RANGE_NM,
               sif_shape=nothing)
     return (; window,states,center_nm=continuum_center(),detector_offset_nm=T.(CONTINUUM_TEST_OFFSETS_NM),detector_ids=CONTINUUM_TEST_IDS,
-              radiance_scale=CONTINUUM_TEST_SCALE,emission_wl=T.(CONTINUUM_TEST_SHAPE_OFFSETS_NM),
-              emission=T.(CONTINUUM_TEST_SHAPE),interpolant=CatmullRomInterpolant())
+              radiance_scale=CONTINUUM_TEST_SCALE,emission_wavelength_nm=T.(CONTINUUM_TEST_SHAPE_OFFSETS_NM),
+              emission_shape=T.(CONTINUUM_TEST_SHAPE),interpolant=CatmullRomInterpolant())
 end
 fluorescence_name(::RadianceSpace) = "w.sif"
 fluorescence_name(::LogRadianceSpace) = "f"
@@ -115,7 +115,7 @@ function check_continuum_model()
     return nothing
 end
 with_fluorescence(::RadianceSpace,P,w,λ) =
-    P + CONTINUUM_TEST_SIF*IMAPDOAS.shape_value(IMAPDOAS.TabulatedFluorescenceShape(Float64.(w.emission_wl),Float64.(w.emission),
+    P + CONTINUUM_TEST_SIF*IMAPDOAS.shape_value(IMAPDOAS.TabulatedFluorescenceShape(Float64.(w.emission_wavelength_nm),Float64.(w.emission_shape),
                                                                                     w.interpolant,w.center_nm),λ)
 with_fluorescence(::LogRadianceSpace,P,w,λ) = exp(P)*(1 + CONTINUUM_TEST_SIF)
 
