@@ -74,15 +74,22 @@ the exact schema and `schema_version` its layout version.
   `sif_reason` says `not_accepted` where it withheld the SIF.
 * **Radiance units.** Spectra, SIF amplitudes and continuum levels are in fit
   radiance units: physical radiance = stored value ×
-  `<group>__radiance_scale_photons` (always written; 1 when the scene has no
-  scale). Only native OCO fits divide the L1B radiance by its scale, so for
+  `<group>__continuum_radiance_scale` (the scene's `radiance_scale_photons`,
+  1 when the scene has none). `<group>__radiance_scale_photons` holds the
+  scale itself for soundings with detector pixels (NaN where the scene gives
+  none); a scene file gives it only for photon radiance (scene contract).
+  Only native OCO fits divide the L1B radiance by its scale, so for
   them the product is in photons s⁻¹ m⁻² sr⁻¹ µm⁻¹. SIF in
   mW m⁻² sr⁻¹ nm⁻¹ is `sif_amplitude × radiance_scale_photons × h c / λ_ref`
   (`IMAPDOAS.sif_mw_m2_sr_nm`). Each group stores, on its window axis, the
   reference wavelength `<group>__sif_reference_nm` and the factor
   `<group>__sif_to_mw_m2_sr_nm_per_photon_radiance` = h c / λ_ref, in which
   the W → mW and µm⁻¹ → nm⁻¹ factors cancel; the `sif_amplitude` column's
-  `comment` states the formula. These are tables, not attributes: a classic
+  `comment` states the formula. The factor table is written only for a
+  group with a window that has emission and whose input declares photon
+  radiance (`radiance_units`: native OCO, or a scene file that gives the
+  window `radiance_scale_photons` in every sounding); it is NaN for a window
+  without emission. These are tables, not attributes: a classic
   netCDF attribute with one value reads back as a scalar, so a per-window
   attribute of a one-window group would not round-trip.
 * **Polarization.** SIF in mW m⁻² sr⁻¹ nm⁻¹ and the K I line radiance
@@ -116,7 +123,7 @@ the exact schema and `schema_version` its layout version.
   `<group>__state_window`, `<group>__polynomial_basis`,
   `<group>__polynomial_degree`, `<group>__fit_space`,
   `<group>__sif_reference_nm`, `<group>__sif_to_mw_m2_sr_nm_per_photon_radiance`
-  and `<group>__window_pixel_start` (0-based start of each window's pixel block).
+  (where SIF converts to mW, see above) and `<group>__window_pixel_start` (0-based start of each window's pixel block).
 * **Per-pixel arrays.** Each window owns a fixed block of `<group>__pixels`
   as long as its pixel capacity: the detector pixel map or `oco.pixel_ranges`
   for native OCO, the longest detector grid of the scene file, or

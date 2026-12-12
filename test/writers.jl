@@ -13,7 +13,7 @@ include(joinpath(@__DIR__, "columnar_equivalence.jl"))
 const WRITER_FRAMES = 1:7
 const WIDE_FRAME = 4            # sampled on a coarser detector grid: fewer pixels
 
-function writer_scene(dir; frames=WRITER_FRAMES, offset=0.0, name="observations.h5", window="red")
+function writer_scene(dir; frames=WRITER_FRAMES, offset=0.0, name="observations.h5", window="red", radiance_scale_photons=nothing)
     science = joinpath(dir, window == "red" ? "science.toml" : "science-$window.toml")
     write(science, """
         recipe_version=1
@@ -38,6 +38,7 @@ function writer_scene(dir; frames=WRITER_FRAMES, offset=0.0, name="observations.
             obs["solar"] = solar
             obs["radiance"] = (0.8 + 0.01frame + offset) .* solar .+ 0.01
             obs["noise_sigma"] = fill(0.001, length(λ))
+            isnothing(radiance_scale_photons) || (obs["radiance_scale_photons"] = radiance_scale_photons)
         end
     end
     return science, scene
@@ -188,7 +189,7 @@ Base.get(x::UnknownStateFit, s::Symbol, default) = hasproperty(x, s) ? getproper
                               RetrievalIO.read_variable(RetrievalIO.CDF5(), permuted, v.name))
             end
             # A window vector as long as the state stays in window order.
-            g = IM.GroupDescription("g", ["a", "b"], fill("radiance", 2), fill("legendre", 2), [0, 0], fill(770.0, 2), ["x", "y"],
+            g = IM.GroupDescription("g", ["a", "b"], fill("radiance", 2), fill("legendre", 2), [0, 0], fill(770.0, 2), fill(NaN, 2), ["x", "y"],
                                     fill("1", 2), fill("k", 2), ["a", "b"], String[], String[], Int[], String[], IM.AbstractColumn[])
             v = (; state=[2, 1])
             row = zeros(Float32, 2)
@@ -289,6 +290,26 @@ Base.get(x::UnknownStateFit, s::Symbol, default) = hasproperty(x, s) ? getproper
             x = IM.Violations()
             @test IM.match_group(d, ["red"], 0, x, 1) == 0 && IM.violation_count(x) == 0
             @test IM.match_group(d, ["red"], 2, x, 1) == 1 && IM.violation_count(x) == 1
+        end
+
+        @testset "SIF energy conversion tables follow the declared radiance units" begin
+            # The bundled scene gives no radiance_scale_photons: its units are undeclared, so no conversion table.
+            o = ColumnarOutput(RetrievalIO.CDF5(), NoSpectra())
+            undeclared = only(IM.describe_product(job("units.nc", o), o).groups)
+            @test all(isnan, undeclared.sif_to_mw_m2_sr_nm)
+            statics = [s.name for s in IM.describe_product(job("units.nc", o), o).main.schema.statics]
+            @test "red__sif_reference_nm" in statics && !("red__sif_to_mw_m2_sr_nm_per_photon_radiance" in statics)
+            # A scene that gives the scale in every sounding declares photon radiance.
+            photon_dir = mkpath(joinpath(dir, "photon"))
+            _, photon_scene = writer_scene(photon_dir; radiance_scale_photons=2.5e19)
+            photon = job("photon.nc", o; scene=photon_scene)
+            g = only(IM.describe_product(photon, o).groups)
+            @test g.sif_to_mw_m2_sr_nm == IM.photon_to_mw_m2_sr_nm.(g.sif_reference_nm)
+            path = run_retrieval(photon)
+            reference = RetrievalIO.read_variable(RetrievalIO.CDF5(), path, "red__sif_reference_nm")
+            @test reference == g.sif_reference_nm
+            @test RetrievalIO.read_variable(RetrievalIO.CDF5(), path, "red__sif_to_mw_m2_sr_nm_per_photon_radiance") ==
+                  IM.photon_to_mw_m2_sr_nm.(reference)
         end
 
         @testset "self-description" begin

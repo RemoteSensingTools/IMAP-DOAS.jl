@@ -175,10 +175,7 @@ function fit_columns(g::GroupDescription, recipe, ws, storage::CovarianceStorage
                long_name="SIF in fit radiance units, at sif_reference_nm (radiance windows) or at the reported " *
                          "detector pixel (log_radiance windows); physical SIF = this x radiance_scale_photons " *
                          "(native OCO, photons s-1 m-2 sr-1 um-1)", path="sif_products/{window}/amplitude",
-               comment="SIF in mW m-2 sr-1 nm-1 = sif_amplitude x radiance_scale_photons x " *
-                       "sif_to_mw_m2_sr_nm_per_photon_radiance (h c / sif_reference_nm, both per window of this group), " *
-                       "where radiance_scale_photons converts to photons s-1 m-2 sr-1 um-1 (native OCO); " *
-                       "IMAPDOAS.sif_mw_m2_sr_nm. " * POLARIZATION_NOTE),
+               comment=sif_amplitude_comment(g)),
         column(n("sif_sigma"), Float32, OnWindows(), v -> lazymap(p -> p.sigma, v.fit.sif_products);
                units="as sif_amplitude", long_name="SIF uncertainty", path="sif_products/{window}/sigma")]
     append!(cols, continuum_columns(g, ws))
@@ -211,6 +208,18 @@ function fit_columns(g::GroupDescription, recipe, ws, storage::CovarianceStorage
     isempty(g.reflector_policy) || append!(cols, effective_oxygen_columns(g))
     return cols
 end
+
+"""
+The `sif_amplitude` comment: the conversion to mW m-2 sr-1 nm-1 where the run
+input declares photon radiance for a window of the group (`radiance_units`).
+"""
+sif_amplitude_comment(g) = converts_sif_to_energy(g) ?
+    "SIF in mW m-2 sr-1 nm-1 = sif_amplitude x radiance_scale_photons x " *
+    "sif_to_mw_m2_sr_nm_per_photon_radiance (h c / sif_reference_nm, both per window of this group), " *
+    "where radiance_scale_photons converts to photons s-1 m-2 sr-1 um-1 (native OCO); " *
+    "IMAPDOAS.sif_mw_m2_sr_nm. " * POLARIZATION_NOTE :
+    "the run input does not declare photon radiance for these windows, so the product gives no conversion to " *
+    "mW m-2 sr-1 nm-1"
 
 covariance_column(::PackedCovariance, g::GroupDescription) = column(group_column(g, "covariance"), Float32, PackedStates(),
     v -> v.fit.covariance; units="product of the two states' units", long_name="posterior covariance, packed lower triangle",
@@ -334,7 +343,8 @@ function detector_columns(g)
         d("native_band", Int8, v -> native(() -> per_window(w -> w.native_band, v), v); units="1", long_name="1-based OCO band"),
         d("radiance_scale_photons", Float64, v -> native(() -> per_window(w -> w.radiance_scale, v), v);
           units="photons s-1 m-2 sr-1 um-1", content=CoreContent(),
-          long_name="radiance scale of the window's fit units: physical radiance = fit radiance x this (native OCO)"),
+          long_name="radiance scale of the window's fit units: physical radiance = fit radiance x this (native OCO); " *
+                    "a scene file gives it only for photon radiance (scene contract), NaN where it gives none"),
         d("surface_pressure_hpa", Float32, v -> native(() -> per_window(w -> w.surface_pressure_hpa, v), v);
           units="hPa", long_name="surface pressure of the window's atmosphere"),
         d("h2o_anchor_kg_m2", Float32, v -> native(() -> per_window(w -> w.h2o_anchor_kg_m2, v), v);

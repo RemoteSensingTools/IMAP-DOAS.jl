@@ -152,6 +152,7 @@ struct GroupDescription
     basis::Vector{String}
     degree::Vector{Int}
     sif_reference_nm::Vector{Float64}
+    sif_to_mw_m2_sr_nm::Vector{Float64}
     states::Vector{String}
     units::Vector{String}
     kinds::Vector{String}
@@ -278,6 +279,47 @@ column_species(::AbstractString, recipe, w) = unique!(vcat(w.fixed_gases, fitted
 effective_oxygen(recipe, w) = any(s -> effective_oxygen_path(s.kind), window_states(recipe, w))
 
 """
+Unit of a window's radiance × `radiance_scale_photons`, as the run input
+declares it (`radiance_units`). The product converts SIF to mW m-2 sr-1 nm-1
+only for `PhotonRadiance`.
+"""
+abstract type RadianceUnits end
+"""Photon spectral radiance in photons s-1 m-2 sr-1 um-1: the OCO L1B unit."""
+struct PhotonRadiance <: RadianceUnits end
+"""A unit the input does not state; the product keeps the scene's radiance units."""
+struct UndeclaredRadianceUnits <: RadianceUnits end
+"""
+    radiance_units(input, window) -> RadianceUnits
+
+Native OCO input is photon radiance. A scene file declares photon radiance for
+a window by giving it `radiance_scale_photons` (dataset or attribute) in every
+sounding, as the scene contract requires (docs/scene.md); otherwise its unit
+is undeclared.
+"""
+radiance_units(::OCOInput, w) = PhotonRadiance()
+radiance_units(path::AbstractString, w) = h5open(path, "r") do f
+    all(node -> declares_photon_radiance(node, "windows/$(w.id)"), scene_nodes(f)) ?
+        PhotonRadiance() : UndeclaredRadianceUnits()
+end
+function declares_photon_radiance(node, path)
+    haskey(node, path) || return false
+    return with_subgroup(g -> haskey(g, "radiance_scale_photons") || haskey(attributes(g), "radiance_scale_photons"),
+                         node, path)
+end
+"""
+    sif_to_mw_m2_sr_nm(units, emission, reference_nm)
+
+Factor from SIF in photon radiance to mW m-2 sr-1 nm-1 at the window's
+`reference_nm` (`photon_to_mw_m2_sr_nm`), or NaN where it means nothing: a
+window without emission, or radiance in undeclared units.
+"""
+sif_to_mw_m2_sr_nm(::PhotonRadiance, ::Union{ApparentSIF,SurfaceSIF}, reference_nm) = photon_to_mw_m2_sr_nm(reference_nm)
+sif_to_mw_m2_sr_nm(::PhotonRadiance, ::NoEmission, reference_nm) = NaN
+sif_to_mw_m2_sr_nm(::UndeclaredRadianceUnits, emission, reference_nm) = NaN
+"""Whether a fit group has a window whose SIF converts to mW m-2 sr-1 nm-1 (the conversion table is written)."""
+converts_sif_to_energy(g) = any(isfinite, g.sif_to_mw_m2_sr_nm)
+
+"""
     describe_product(run, output) -> ProductDescription
 
 Declare the columnar product of `run` from its recipe, input and product
@@ -290,6 +332,7 @@ function describe_product(r, o::ColumnarOutput)
     unknown = setdiff(keys(o.pixel_capacity), [w.id for w in recipe.windows])
     isempty(unknown) || throw(ArgumentError("product.pixel_capacity names unknown windows $(collect(unknown))"))
     spectra_kept = keeps_spectra(o.spectra)
+    units = Dict(w.id => radiance_units(r.scene, w) for w in recipe.windows)
     groups = map(possible_groups(recipe)) do (name, ix)
         ws = [recipe.windows[i] for i in ix]
         terms, states = group_states(recipe, ws)
@@ -297,6 +340,7 @@ function describe_product(r, o::ColumnarOutput)
         g = GroupDescription(name, [w.id for w in ws], [fit_space_name(w.fit_space) for w in ws],
             [basis_name(w.polynomial.basis) for w in ws], [w.degree for w in ws],
             [Float64(w.reference_nm) for w in ws],
+            [sif_to_mw_m2_sr_nm(units[w.id], w.emission, Float64(w.reference_nm)) for w in ws],
             vcat([t.name for t in terms], [s.id for s in states]),
             vcat([t.unit for t in terms], [s.unit for s in states]),
             vcat([t.kind for t in terms], [state_kind_label(s.kind) for s in states]),
@@ -349,12 +393,9 @@ function input_pixel_capacity(input::OCOInput, w)
                         "oco.detector_pixel_map, oco.pixel_ranges.$(w.id) or product.pixel_capacity.$(w.id)"))
 end
 # Scene files: the longest detector grid any sounding has for the window.
-function input_pixel_capacity(path::AbstractString, w)
-    h5open(path, "r") do f
-        nodes = haskey(f, "soundings") ? [f["soundings/$k"] for k in keys(f["soundings"])] : [f]
-        return maximum(node -> scene_detector_count(node, w.id), nodes)
-    end
-end
+input_pixel_capacity(path::AbstractString, w) = h5open(f -> maximum(node -> scene_detector_count(node, w.id), scene_nodes(f)), path, "r")
+"""The sounding groups of a scene file: each `soundings/<id>`, or the file itself for one sounding."""
+scene_nodes(f) = haskey(f, "soundings") ? [f["soundings/$k"] for k in keys(f["soundings"]::Group)] : [f]
 function scene_detector_count(node, id)
     key = "windows/$id/detector_nm"
     haskey(node, key) || throw(ArgumentError("scene lacks $key; give product.pixel_capacity.$id"))
@@ -390,13 +431,13 @@ function group_statics(g::GroupDescription, pixels::Bool)
             attributes=Dict{String,Any}("long_name" => "SIF label and photon-energy wavelength. Radiance-space windows: " *
                 "SIF is at this wavelength under the window's SIF shape. log_radiance windows: the amplitude is " *
                 "continuum x relative SIF at the reported detector pixel, converted with h c / this wavelength " *
-                "(heritage label convention).", "units" => "nm")),
-        RetrievalIO.StaticVariable(group_column(g, "sif_to_mw_m2_sr_nm_per_photon_radiance"),
-            photon_to_mw_m2_sr_nm.(g.sif_reference_nm), [window];
-            attributes=Dict{String,Any}("long_name" => "h c / sif_reference_nm: converts SIF in photons s-1 m-2 sr-1 um-1 " *
-                                                       "to mW m-2 sr-1 nm-1 (the W to mW and um-1 to nm-1 factors cancel). " *
-                                                       POLARIZATION_NOTE,
-                                        "units" => "mW m-2 sr-1 nm-1 per (photons s-1 m-2 sr-1 um-1)"))]
+                "(heritage label convention).", "units" => "nm"))]
+    converts_sif_to_energy(g) && push!(statics, RetrievalIO.StaticVariable(
+        group_column(g, "sif_to_mw_m2_sr_nm_per_photon_radiance"), g.sif_to_mw_m2_sr_nm, [window];
+        attributes=Dict{String,Any}("long_name" => "h c / sif_reference_nm: converts SIF in photons s-1 m-2 sr-1 um-1 " *
+                                                   "to mW m-2 sr-1 nm-1 (the W to mW and um-1 to nm-1 factors cancel); " *
+                                                   "NaN for a window without emission. " * POLARIZATION_NOTE,
+                                    "units" => "mW m-2 sr-1 nm-1 per (photons s-1 m-2 sr-1 um-1)")))
     isempty(g.nonlinear) || push!(statics, text_static(dimension(g, NONLINEAR_SUFFIX), g.nonlinear,
         [dimension(g, NONLINEAR_SUFFIX)]; long_name="nonlinear state names of fit group $(g.name)", units="1"))
     isempty(g.columns) || push!(statics, text_static(dimension(g, COLUMN_PRODUCT_SUFFIX), g.columns,
