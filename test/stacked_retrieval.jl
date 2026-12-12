@@ -282,8 +282,10 @@ end
     @test IStack.default_sounding_batch_size(NVIDIA()) == IStack.NVIDIA_SOUNDING_BATCH_SIZE
 end
 
-"""A stacked solve of the scenes' ready soundings infers a concrete result and passes JET."""
-function check_stacked_inference(; precision=Float64)
+# A stacked solve of the scenes' ready soundings infers a concrete result and
+# passes JET. Defined only where the test environment loads JET (not in
+# examples/cuda, whose CUDA suites include this file).
+isdefined(@__MODULE__, :JET) && @eval function check_stacked_inference(; precision=Float64)
     groups,inputs,alg = stacked_fit_inputs(;precision)
     responses = IdDict{Any,Any}()
     fits = @inferred IMAPDOAS.stacked_fit(groups,inputs,alg,CPU(),responses;jacobian=AnalyticJacobian())
