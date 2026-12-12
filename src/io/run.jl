@@ -79,6 +79,10 @@ function retrieve_batch(r::Run,scenes=prepare(r);backend=r.backend)
     end
 end
 
+# Native OCO preparation can keep one detector response per footprint and window.
+native_scene_options(scene::OCOInput,cache_instrument_response) = (;cache_instrument_response)
+native_scene_options(scene,cache_instrument_response) = (;)
+
 function write_retrieval(r::Run,cache_instrument_response::Bool; measure=unmeasured)
     r.output in (input_paths(r.scene)...,r.recipe_path) && throw(ArgumentError("output overlaps an input"))
     ispath(r.output) && throw(ArgumentError("output already exists: $(r.output)"))
@@ -104,7 +108,7 @@ function write_retrieval(r::Run,cache_instrument_response::Bool; measure=unmeasu
             end
             ids = Int64[]
             prior_sources = Dict{String,UInt32}()
-            scene_options = r.scene isa OCOInput ? (;cache_instrument_response) : (;)
+            scene_options = native_scene_options(r.scene,cache_instrument_response)
             batch = effective_sounding_batch_size(r)
             # Device copies of read-only footprint responses serve the chunks of
             # this run only. One entry exists per cached footprint and window.

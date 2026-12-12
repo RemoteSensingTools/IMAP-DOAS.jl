@@ -36,12 +36,16 @@ function input_provenance!(a, input::OCOInput)
     a["oco_settings_toml"] = sprint(io -> TOML.print(io,settings;sorted=true))
     a["oco_atmosphere"] = atmosphere_name(input.atmosphere)
     fixed_inputs = native_fixed_inputs(input.gas_vmr)
-    if input.atmosphere isa ArchivedOCOAtmosphere
-        water = fixed_inputs["gas_vmr"]["H2O"]
-        water["origin"] = archived_oco_water_origin(OCO_MET_HUMIDITY_FIELD)
-        water["setting"] = merge(water["setting"],Dict("wet_mole_fraction_per_specific_humidity"=>OCO_V42_4_WET_MOLE_FRACTION_FACTOR))
-    end
+    archived_water_provenance!(fixed_inputs,input.atmosphere)
     a["native_fixed_inputs_toml"] = sprint(io -> TOML.print(io,fixed_inputs;sorted=true))
+end
+# The archived atmosphere derives H₂O from the Met specific humidity.
+archived_water_provenance!(fixed_inputs,::HydrostaticOCOAtmosphere) = fixed_inputs
+function archived_water_provenance!(fixed_inputs,::ArchivedOCOAtmosphere)
+    water = fixed_inputs["gas_vmr"]["H2O"]
+    water["origin"] = archived_oco_water_origin(OCO_MET_HUMIDITY_FIELD)
+    water["setting"] = merge(water["setting"],Dict("wet_mole_fraction_per_specific_humidity"=>OCO_V42_4_WET_MOLE_FRACTION_FACTOR))
+    return fixed_inputs
 end
 
 solar_provenance!(a, ::SolarSource) = nothing
@@ -82,11 +86,11 @@ end
 # Stream independent input files concurrently. All HDF5 updates stay on the writer.
 hash_inputs(scene::String) = ["scene_sha256" => scene]
 hash_inputs(scene::OCOInput) = ["l1b_sha256" => scene.l1b, "met_sha256" => scene.met]
+# A Toon solar line list is a hashed input file; other solar sources are not.
+solar_file_hash_input(::SolarSource) = Pair{String,String}[]
+solar_file_hash_input(solar::ToonSolar) = ["solar_file_sha256" => solar.path]
 function write_input_hashes(a,r)
-    files = hash_inputs(r.scene)
-    if r.recipe.solar isa ToonSolar
-        push!(files,"solar_file_sha256" => r.recipe.solar.path)
-    end
+    files = [hash_inputs(r.scene); solar_file_hash_input(r.recipe.solar)]
     for (id,source) in r.recipe.spectroscopy
         hasproperty(source,:path) && push!(files,"spectroscopy_$(id)_sha256" => source.path)
     end
