@@ -160,7 +160,7 @@ end
 """Every state kind has one snake-case product label; recipe kinds keep their recipe name."""
 function check_state_kind_labels()
     for (label,kind) in IMAPDOAS.STATE_KINDS
-        kind isa IMAPDOAS.StateKind && @test IMAPDOAS.state_kind_label(kind) == label
+        @test IMAPDOAS.kind_label(kind) == label
     end
     @test IMAPDOAS.state_kind_label(ReflectorPressure(EffectiveOxygenPath())) == "effective_oxygen_path_pressure"
     @test IMAPDOAS.state_kind_label(WavelengthCalibration(1)) == "wavelength_calibration"

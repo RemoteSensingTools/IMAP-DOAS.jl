@@ -265,13 +265,6 @@ function group_states(recipe, ws)
     return terms, states
 end
 
-const CONTINUUM_TERM_KIND = "continuum_polynomial"
-"""Units of generated linear coefficients other than continuum polynomials (`result` in `src/retrieval/fit_result.jl`)."""
-const LINEAR_TERM_UNITS = Dict("potassium_area" => "radiance_nm")
-const DEFAULT_LINEAR_UNIT = "radiance_coefficient"
-continuum_unit(::RadianceSpace) = DEFAULT_LINEAR_UNIT
-continuum_unit(::LogRadianceSpace) = "log_continuum_coefficient"
-linear_unit(w, t) = t.kind == CONTINUUM_TERM_KIND ? continuum_unit(w.fit_space) : get(LINEAR_TERM_UNITS, t.kind, DEFAULT_LINEAR_UNIT)
 
 # Gases with a column product per window: native OCO windows report fitted
 # profile gases only; scene files report every absorber with a prepared VMR.
@@ -303,7 +296,7 @@ function describe_product(r, o::ColumnarOutput)
         g = GroupDescription(name, [w.id for w in ws], [fit_space_name(w.fit_space) for w in ws],
             [basis_name(w.polynomial.basis) for w in ws], [w.degree for w in ws],
             vcat([t.name for t in terms], [s.id for s in states]),
-            vcat([linear_unit(ws[findfirst(w -> w.id == t.window, ws)], t) for t in terms], [s.unit for s in states]),
+            vcat([t.unit for t in terms], [s.unit for s in states]),
             vcat([t.kind for t in terms], [state_kind_label(s.kind) for s in states]),
             vcat([t.window for t in terms], [owners(s.id) for s in states]),
             [s.id for s in states],

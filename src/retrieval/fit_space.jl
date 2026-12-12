@@ -19,23 +19,17 @@ detector_radiance(::LogRadianceSpace, modeled) = exp.(modeled)
 
 function physical_fit(fit,group,k,noise)
     first_row = 1
-    units = copy(fit.units)
     modeled = similar(fit.modeled)
     for w in group
         rows = first_row:first_row+length(w.detector_offset_nm)-1
         modeled[rows] .= detector_radiance(w.window.fit_space,view(fit.modeled,rows))
-        if w.window.fit_space isa LogRadianceSpace
-            for degree in 0:w.window.degree
-                units[only(findall(==(continuum_term_name(w.window.id,degree)),fit.names))] = "log_continuum_coefficient"
-            end
-        end
         first_row += length(rows)
     end
     measured = reduce(vcat,map(w -> view(w.y,:,k),group))
     residual = ifelse.(fit.mask,measured .- modeled,eltype(measured)(NaN))
     n = count(fit.mask)
     chi2_nminus1 = n > 1 ? sum(abs2,fit.residual[fit.mask]./noise[fit.mask]) / (n-1) : oftype(fit.chi2,NaN)
-    return (;fit...,units,modeled,residual,fit_residual=fit.residual,fit_noise_sigma=noise,chi2_nminus1)
+    return (;fit...,modeled,residual,fit_residual=fit.residual,fit_noise_sigma=noise,chi2_nminus1)
 end
 
 # Generated linear coefficients have flat priors. The log-continuum solver

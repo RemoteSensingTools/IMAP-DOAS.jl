@@ -5,17 +5,12 @@ function parse_state(id, table, directory=pwd())
     path = "states.$id"
     fields(table, ("kind", "order", "unit", "mean", "sigma", "lower", "upper", "species", "prior", "sequence",
                    "pressure_hpa", "walk_sigma", "accept_chi2", "step", "maximum_pressure_factor", "first_guess"), path)
-    kind = choice(STATE_KINDS, required(table, "kind", path), "$path.kind")
-    if kind === EffectiveOxygenPath
-        kind = ReflectorPressure(EffectiveOxygenPath(get(table,"maximum_pressure_factor",DEFAULT_MAXIMUM_PRESSURE_FACTOR)))
-    elseif haskey(table,"maximum_pressure_factor")
-        throw(ArgumentError("$path.maximum_pressure_factor requires kind = \"effective_oxygen_path_pressure\""))
+    kind_type = choice(STATE_KINDS, required(table, "kind", path), "$path.kind")
+    for (key,owner) in KIND_SPECIFIC_STATE_KEYS
+        owner === kind_type || !haskey(table,key) ||
+            throw(ArgumentError("$path.$key requires kind = \"$(kind_label(owner))\""))
     end
-    if kind === WavelengthCalibration
-        kind = WavelengthCalibration(required(table,"order",path))
-    elseif haskey(table,"order")
-        throw(ArgumentError("$path.order requires kind = \"wavelength_calibration\""))
-    end
+    kind = recipe_state_kind(kind_type, table, path)
     species, pressure = state_profile(kind,get(table,"species",nothing),get(table,"pressure_hpa",nothing),path)
     defaults = state_defaults(kind)
     unit = get(table,"unit",defaults.unit)

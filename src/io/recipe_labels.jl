@@ -3,18 +3,6 @@
 # and the solver (`SOLVERS`), compute backend (`BACKENDS`) and precision (`PRECISIONS`)
 # of a recipe or run, each table built from its name function where the type has one.
 
-const STATE_KINDS = Dict(
-    "scale" => GasScale(),
-    "log_scale" => GasLogScale(),
-    "relative_sif" => RelativeSIF(),
-    "shift" => Shift(),
-    "wavelength_calibration" => WavelengthCalibration,
-    "solar_stretch" => SolarStretch(),
-    "residual_solar_velocity" => ResidualSolarVelocity(),
-    "potassium_width" => PotassiumWidth(),
-    "reflector_pressure" => ReflectorPressure(),
-    "effective_oxygen_path_pressure" => EffectiveOxygenPath,
-)
 """
     state_kind_label(kind)
 
@@ -37,6 +25,31 @@ kind_label(::Type{ReflectorPressure{PhysicalReflectorPressure}}) = "reflector_pr
 kind_label(::Type{ReflectorPressure{EffectiveOxygenPath}}) = "effective_oxygen_path_pressure"
 kind_label(::Type{ProfileMode}) = "profile_mode"
 kind_label(::Type{ArchivedOCOSubcolumn}) = "archived_oco_subcolumn"
+
+"""
+Recipe `kind` label => state kind type, for the kinds a `[states.<id>]` table
+selects directly (profile modes and archived subcolumns come from
+`[gas_profiles]`). The labels are the `kind_label` of each type;
+`recipe_state_kind` builds the kind from the state table.
+"""
+const STATE_KINDS = label_table(kind_label, (GasScale, GasLogScale, RelativeSIF, Shift, WavelengthCalibration,
+    SolarStretch, ResidualSolarVelocity, PotassiumWidth, ReflectorPressure{PhysicalReflectorPressure},
+    ReflectorPressure{EffectiveOxygenPath}))
+
+"""
+    recipe_state_kind(K, table, path)
+
+The state kind of type `K` built from its `[states.<id>]` table; kinds with
+parameters read them here (`order`, `maximum_pressure_factor`).
+"""
+recipe_state_kind(::Type{K}, table, path) where K<:StateKind = K()
+recipe_state_kind(::Type{WavelengthCalibration}, table, path) = WavelengthCalibration(required(table,"order",path))
+recipe_state_kind(::Type{ReflectorPressure{EffectiveOxygenPath}}, table, path) =
+    ReflectorPressure(EffectiveOxygenPath(get(table,"maximum_pressure_factor",DEFAULT_MAXIMUM_PRESSURE_FACTOR)))
+recipe_state_kind(::Type{ReflectorPressure{PhysicalReflectorPressure}}, table, path) = ReflectorPressure()
+"""State-table keys that only one state kind accepts, with that kind's type."""
+const KIND_SPECIFIC_STATE_KEYS = ("maximum_pressure_factor" => ReflectorPressure{EffectiveOxygenPath},
+                                  "order" => WavelengthCalibration)
 # Recipe and product label of each window option; the lookup tables below are built from them.
 placement_name(::BeforeILS) = "pre_ils"
 placement_name(::AfterILS) = "post_ils"

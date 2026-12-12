@@ -516,6 +516,15 @@ end
     @test !good(2,100,2,I.EarlyO2SpatialQuality())
     @test !good(1,100,1,I.EarlyO2SpatialQuality())
     @test !good(3,100,1,I.EarlyO2SpatialQuality())
+    # The archived preprocessor keeps the same early O₂ exception.
+    @test good(2,100,1,I.ArchivedOCODetectorQuality())
+    @test !good(2,101,1,I.ArchivedOCODetectorQuality())
+    @test !good(2,100,2,I.ArchivedOCODetectorQuality())
+    @test !good(1,100,1,I.ArchivedOCODetectorQuality())
+    # An unknown policy names the run key and lists the accepted labels.
+    r = I.RetrievalModel((I.Window(:gas;range_nm=(1600.,1601.),continuum_degree=0),))
+    unknown = Dict("l1b"=>"unused-l1b.h5","met"=>"unused-met.h5","detector_quality"=>"lenient","grid_step_nm"=>0.1)
+    @test_throws ArgumentError("invalid oco.detector_quality = \"lenient\"; expected one of early_o2_spatial, oco_v42_4, strict") I.oco_input(unknown,@__DIR__,r)
 end
 
 @testset "Signed calibrated gas radiance survives the archived detector mask" begin

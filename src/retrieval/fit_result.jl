@@ -34,11 +34,10 @@ function result(group, args, k, x, covariance, A, modeled, outcome)
 
     p = length(args.linear)
     names = vcat(args.linear, [s.id for s in args.states])
-    units = vcat([is_potassium_area_term(id) ? "radiance_nm" : "radiance_coefficient" for id in args.linear],
-                 [s.unit for s in args.states])
     # The full state: the solver's linear block, then the nonlinear states, in
     # reported coordinates with priors, kinds and owning windows.
     terms = linear_terms(group)
+    units = vcat([t.unit for t in terms],[s.unit for s in args.states])
     nonlinear_prior_mean = reported_state(Float64,args.states,0,args.μ[:, k])
     # Maps over the window tuple keep these homogeneous and inferable.
     window_ids = map(w -> w.window.id,group)

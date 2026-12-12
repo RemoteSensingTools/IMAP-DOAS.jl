@@ -20,13 +20,13 @@ end
 
 Recipe lookup table `label => value` built from the function that names each
 value in recipes and products, so every label is written in one place: the
-`name` method of its type. `values` keeps the order of the error message.
+`name` method of its type. `choice` lists the labels sorted in its error message.
 """
 label_table(name, values) = Dict(name(value) => value for value in values)
 
 function choice(options, key, path)
     get(options, key) do
-        throw(ArgumentError("invalid $path = $(repr(key)); expected one of $(join(keys(options), ", "))"))
+        throw(ArgumentError("invalid $path = $(repr(key)); expected one of $(join(sort!(collect(keys(options))), ", "))"))
     end
 end
 

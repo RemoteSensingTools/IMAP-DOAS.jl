@@ -22,7 +22,34 @@ const POTASSIUM_AREA_TERM = "potassium_area"
 continuum_term_name(id,k) = "$id.P$k"
 sif_term_name(id) = "$id.$SIF_TERM"
 potassium_area_term_name(id) = "$id.$POTASSIUM_AREA_TERM"
-is_potassium_area_term(name) = endswith(name,"."*POTASSIUM_AREA_TERM)
+
+"""
+Kinds of generated linear coefficient. Each kind has a product label
+(`linear_term_label`, the `kind` written for the term) and a unit
+(`linear_term_unit`, which may depend on the window's fit space). A new kind
+of linear term adds a subtype and these two methods.
+"""
+abstract type LinearTerm end
+"""Detector-polynomial continuum coefficient `P0, P1, …` (radiance, or log radiance in a log fit space)."""
+struct ContinuumTerm <: LinearTerm end
+"""Amplitude of a linear fluorescence emission (SIF)."""
+struct EmissionTerm <: LinearTerm end
+"""Area of the K I D1 emission line, radiance × nm."""
+struct PotassiumAreaTerm <: LinearTerm end
+"""Additive detector offset of a declared detector interval."""
+struct DetectorOffsetTerm <: LinearTerm end
+
+linear_term_label(::ContinuumTerm) = "continuum_polynomial"
+linear_term_label(::EmissionTerm) = "emission"
+linear_term_label(::PotassiumAreaTerm) = POTASSIUM_AREA_TERM
+linear_term_label(::DetectorOffsetTerm) = "detector_offset"
+
+"""Unit label of a linear coefficient that multiplies a radiance-valued basis column."""
+const RADIANCE_COEFFICIENT_UNIT = "radiance_coefficient"
+linear_term_unit(::LinearTerm, fit_space) = RADIANCE_COEFFICIENT_UNIT
+linear_term_unit(::PotassiumAreaTerm, fit_space) = "radiance_nm"
+linear_term_unit(::ContinuumTerm, ::RadianceSpace) = RADIANCE_COEFFICIENT_UNIT
+linear_term_unit(::ContinuumTerm, ::LogRadianceSpace) = "log_continuum_coefficient"
 
 """
     linear_terms(group)
@@ -30,21 +57,24 @@ is_potassium_area_term(name) = endswith(name,"."*POTASSIUM_AREA_TERM)
 The generated linear coefficients of `group` in solver order: per window, the
 continuum polynomial orders, the linear emission amplitude, the potassium
 line area and the detector offsets. Each term has its `name`, the product
-label of its `kind` and the `window` that owns it.
+label `kind` and `unit` of its `LinearTerm` type (taken where the type is
+known, so the records stay concrete) and the `window` that owns it.
 """
-emission_terms(::NoEmission,id) = ()
-emission_terms(::Union{ApparentSIF,SurfaceSIF},id) = ((name=sif_term_name(id),kind="emission",window=id),)
-line_terms(::Nothing,id) = ()
-line_terms(::PotassiumLine,id) = ((name=potassium_area_term_name(id),kind="potassium_area",window=id),)
+linear_term(name, term::LinearTerm, window::Window) =
+    (; name, kind=linear_term_label(term), unit=linear_term_unit(term, window.fit_space), window=window.id)
+emission_terms(::NoEmission,w) = ()
+emission_terms(::Union{ApparentSIF,SurfaceSIF},w) = (linear_term(sif_term_name(w.id),EmissionTerm(),w),)
+line_terms(::Nothing,w) = ()
+line_terms(::PotassiumLine,w) = (linear_term(potassium_area_term_name(w.id),PotassiumAreaTerm(),w),)
 
 function linear_terms(group)
-    terms = @NamedTuple{name::String,kind::String,window::String}[]
-    for w in group
-        id = w.window.id
-        append!(terms,[(name=continuum_term_name(id,k),kind="continuum_polynomial",window=id) for k in 0:w.window.degree])
-        append!(terms,emission_terms(linear_emission_plane(w.window),id))
-        append!(terms,line_terms(w.window.potassium,id))
-        append!(terms,((name="$id.$(offset.id)",kind="detector_offset",window=id) for offset in w.window.detector_offsets))
+    terms = @NamedTuple{name::String,kind::String,unit::String,window::String}[]
+    for v in group
+        w = v.window
+        append!(terms,[linear_term(continuum_term_name(w.id,k),ContinuumTerm(),w) for k in 0:w.degree])
+        append!(terms,emission_terms(linear_emission_plane(w),w))
+        append!(terms,line_terms(w.potassium,w))
+        append!(terms,(linear_term("$(w.id).$(offset.id)",DetectorOffsetTerm(),w) for offset in w.detector_offsets))
     end
     return terms
 end
