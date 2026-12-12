@@ -1,8 +1,8 @@
 using HDF5, Statistics
+using IMAPDOAS: photon_to_mw_m2_sr_nm   # photon radiance per µm to mW m⁻² sr⁻¹ nm⁻¹, h c / λ
 
 const SIF_757 = (; id="fluorescence_757nm", nominal_nm=757, archived=30:92, official=38:89)
 const SIF_771 = (; id="fluorescence_771nm", nominal_nm=771, archived=780:833, official=780:833)
-photon_energy(wavelength_nm) = (6.62607015e-34 * 299792458) / (wavelength_nm*1e-9)
 rms(values) = isempty(values) ? NaN : sqrt(mean(abs2,values))
 
 function idp_pixels(idp, calibration, footprint, frame, band, pixels, measured, noise; strict=true)
@@ -72,7 +72,7 @@ function score_sif(fit, inputs, band; spectra=true, strict=true)
         error("continuum reference does not match the chosen detector interval")
     wave = load("detector_nm")
     all(isapprox.(wave,calibration[pixels]; atol=1e-5, rtol=0)) || error("native detector map differs from L1B")
-    unit_factor = photon_energy(band.nominal_nm) # photon radiance per µm to mW m⁻² sr⁻¹ nm⁻¹
+    unit_factor = photon_to_mw_m2_sr_nm(band.nominal_nm)
     scale = only(load("radiance_scale_photons"))
     measured, modeled, noise = (scale .* load(k) for k in ("radiance","modeled","noise_sigma"))
     mask = Bool.(load("mask"))
@@ -95,7 +95,7 @@ function score_sif(fit, inputs, band; spectra=true, strict=true)
     common = good .& isfinite.(idp_modeled) .& (flag == 0)
     common_pixels = pixels[common]
     status = HDF5.read_attribute(fit,"status")
-    factor = photon_energy.(wave)
+    factor = photon_to_mw_m2_sr_nm.(wave)
     julia_residual = ifelse.(good, (measured.-modeled).*factor, NaN)
     idp_residual = ifelse.(common,(measured.-idp_modeled).*factor, NaN)
     names = load("names")
