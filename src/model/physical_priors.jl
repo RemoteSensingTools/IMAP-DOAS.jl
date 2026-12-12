@@ -142,6 +142,15 @@ function estimate(::PhysicalEstimate{OCOGeometry}, ::SpacecraftLOSVelocity, ctx:
         origin=physical_origin(OCOGeometry(),SpacecraftLOSVelocity()))
 end
 
+"""
+    doppler_factor(velocity_kind, velocity_m_s)
+
+Doppler factor `D` that maps a rest-frame wavelength to the observed one,
+`λ_obs = D · λ_rest` (`D > 1` is a redshift), to first order in `v/c`:
+`D_s = 1 + v/c` for `SolarRelativeVelocity` (positive for Sun–target
+recession) and `D_t = 1 − v/c` for `SpacecraftLOSVelocity` (positive toward
+the target). Elementwise for a vector of velocities.
+"""
 doppler_factor(::SolarRelativeVelocity, velocity) = 1 .+ velocity ./ SPEED_OF_LIGHT_M_S
 doppler_factor(::SpacecraftLOSVelocity, velocity) = 1 .- velocity ./ SPEED_OF_LIGHT_M_S
 
@@ -312,6 +321,16 @@ function prepared_doppler(g, target, velocity_field, factor_field, n)
     return per_sounding(quantity(g,factor_field,1),n,Float64)
 end
 
+"""
+    prepared_doppler_factors(g, n) -> (D_t, D_t · D_s)
+
+The telluric factor `D_t` and the solar-to-instrument factor `D_t · D_s` of
+`n` soundings of scene group `g`, each from the scene's velocity
+(`spacecraft_los_velocity_m_s`, `solar_relative_velocity_m_s`) through
+`doppler_factor`, or from its factor (`telluric_doppler_factor`,
+`solar_doppler_factor`, default one). The second is the whole map from the
+solar rest frame to the instrument, not `D_s` alone.
+"""
 function prepared_doppler_factors(g, n)
     earth = prepared_doppler(g,SpacecraftLOSVelocity(),"spacecraft_los_velocity_m_s",
                              "telluric_doppler_factor",n)

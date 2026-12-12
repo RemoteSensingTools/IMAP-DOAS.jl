@@ -58,7 +58,9 @@ factor maps a rest-frame wavelength to the instrument, `λ_obs = factor ·
 λ_rest`: `telluric_doppler_factor` is the scene's `telluric_doppler_factor`
 `D_t`, while `solar_to_instrument_doppler` is the product `D_t · D_s` with the
 scene's `solar_doppler_factor` `D_s`. Each offset is `grid_center_nm (1 −
-factor)`, so the formula is `λ_rest = λ_obs / factor` on centered wavelengths.
+factor)`, so on centered wavelengths the rest-frame wavelength is
+`(observed + offset) / factor`, which for absolute wavelengths is
+`λ_rest = λ_obs / factor`.
 Apply any fitted solar stretch to the absolute solar
 wavelength. The state matrix holds the solver's fitted coordinates, which
 differ from the reported ones by the state kind's `fitted_origin`: a solar

@@ -229,7 +229,10 @@ is absolute:
   `rest = (observed + offset_nm) / factor` with `telluric_offset_nm =
   center_nm (1 − D_t)` and `solar_offset_nm = center_nm (1 − D_t D_s)`
   (negative for a factor above one), which is `λ_rest = λ_obs / factor` for
-  absolute wavelengths.
+  absolute wavelengths. A factor above one is a redshift. From velocities,
+  `D_t = 1 − v/c` with `spacecraft_los_velocity_m_s` positive toward the
+  target, and `D_s = 1 + v/c` with `solar_relative_velocity_m_s` positive for
+  Sun–target recession (`doppler_factor`).
 - `incident_airmass`, `viewing_airmass`: dimensionless slant-path air masses
   of the two legs, per sounding.
 - `pressure_hpa`: layer pressures (hPa); `dry_air_column_molec_cm2`: vertical
@@ -363,8 +366,8 @@ function read_window(g,w,states,::Type{T},sources; frame=0, footprint=0, soundin
     all(>=(0),sun) && all(>=(0),view) || throw(ArgumentError("negative optical path air mass"))
     all(>(0),sun .+ view) || throw(ArgumentError("total optical air mass must be positive"))
     # Compute the translation in double precision before converting centered wavelengths.
-    tel, sol = prepared_doppler_factors(g,b)
-    all(>(0),tel) && all(>(0),sol) || throw(ArgumentError("nonpositive Doppler factor"))
+    tel, solar_to_instrument = prepared_doppler_factors(g,b)
+    all(>(0),tel) && all(>(0),solar_to_instrument) || throw(ArgumentError("nonpositive Doppler factor"))
     dry = scene_vector(Float64,optional(g,:dry_air_column,Float64[]))
     vmr = Dict{String,Vector{Float64}}(gas=>scene_vector(Float64,prepared_vmr(g,gas)) for gas in gases if has_prepared_vmr(g,gas))
     if !isempty(vmr)
@@ -387,13 +390,13 @@ function read_window(g,w,states,::Type{T},sources; frame=0, footprint=0, soundin
         check_spectral_support(emission_wl,bounds,"SIF shape";fixed=false,reach=stencil_reach(sources.interpolant))
     end
     check_line_sampling(w.potassium,λ,d[sel],tel,w,states,priors,T)
-    solar_wl, solar = measure(() -> solar_table(sources.solar, g, w, λ, states, priors, sol, T; sources.interpolant), :solar_spectrum)
+    solar_wl, solar = measure(() -> solar_table(sources.solar, g, w, λ, states, priors, solar_to_instrument, T; sources.interpolant), :solar_spectrum)
     check_centered_solar_grid(sources.solar,centered(solar_wl))
     centered_solar_wl = interpolation_grid(solar_wl,"$(w.id) solar wavelength grid")
     if Bool(marker) || calibrated
         # Flat or unused inputs have no spectral edge dependence.
         if spectrally_varies(solar)
-            check_spectral_support(solar_wl, solar_spectral_support(λ,w,states,priors,sol,T), "solar";
+            check_spectral_support(solar_wl, solar_spectral_support(λ,w,states,priors,solar_to_instrument,T), "solar";
                                    fixed=Bool(marker), reach=stencil_reach(sources.interpolant))
         end
         if layer_depth_varies(fixed,coefficients,reflector_layer_depth,reflector_layer_curvature)
@@ -418,6 +421,6 @@ function read_window(g,w,states,::Type{T},sources; frame=0, footprint=0, soundin
               surface_pressure_hpa=surface_pressure, surface_optical_depth,
               fixed, coefficients, reflector_layer_depth, reflector_layer_curvature, reflector_edges_hpa,
               incident_airmass=sun, viewing_airmass=view,
-              telluric_doppler_factor=T.(tel), solar_to_instrument_doppler=T.(sol),
-              telluric_offset_nm=T.(ref .* (1 .- tel)), solar_offset_nm=T.(ref .* (1 .- sol)))
+              telluric_doppler_factor=T.(tel), solar_to_instrument_doppler=T.(solar_to_instrument),
+              telluric_offset_nm=T.(ref .* (1 .- tel)), solar_offset_nm=T.(ref .* (1 .- solar_to_instrument)))
 end
