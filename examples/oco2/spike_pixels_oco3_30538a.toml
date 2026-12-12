@@ -1,7 +1,7 @@
 # Native one-based detector IDs; separate mission/granule calibration.
 # Calibration: oco3-30538a-ils.nc4. Solar source: golden_scene.h5
 # Native Float64 wavelength_nm + solar SHA-256: 9da42df79bea66bcf70cf7e897c29ea2e1003490ce8923e15ca5f0e739a1cbb8
-# Detector-frame Doppler allowance at 770.108 nm (pm): solar (-18, 14), terrestrial (-16, 15); residual wavelength shift ±5 pm.
+# Detector-frame Doppler allowance at 770.108 nm (pm): solar (-18, 14), telluric (-16, 15); residual wavelength shift ±5 pm.
 # Minimum relative core sensitivity 0.70; static bad pixels excluded.
 
 [windows.w770.spike_eof.footprints]
