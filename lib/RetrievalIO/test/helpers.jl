@@ -14,6 +14,7 @@ const BAND_PIXELS = (a=50, b=80)
 const BATCH = 64
 const SKIPPED = 701:733          # rows never delivered
 const SAMPLE_EVERY = 97          # rows copied into the secondary spectra table
+const CHILD_START_SECONDS = 600   # longest wait for the killed-writer process to report it is ready
 
 function profile_schema()
     dims = [Dimension("level", NLEVELS), Dimension("level_2", NLEVELS), Dimension("pixel_a", BAND_PIXELS.a), Dimension("pixel_b", BAND_PIXELS.b),
