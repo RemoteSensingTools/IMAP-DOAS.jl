@@ -1,6 +1,9 @@
 using IMAPDOAS, LinearAlgebra, Test
 import OptimalEstimationRetrievals as OE
 const IBatch = IMAPDOAS
+# JET is in the test environment, not in examples/cuda, whose CUDA suites reuse these checks.
+Base.find_package("JET") === nothing || @eval import JET
+isdefined(@__MODULE__, :stacked_scenes) || include("fixtures.jl")
 
 # Defers on every backend, so the batched sums also run on CPU matrices.
 struct AnyBackendLayerSums <: IBatch.AbstractLayerOptics end

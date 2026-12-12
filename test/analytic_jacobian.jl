@@ -1,10 +1,9 @@
-# Analytic nonlinear Jacobians against fourth-order central differences of the
+# Analytic nonlinear Jacobians against sixth-order central differences of the
 # same design, for every state kind with an analytic derivative.
 using IMAPDOAS, LinearAlgebra, Test, HDF5
-import KernelAbstractions as KA
-using KernelAbstractions: @kernel, @index
 import OptimalEstimationRetrievals as OE
 const IJac = IMAPDOAS
+isdefined(@__MODULE__, :stacked_scenes) || include("fixtures.jl")
 
 """
 Largest column error of the Float64 analytic Jacobian, relative to the
@@ -33,47 +32,6 @@ const FLOAT32_JACOBIAN_RTOL = 1e-4
 const CUBIC_VALUE_ULPS = 4
 const CUBIC_SLOPE_ULPS = 64
 const SMOOTHED_SLOPE_ULPS = 8
-"""Offset of the evaluated state from the initial state, as a fraction of each state's step."""
-const STATE_OFFSET_FRACTION = 0.37
-"""
-Largest state difference, in posterior σ, between analytic and finite-difference
-Float64 fits. The analytic wavelength slopes are smoothed over one node spacing
-(`interpolant_slope`), so the two Jacobians reach slightly different fixed points.
-"""
-const ANALYTIC_FIT_TOLERANCE = 0.01
-"""Detector channels without a measurement in the masked dense-solver fit."""
-const MASKED_CHANNELS = (3,4,17)
-"""
-Largest state difference, in posterior σ, between Float32 and Float64 analytic
-fits with the safeguarded solver. Float32 resolves the solar stretch only to
-about 0.3σ, which moves the correlated calibration, SIF and water states by
-about 0.02σ; Float32 finite differences move them alike.
-"""
-const FLOAT32_FIT_TOLERANCE = 0.05
-
-"""
-State kind defined outside IMAPDOAS without an analytic derivative. The
-forward model ignores it.
-"""
-struct UndifferentiatedKind <: IMAPDOAS.StateKind end
-
-"""
-State kind defined outside IMAPDOAS that the forward model ignores, with its
-own analytic term. Extending the analytic Jacobian needs only a term type and
-its `radiance_term` and `radiance_derivative` methods.
-"""
-struct InertKind <: IMAPDOAS.StateKind end
-struct InertTerm <: IJac.RadianceTerm end
-IJac.radiance_term(::InertKind,slot::IJac.StateSlot) = InertTerm()
-IJac.radiance_derivative(::InertTerm,J,s,d) = (zero(d.P),zero(d.P))
-for K in (UndifferentiatedKind,InertKind)
-    @eval IJac.state_defaults(::$K) = (unit="1", lower=-Inf, step=0.01)
-    # Neither moves the detector wavelengths.
-    @eval IJac.detector_wavelength_role(::$K) = IJac.FixedDetectorWavelength()
-end
-# Product labels of the kinds defined here.
-IJac.kind_label(::Type{UndifferentiatedKind}) = "undifferentiated_test_kind"
-IJac.kind_label(::Type{InertKind}) = "inert_test_kind"
 
 """
 Linear interpolant smoothed with a box of one node spacing on a uniform grid,
@@ -97,75 +55,6 @@ function IJac.interpolant_value(::BoxSmoothedLinear,grid,values,k,f,b)
         return c*v(k-1) + (v(k)-v(k-1))*(1-(1-c)^2)/2 + (1-c)*v(k) + (v(k+1)-v(k))*(1-c)^2/2
     end
 end
-"""
-Natural cubic spline on a uniform grid, defined only here: its
-`prepare_interpolant!` solves for the node curvatures of every spectrum or
-optical-depth column with a KernelAbstractions Thomas solve, one work item per
-column, in the working precision and on the values' backend, into storage from
-`interpolant_workspace`. It exercises the preparation interface on CPU and
-CUDA without changes to IMAPDOAS. Outside the grid it holds the end values.
-"""
-struct NaturalCubicSpline <: IJac.SpectralInterpolant end
-IJac.stencil_reach(::NaturalCubicSpline) = (0,1)
-# The natural spline's node equations M[i-1] + 4M[i] + M[i+1] = 6Δ²v[i] in node
-# units, with zero curvature at both ends.
-const SPLINE_DIAGONAL = 4
-const SPLINE_RHS_SCALE = 6
-# Thomas solve of one column `c` of the n × m node values; `sounding(c)` is its
-# sounding, whose node count `lengths` gives (all nodes without lengths). The
-# padding beyond a sounding's nodes keeps zero curvature.
-@inline spline_nodes(::Nothing,n,b) = n
-@inline spline_nodes(lengths,n,b) = lengths[b]
-@kernel function natural_curvature!(curvature, sweep, values, lengths, per_sounding)
-    c = @index(Global)
-    T = eltype(curvature)
-    n = size(values,1)
-    m = spline_nodes(lengths,n,(c-1) ÷ per_sounding + 1)
-    for i in 1:n
-        curvature[i,c] = zero(T)
-    end
-    if m >= 3
-        # Forward sweep over the interior nodes 2:m-1.
-        for i in 2:m-1
-            rhs = T(SPLINE_RHS_SCALE)*(values[i+1,c] - 2values[i,c] + values[i-1,c])
-            pivot = T(SPLINE_DIAGONAL) - (i > 2 ? sweep[i-1,c] : zero(T))
-            sweep[i,c] = one(T)/pivot
-            curvature[i,c] = (rhs - (i > 2 ? curvature[i-1,c] : zero(T)))/pivot
-        end
-        for i in m-2:-1:2
-            curvature[i,c] -= sweep[i,c]*curvature[i+1,c]
-        end
-    end
-end
-"""Curvature and sweep storage shaped like the values, on their backend."""
-IJac.interpolant_workspace(::NaturalCubicSpline,values) = (; curvature=similar(values), sweep=similar(values))
-function IJac.prepare_interpolant!(ws,::NaturalCubicSpline,grid,lengths,values)
-    n = size(values,1)
-    columns = length(values) ÷ n
-    per_sounding = isnothing(lengths) ? 1 : columns ÷ length(lengths)
-    flat(x) = reshape(x,n,columns)
-    backend = KA.get_backend(values)
-    # A kernel launch with an empty range fails on CUDA (no gas coefficients, say).
-    columns > 0 && natural_curvature!(backend)(flat(ws.curvature),flat(ws.sweep),flat(values),lengths,per_sounding;ndrange=columns)
-    return (; values, ws.curvature)
-end
-IJac.prepare_interpolant(scheme::NaturalCubicSpline,grid,lengths,values) =
-    IJac.prepare_interpolant!(IJac.interpolant_workspace(scheme,values),scheme,grid,lengths,values)
-function spline_coefficients(grid,prepared,k,b)
-    at(x,i) = IJac.at_sounding(x,i,b)
-    return at(prepared.values,k), at(prepared.values,k+1), at(prepared.curvature,k), at(prepared.curvature,k+1)
-end
-function IJac.interpolant_value(::NaturalCubicSpline,grid,prepared,k,f,b)
-    p0, p1, m0, m1 = spline_coefficients(grid,prepared,k,b)
-    g = 1-f
-    return g*p0 + f*p1 + ((g^3-g)*m0 + (f^3-f)*m1)/6
-end
-function IJac.interpolant_slope(::NaturalCubicSpline,grid,prepared,k,f,x,b)
-    p0, p1, m0, m1 = spline_coefficients(grid,prepared,k,b)
-    g = 1-f
-    slope = (p1-p0 + ((1-3g^2)*m0 + (3f^2-1)*m1)/6)/(grid[k+1]-grid[k])
-    return grid[1] <= x <= grid[end] ? slope : zero(slope)
-end
 
 """Scheme whose forward model has the exact derivative used for wavelength states of `scheme`."""
 slope_reference(scheme) = scheme
@@ -177,55 +66,6 @@ with_interpolant(group,scheme) = map(w -> (; w..., interpolant=scheme),group)
 
 """Whether a state moves the sample wavelengths, so its derivative uses the smoothed slopes."""
 wavelength_state(kind) = kind isa Union{Shift,WavelengthCalibration,IJac.SolarWavelengthState}
-
-# Every state kind and window option the kernel differentiates: a fine-grid
-# Legendre continuum, surface SIF, shift, two calibration orders, a solar
-# stretch and a linear and a logarithmic gas scale.
-# Optional detector offsets add columns that the Jacobian skips, `extra`
-# states are appended to the window and `masked` channels have no measurement.
-function rich_window_input(; precision=Float64, basis=Legendre(), placement=BeforeILS(), emission=SurfaceSIF(),
-                           jacobian=AnalyticJacobian(), offsets=(), solver=OE.SafeguardedGaussNewton, extra=(), masked=(),
-                           interpolant=IJac.DEFAULT_SPECTRAL_INTERPOLANT)
-    window = Window(:rich; range_nm=(769.6,771.2), reference_nm=770.3, polynomial=Polynomial(basis,2),
-                    continuum=placement, emission, detector_offsets=offsets,
-                    states=(:shift,:linear,:quadratic,:stretch,:oxygen,:water,(Symbol(s.id) for s in extra)...))
-    states = (State(:shift,Shift(); prior=Uninformative(1.5), lower=-15., upper=15., step=0.02),
-              State(:linear,WavelengthCalibration(1); prior=Uninformative(0.8), lower=-30., upper=30., step=0.02),
-              State(:quadratic,WavelengthCalibration(2); prior=Uninformative(-0.6), lower=-30., upper=30., step=0.02),
-              State(:stretch,SolarStretch(); prior=Uninformative(1.00001), lower=0.99995, upper=1.00005, step=1e-6),
-              State(:oxygen,GasScale(); species="O2", prior=Uninformative(0.9), lower=0.1, upper=3., step=0.001),
-              State(:water,GasLogScale(); species="H2O", prior=Uninformative(0.2), lower=-2., upper=2., step=0.001),
-              extra...)
-    recipe = RetrievalModel((window,states...); nonlinear_jacobian=jacobian, spectral_interpolant=interpolant,
-                            algorithm=solver(max_iter=30,tol=precision === Float32 ? 2e-5 : 1e-8))
-    fine = collect(769.55:0.002:771.25)
-    detector = fine[53:8:end-52]
-    rest = collect(769.2:0.00025:771.6)
-    gas = collect(769.2:0.001:771.6)
-    bell(λ,c,w) = exp(-((λ-c)/w)^2)
-    sun(λ) = 1 - 0.51bell(λ,769.91,0.023) - 0.32bell(λ,770.54,0.025) - 0.39bell(λ,771.04,0.020)
-    oxygen(λ) = 0.21bell(λ,769.69,0.014) + 0.22bell(λ,770.03,0.021) + 0.27bell(λ,770.65,0.026)
-    water(λ) = 0.06bell(λ,769.84,0.018) + 0.09bell(λ,770.41,0.017) + 0.05bell(λ,770.97,0.022)
-    R = [abs(λ-d) <= 0.065 ? exp(-4log(2)*((λ-d)/0.036)^2) : 0.0 for d in detector, λ in fine]
-    R ./= sum(R;dims=2)
-    shape = [1 + 0.3*(λ-770.3) for λ in fine]
-    input = Dict("wavelength_nm"=>fine,"detector_nm"=>detector,"response"=>R,
-        "solar_wavelength_nm"=>rest,"solar"=>sun.(rest),"absorption_wavelength_nm"=>gas,
-        "pressure_hpa"=>[600.],"optical_depth/O2"=>reshape(oxygen.(gas),:,1),"optical_depth/H2O"=>reshape(water.(gas),:,1),
-        "incident_airmass"=>1.3,"viewing_airmass"=>1.1,"telluric_doppler_factor"=>1+2e-6,"solar_doppler_factor"=>1-3e-6,
-        "radiance"=>zeros(length(detector)),"noise_sigma"=>fill(1e-3,length(detector)))
-    emission isa NoEmission || merge!(input,Dict("sif_shape"=>shape,"sif_reference_nm"=>770.3))
-    # Simulate the measurement away from the initial state.
-    coefficients = [[0.8,0.05,-0.02,0.01][1:3+!(emission isa NoEmission)]; fill(0.003,length(offsets))]
-    modeled = simulate(prepare(recipe,Dict("rich"=>input)),coefficients,[2.1,1.2,-0.9,1.000015,1.05,0.25,zeros(length(extra))...])
-    input["radiance"] = modeled .+ 2e-4 .* sin.(1.7 .* eachindex(modeled))
-    input["radiance"][collect(masked)] .= NaN
-    return recipe, input
-end
-function rich_window_scene(; precision=Float64, options...)
-    recipe, input = rich_window_input(;precision,options...)
-    return recipe, prepare(recipe,Dict("rich"=>input);precision)
-end
 
 # Sixth-order central differences of the group model D(θ)c + offset(θ).
 function reference_jacobian(design!,D,θ,c,steps,affine)
@@ -397,64 +237,6 @@ function check_retrieved_jacobians(backend=CPU(); precision=Float64, rtol=ANALYT
     end
 end
 
-# A scheme defined outside IMAPDOAS with its own preparation step runs through
-# a CPU retrieval, with analytic and finite-difference Jacobians.
-function check_external_interpolant()
-    scheme = NaturalCubicSpline()
-    recipe, scene = rich_window_scene(;interpolant=scheme)
-    @test recipe.spectral_interpolant === scheme
-    @test only(only(scene.groups)).interpolant === scheme
-    errors = analytic_jacobian_errors(recipe,scene)
-    @test length(errors) == length(recipe.states) && all(<=(ANALYTIC_JACOBIAN_RTOL),values(errors))
-    analytic = only(only(retrieve(recipe,scene)).fits)
-    difference = only(only(retrieve(rich_window_scene(;interpolant=scheme,jacobian=FiniteDifferenceJacobian())...)).fits)
-    @test analytic.status === difference.status === :converged
-    σ = sqrt.(diag(difference.covariance))
-    @test maximum(abs.(analytic.state .- difference.state) ./ σ) <= ANALYTIC_FIT_TOLERANCE
-    # A tabulated SIF shape keeps the scheme's own prepared form (here values
-    # and curvatures) and passes through its samples.
-    offsets, samples = collect(EXTERNAL_SHAPE_OFFSETS), collect(EXTERNAL_SHAPE_VALUES)
-    shape = IJac.TabulatedFluorescenceShape(offsets,samples,scheme,EXTERNAL_SHAPE_CENTER)
-    @test shape.prepared isa NamedTuple
-    @test all(isapprox(IJac.shape_value(shape,EXTERNAL_SHAPE_CENTER + o),v;rtol=EXTERNAL_SHAPE_RTOL) for (o,v) in zip(offsets,samples))
-    check_external_scheme_product(scheme)
-end
-
-# A product written with an external scheme records only its name: the reader
-# takes the scheme and rebuilds the tabulated SIF shape from the stored samples,
-# and without it, or with another scheme, names the recorded one.
-function check_external_scheme_product(scheme)
-    recipe, scene = dense_covariance_mixed_fixture(;transform=r -> with_spectral_interpolant(r,scheme))
-    @test recipe.spectral_interpolant === scheme
-    fits = only(retrieve(recipe,scene)).fits
-    @test only(fits).status === :converged
-    check_product_round_trip(recipe,scene,fits;spectral_interpolant=scheme)
-    mktempdir() do dir
-        path = joinpath(dir,"fit.h5")
-        group = only(scene.groups)
-        h5open(path,"w") do f
-            HDF5.attributes(f)["spectral_interpolation"] = IJac.interpolation_name(scheme)
-            IJac.write_continuum_windows(f,recipe)
-            g = create_group(f,"soundings/1/a+b/1")
-            IJac.write_result(g,only(fits))
-            IJac.write_fit_continuum(g,group)
-        end
-        h5open(path) do f
-            g = f["soundings/1/a+b/1"]
-            @test_throws "NaturalCubicSpline" continuum_model(g,"b")
-            @test_throws "does not match" continuum_model(g,"b";spectral_interpolant=LinearInterpolant())
-            # The log-radiance window has no tabulated shape and needs no scheme.
-            @test continuum_model(g,"a").fluorescence isa IJac.RelativeFluorescence
-        end
-    end
-end
-# The same recipe with another spectral interpolation scheme.
-with_spectral_interpolant(r,scheme) = IMAPDOAS.with_fields(r;spectral_interpolant=scheme)
-const EXTERNAL_SHAPE_OFFSETS = -1.0:0.5:1.0
-const EXTERNAL_SHAPE_VALUES = (0.8,0.9,1.0,1.2,1.1)
-const EXTERNAL_SHAPE_CENTER = 758.0
-const EXTERNAL_SHAPE_RTOL = 1e-12
-
 # The stacked design of independently prepared soundings, with padded grids
 # and per-sounding layers, against each sounding's own analytic Jacobian: a
 # shift and log water on padded grids, and a reflector with potassium width and
@@ -491,35 +273,6 @@ function check_stacked_jacobian(backend; precision=Float64, rtol=precision === F
         @testset "stacked $(nameof(make)), $(IJac.interpolation_name(scheme))" begin
             for s in 1:q, k in 1:b
                 @test maximum(abs,G[:,s,k] .- reference[:,s,k]) <= rtol*maximum(abs,reference[:,s,k])
-            end
-        end
-    end
-end
-
-# Analytic and finite-difference Jacobians reach the same Float64 solution, and
-# Float32 analytic fits the Float64 one. On CPU, Gauss–Newton without
-# safeguards uses the dense per-sounding solver.
-function check_analytic_fits(backend)
-    for (name,make) in ("BeforeILS" => ((j,T) -> rich_window_scene(;jacobian=j,precision=T)),
-                        "AfterILS" => ((j,T) -> rich_window_scene(;jacobian=j,precision=T,placement=AfterILS())),
-                        "dense solver" => ((j,T) -> rich_window_scene(;jacobian=j,precision=T,solver=OE.GaussNewton)),
-                        "dense solver, masked channels" =>
-                            ((j,T) -> rich_window_scene(;jacobian=j,precision=T,solver=OE.GaussNewton,masked=MASKED_CHANNELS)))
-        @testset "$name" begin
-            analytic = only(only(retrieve(make(AnalyticJacobian(),Float64)...;backend)).fits)
-            difference = only(only(retrieve(make(FiniteDifferenceJacobian(),Float64)...;backend)).fits)
-            single = only(only(retrieve(make(AnalyticJacobian(),Float32)...;backend)).fits)
-            @test analytic.status === difference.status === :converged
-            σ = sqrt.(max.(0,diag(difference.covariance)))
-            @test maximum(abs.(analytic.state .- difference.state) ./ σ) <= ANALYTIC_FIT_TOLERANCE
-            # Float32 resolves a solar stretch near one only to about 6e-8 (see the
-            # performance guide). The plain Gauss-Newton fit follows that rounding
-            # without a safeguard and may wander to the iteration limit, as Float32
-            # finite differences do, so only the safeguarded fits are compared.
-            if !startswith(name,"dense solver")
-                @test single.status === :converged
-                kept = findall(!=("stretch"),analytic.names)
-                @test maximum(abs.(single.state[kept] .- analytic.state[kept]) ./ σ[kept]) <= FLOAT32_FIT_TOLERANCE
             end
         end
     end
@@ -572,100 +325,12 @@ function check_interpolant_slope()
     end
 end
 
-function check_jacobian_selection()
-    recipe, _ = rich_window_scene()
-    @test recipe.nonlinear_jacobian === AnalyticJacobian() && IJac.nonlinear_jacobian(recipe) === AnalyticJacobian()
-    @test isempty(IJac.analytic_jacobian_gaps(recipe))
-    forced, _ = rich_window_scene(;jacobian=FiniteDifferenceJacobian())
-    @test IJac.nonlinear_jacobian(forced) === FiniteDifferenceJacobian()
-    @test_throws TypeError rich_window_scene(;jacobian=:symbolic)
-    table = Dict("recipe_version"=>1,"solver"=>Dict("jacobian"=>"finite_difference"),
-        "windows"=>Dict("a"=>Dict("range_nm"=>[758.,759.],"states"=>["o2"])),
-        "states"=>Dict("o2"=>Dict("kind"=>"scale","species"=>"O2","mean"=>1.,"sigma"=>1.)))
-    @test Recipe(table).nonlinear_jacobian === FiniteDifferenceJacobian()
-    @test Recipe(merge(table,Dict("solver"=>Dict()))).nonlinear_jacobian === AnalyticJacobian()
-    @test_throws ArgumentError Recipe(merge(table,Dict("solver"=>Dict("jacobian"=>"automatic"))))
-    # The interpolation scheme is chosen by name once, at parsing, and kept as a type parameter.
-    @test Recipe(table).spectral_interpolant === CatmullRomInterpolant()
-    linear = Recipe(merge(table,Dict("spectral_interpolation"=>"linear")))
-    @test linear.spectral_interpolant === LinearInterpolant() && isconcretetype(typeof(linear))
-    @test fieldtype(typeof(linear),:spectral_interpolant) === LinearInterpolant
-    @test fieldtype(typeof(linear),:nonlinear_jacobian) === FiniteDifferenceJacobian
-    @test_throws ArgumentError Recipe(merge(table,Dict("spectral_interpolation"=>"cubic_spline")))
-    # The ABSCO lookup stencil is a separate typed choice, Catmull–Rom by default.
-    AAm = IJac.AA
-    @test Recipe(table).absco_interpolation === AAm.CatmullRomSpectralInterpolation()
-    absco_linear = Recipe(merge(table,Dict("absco_interpolation"=>"linear")))
-    @test absco_linear.absco_interpolation === AAm.LinearSpectralInterpolation() && isconcretetype(typeof(absco_linear))
-    @test fieldtype(typeof(absco_linear),:absco_interpolation) === AAm.LinearSpectralInterpolation
-    @test absco_linear.spectral_interpolant === CatmullRomInterpolant()
-    @test_throws ArgumentError Recipe(merge(table,Dict("absco_interpolation"=>"cubic")))
-    @test IJac.absco_interpolation_name(absco_linear.absco_interpolation) == "linear"
-    # Rebuilding a recipe from its type keeps every policy the type names; the
-    # acceptance parameters are passed, so a shorter rebuild is refused.
-    policies = Recipe(merge(table,Dict("absco_interpolation"=>"linear","spectral_interpolation"=>"linear",
-                                       "solver"=>Dict("jacobian"=>"finite_difference","acceptance"=>"decrement_bounded","acceptance_decrement_bound"=>0.2))))
-    R = typeof(policies)
-    fields = (policies.windows,policies.states,policies.algorithm,policies.spectroscopy,policies.solar,policies.detection)
-    rebuilt = R(fields...,nothing,policies.acceptance)
-    @test typeof(rebuilt) === R
-    @test rebuilt.absco_interpolation === AAm.LinearSpectralInterpolation()
-    @test rebuilt.spectral_interpolant === LinearInterpolant()
-    @test rebuilt.nonlinear_jacobian === policies.nonlinear_jacobian === FiniteDifferenceJacobian()
-    @test rebuilt.acceptance === policies.acceptance && rebuilt.acceptance.policy.bound == 0.2
-    @test rebuilt.states === policies.states
-    @test_throws ArgumentError R(fields...)
-    @test_throws ArgumentError R(fields...,nothing)
-    # A state kind or transport without an analytic derivative makes the whole
-    # recipe fit with finite differences and names the reason.
-    extension = (; nonlinear_jacobian=AnalyticJacobian(), radiative_transfer=NonScattering(),
-                   states=[(;id="tilt",kind=UndifferentiatedKind()),(;id="o2",kind=GasScale())])
-    @test !IJac.analytic_derivative(UndifferentiatedKind())
-    @test IJac.analytic_jacobian_gaps(extension) == ["state tilt (UndifferentiatedKind)"]
-    @test IJac.nonlinear_jacobian(extension) === FiniteDifferenceJacobian()
-    @test IJac.nonlinear_jacobian(merge(extension,(;states=extension.states[2:2]))) === AnalyticJacobian()
-    # A state kind defined outside IMAPDOAS joins the analytic Jacobian with
-    # its own term, without changes to the kernel.
-    @test IJac.analytic_derivative(InertKind())
-    inert, _ = rich_window_scene(;extra=(State(:inert,InertKind();prior=GaussianPrior(0.,1.)),))
-    @test IJac.nonlinear_jacobian(inert) === AnalyticJacobian()
-    tilted, _ = rich_window_scene(;extra=(State(:tilt,UndifferentiatedKind();prior=GaussianPrior(0.,1.)),))
-    @test IJac.nonlinear_jacobian(tilted) === FiniteDifferenceJacobian()
-    @test occursin("Nonlinear Jacobian: analytic\n",sprint(inspect,recipe))
-    @test occursin("Nonlinear Jacobian: finite_difference (requested analytic; no analytic derivative for state tilt (UndifferentiatedKind))",
-                   sprint(inspect,tilted))
-    # A recipe resolved to the analytic Jacobian never falls back for one group.
-    _, scene = rich_window_scene()
-    @test IJac.use_analytic(AnalyticJacobian(),only(scene.groups)) && !IJac.use_analytic(FiniteDifferenceJacobian(),only(scene.groups))
-end
-
-# Products record the requested and the used Jacobian, and why a recipe that
-# requested the analytic one fell back to finite differences.
-function check_jacobian_products()
-    tilt = State(:tilt,UndifferentiatedKind();prior=GaussianPrior(0.,1.))
-    reason = "no analytic derivative for state tilt (UndifferentiatedKind)"
-    for (options,requested,used,why,scheme) in (((;),"analytic","analytic",nothing,"catmull_rom"),
-                                         ((;extra=(tilt,)),"analytic","finite_difference",reason,"catmull_rom"),
-                                         ((;jacobian=FiniteDifferenceJacobian()),"finite_difference","finite_difference",nothing,"catmull_rom"),
-                                         # A scheme defined outside IMAPDOAS is named by its type.
-                                         ((;interpolant=NaturalCubicSpline()),"analytic","analytic",nothing,"NaturalCubicSpline"))
-        recipe, input = rich_window_input(;options...)
-        mktempdir() do dir
-            path = joinpath(dir,"rich.h5")
-            h5open(path,"w") do file
-                group = create_group(file,"windows/rich")
-                for (name,value) in input
-                    group[name] = value
-                end
-            end
-            h5open(run_retrieval(Run(recipe;scene=path,output=joinpath(dir,"fit.h5")))) do file
-                a = attributes(file)
-                @test read(a["nonlinear_jacobian_requested"]) == requested
-                @test read(a["nonlinear_jacobian"]) == used
-                @test haskey(a,"nonlinear_jacobian_finite_difference_reason") == !isnothing(why)
-                isnothing(why) || @test read(a["nonlinear_jacobian_finite_difference_reason"]) == why
-                @test read(a["spectral_interpolation"]) == scheme
-            end
-        end
-    end
+@testset "Analytic nonlinear Jacobians" begin
+    check_interpolant_slope()
+    check_analytic_jacobians()
+    extended_tests(() -> check_analytic_jacobians(;precision=Float32,rtol=FLOAT32_JACOBIAN_RTOL))
+    check_retrieved_jacobians()
+    extended_tests(() -> check_retrieved_jacobians(;precision=Float32,rtol=FLOAT32_JACOBIAN_RTOL))
+    check_stacked_jacobian(CPU())
+    check_stacked_jacobian(CPU();precision=Float32)
 end

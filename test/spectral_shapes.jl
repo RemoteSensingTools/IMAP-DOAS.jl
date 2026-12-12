@@ -95,3 +95,8 @@ end
         end
     end
 end
+
+@testset "Tabulated SIF and detector-offset shapes" begin
+    check_spectral_shapes(CPU())
+    check_sif_shape_normalization()
+end

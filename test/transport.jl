@@ -165,3 +165,8 @@ function check_transport_config()
     spec["windows"]["band"]["fit_space"] = "log_radiance"
     @test_throws "requires radiance fit space" Recipe(spec)
 end
+
+@testset "A radiative transfer model defined outside IMAPDOAS" begin
+    check_transport(CPU())
+    check_transport_config()
+end

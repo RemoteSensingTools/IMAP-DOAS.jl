@@ -1,5 +1,6 @@
 using IMAPDOAS, LinearAlgebra, Test
 import OptimalEstimationRetrievals as OE
+isdefined(@__MODULE__, :stacked_scenes) || include("fixtures.jl")
 
 function check_solar_stretch(backend; precision=Float64, coordinate=SolarStretch())
     velocity = coordinate isa ResidualSolarVelocity
@@ -167,4 +168,13 @@ function check_solar_velocity_config()
         @test_throws "solar velocity requires distinct finite bounds" prepare(
             build(1_000.00001,1_000.00002,1_000.000015),Dict("red"=>data);precision=Float32)
     end
+end
+
+@testset "Solar stretch and residual solar velocity" begin
+    check_solar_stretch(CPU())
+    extended_tests(() -> check_solar_stretch(CPU();precision=Float32))
+    check_solar_stretch_config()
+    check_solar_stretch(CPU();coordinate=ResidualSolarVelocity())
+    extended_tests(() -> check_solar_stretch(CPU();precision=Float32,coordinate=ResidualSolarVelocity()))
+    check_solar_velocity_config()
 end

@@ -1,3 +1,4 @@
+using Test, IMAPDOAS, HDF5
 import TOML
 using SHA: sha256
 

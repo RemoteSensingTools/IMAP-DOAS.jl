@@ -1,3 +1,13 @@
+# A native walking retrieval split into segments continues from each
+# segment's product (HDF5 or columnar) exactly as one continuous run.
+using HDF5: h5open, attributes
+import IMAPDOAS as I
+using IMAPDOAS: read_run, prepare, run_retrieval
+import InstrumentOperator
+using Test
+import TOML
+isdefined(@__MODULE__, :stacked_scenes) || include("fixtures.jl")
+
 @testset "Continue a native walking retrieval across segments" begin
     mktempdir() do dir
         l1, met = joinpath(dir,"l1b.h5"), joinpath(dir,"met.h5")

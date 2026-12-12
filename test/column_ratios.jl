@@ -1,3 +1,6 @@
+import JET
+using Test, LinearAlgebra, IMAPDOAS, HDF5
+
 """
 A product written by `run_retrieval` is self-contained for the continuum: the
 file conventions, `continuum_windows/<window>` per window, and every fit's
@@ -30,8 +33,6 @@ function check_run_continuum(h)
     return nothing
 end
 
-import JET
-using Test, LinearAlgebra, IMAPDOAS, HDF5
 
 @testset "Gas-column ratios and OCO cloud decisions" begin
     C = [1.0 0.75; 0.75 1.0]

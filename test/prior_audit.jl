@@ -1,3 +1,5 @@
+using Test, IMAPDOAS, HDF5, LinearAlgebra
+
 @testset "A product explains its priors without reopening the inputs" begin
     ref = read_run(joinpath(@__DIR__,"..","examples","spectroscopy","run.toml"))
     mktempdir() do dir
@@ -48,4 +50,3 @@ end
     @test center != 0 && Float32(1.00001) - 1 != center
 end
 
-include("recipe_snapshot.jl")

@@ -1,3 +1,4 @@
+using Test, IMAPDOAS, HDF5, LinearAlgebra
 using Printf: @sprintf
 import AtmosphericAbsorption as AA
 

@@ -56,8 +56,9 @@ jobs:
       - name: Test IMAPDOAS
         working-directory: IMAP-DOAS.jl
         # Measured inputs that are not distributed (the OCO granule, the ABSCO
-        # table) are reported as skipped (broken) tests.
-        run: julia --color=yes --project=. -e 'using Pkg; Pkg.test()'
+        # table) are reported as skipped (broken) tests. The test files run in
+        # parallel, one worker per core of the runner.
+        run: julia --color=yes --project=. -e 'using Pkg; Pkg.test(test_args=["--jobs=$(Sys.CPU_THREADS)"])'
       - name: Test RetrievalIO
         working-directory: IMAP-DOAS.jl
         run: julia --color=yes --project=lib/RetrievalIO -e 'using Pkg; Pkg.test()'

@@ -6,7 +6,7 @@
 using Test, IMAPDOAS, HDF5, LinearAlgebra
 const RetrievalIO = IMAPDOAS.RetrievalIO
 isdefined(@__MODULE__, :compare_with_hdf5) || include(joinpath(@__DIR__, "columnar_equivalence.jl"))
-isdefined(@__MODULE__, :width_observation) || include(joinpath(@__DIR__, "width.jl"))
+isdefined(@__MODULE__, :stacked_scenes) || include("fixtures.jl")
 
 """Run `recipe` on `scene` into HDF5 and CDF-5 products; every HDF5 value declared and equal."""
 function columnar_matches_hdf5(recipe, scene, dir, name; spectra=AllSpectra())

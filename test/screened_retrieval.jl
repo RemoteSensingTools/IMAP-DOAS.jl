@@ -1,3 +1,6 @@
+using Test, IMAPDOAS, HDF5
+isdefined(@__MODULE__, :width_observation) || include("fixtures.jl")
+
 @testset "One candidate in a two-spectrum scene" begin
     table,inputs = width_observation()
     line = table["windows"]["red"]["potassium"]

@@ -1,0 +1,84 @@
+# Tests
+
+The suite checks principles, one lean test each, on the smallest case that
+shows the principle. New code adds a test only for a new principle or for a
+pinned bug, and names the bug in the test.
+
+## Running
+
+From the package root:
+
+```sh
+julia --project=. -e 'using Pkg; Pkg.test()'                                  # every file, in parallel
+julia --project=. -e 'using Pkg; Pkg.test(test_args=["--jobs=1"])'            # serially, in one process
+julia --project=. -e 'using Pkg; Pkg.test(test_args=["priors.jl"])'           # one file (or several)
+julia --project=. -e 'using Pkg; Pkg.test(test_args=["extended"])'            # add the Float32 repeats
+```
+
+[runtests.jl](runtests.jl) runs each file in a module of its own, so files
+share no names and their order does not matter. By default it starts one
+worker process (stdlib `Distributed`) per CPU thread that fits in memory, at
+most one per file, and prints each file's output whole when it finishes,
+then a table of files, outcomes and times. `--jobs=N` sets the number of
+workers; `--jobs=1` runs in the test process itself. Every process uses one
+BLAS thread, so a file computes the same serially and in parallel.
+
+Shared scenes, recipes and checks are plain functions in
+[fixtures.jl](fixtures.jl); a file that uses them includes it. The groups of
+[test_groups.jl](test_groups.jl) select precisions: the default runs Float64
+and one Float32 representative of each retrieval family, `extended` adds the
+remaining Float32 repeats.
+
+The CUDA suites are run by hand on a GPU (instantiate `examples/cuda` first):
+
+```sh
+julia --project=examples/cuda test/cuda_fp32.jl   # Float32 device fits
+julia --project=examples/cuda test/cuda.jl        # also Float64 and the OCO-2 golden case
+```
+
+They include the CPU test files for their `check_*` functions, without the
+files' own test sets, and run those checks on the device.
+
+## Principles
+
+| Principle | Test files |
+|---|---|
+| Package hygiene: Aqua, explicit imports, doctests, JET on the package and on numerical signatures | [quality.jl](quality.jl) |
+| Every path the guides cite exists; every source file has a header and a place in the source map | [source_references.jl](source_references.jl) |
+| Every example recipe, run and script parses and validates without its data | [example_recipes.jl](example_recipes.jl) |
+| A recipe is a typed model: constructors, TOML and a composed model give the same retrieval | [components.jl](components.jl), [model.jl](model.jl), [prepared_retrieval.jl](prepared_retrieval.jl) |
+| The same physical samples give the same answer in any window, fit space or profile representation | [model_comparison.jl](model_comparison.jl), [profile_prior.jl](profile_prior.jl) |
+| Priors: typed sources and laws, fixed physical inputs, provider validation, solver precision | [priors.jl](priors.jl), [physical_priors.jl](physical_priors.jl) |
+| Footprint sequences: walking priors, warm starts, shift acceptance, resets on fire | [sequence_priors.jl](sequence_priors.jl), [fire.jl](fire.jl) |
+| A product explains itself: priors, recipe, software fingerprints, acceptance and bound flags | [prior_audit.jl](prior_audit.jl), [recipe_snapshot.jl](recipe_snapshot.jl), [software_provenance.jl](software_provenance.jl), [acceptance.jl](acceptance.jl) |
+| Prepared file fields keep their precision and ownership | [scene_fields.jl](scene_fields.jl) |
+| A known state is recovered from an independent synthetic spectrum, for each state family | [truth_recovery.jl](truth_recovery.jl), [continuum_polynomial.jl](continuum_polynomial.jl), [spectral_shapes.jl](spectral_shapes.jl), [wavelength_calibration.jl](wavelength_calibration.jl), [solar_stretch.jl](solar_stretch.jl), [transport.jl](transport.jl), [profile_modes_physics.jl](profile_modes_physics.jl), [profile_prior.jl](profile_prior.jl), [archived_oco_subcolumns.jl](archived_oco_subcolumns.jl), [effective_oxygen_pressure.jl](effective_oxygen_pressure.jl), [effective_surface_emission.jl](effective_surface_emission.jl), [historical_sif.jl](historical_sif.jl), [direct_sun_recovery.jl](direct_sun_recovery.jl), [direct_sun.jl](direct_sun.jl) |
+| The fitted continuum is rebuilt from a product alone | [continuum_model.jl](continuum_model.jl), [column_ratios.jl](column_ratios.jl) |
+| The analytic Jacobian is the derivative of the forward model, for each state kind, placement and fit space | [analytic_jacobian.jl](analytic_jacobian.jl) |
+| Analytic and finite-difference Jacobians reach the same fit; a scheme defined outside IMAPDOAS runs through retrieval and products | [analytic_fits.jl](analytic_fits.jl) |
+| The Jacobian is a typed choice; a fallback to finite differences is recorded with its reason | [jacobian_choice.jl](jacobian_choice.jl) |
+| A line-search trial reaches every window's response; the CPU evaluates every sounding | [trial_design.jl](trial_design.jl) |
+| Soundings fitted together in one batched solve equal their independent fits | [stacked_retrieval.jl](stacked_retrieval.jl) |
+| Batched device layer sums equal the host layer optics | [batched_layer_optics.jl](batched_layer_optics.jl) |
+| Spectroscopy inputs: ABSCO lookups and subcolumns, Float32 layer depths, line-by-line, isotopologues, providers | [absorption.jl](absorption.jl), [layer_optics.jl](layer_optics.jl), [isotopologues.jl](isotopologues.jl), [providers.jl](providers.jl) |
+| Solar spectra from a recipe | [solar.jl](solar.jl) |
+| Potassium: K I emission, the fitted linewidth, the screen and its detection keys, the quick screen | [potassium.jl](potassium.jl), [width.jl](width.jl), [potassium_detection.jl](potassium_detection.jl), [screened_retrieval.jl](screened_retrieval.jl), [quick_potassium.jl](quick_potassium.jl) |
+| Fire classification changes the fitted state and the published SIF | [fire.jl](fire.jl), [fire_footprints.jl](fire_footprints.jl) |
+| Gas-column ratios and the OCO cloud decision | [column_ratios.jl](column_ratios.jl) |
+| The native OCO reader: measured ILS, quality bits, pressure, pixels, streaming and chunked runs | [native_oco.jl](native_oco.jl), [l1b_operation_mode.jl](l1b_operation_mode.jl) |
+| A walking run split into segments continues exactly as one continuous run | [native_sequence_checkpoint.jl](native_sequence_checkpoint.jl) |
+| Columnar products hold every value of the HDF5 product of the same run | [writers.jl](writers.jl), [writers_scenarios.jl](writers_scenarios.jl), [writers_native.jl](writers_native.jl), [writers_quick_potassium.jl](writers_quick_potassium.jl), [writers_continuum.jl](writers_continuum.jl) |
+| Real OCO-2 soundings reproduce the recorded reference fits (golden tests, below) | [golden_oco2.jl](golden_oco2.jl) |
+
+## Golden tests
+
+[golden_oco2.jl](golden_oco2.jl) replays the bundled OCO-2 soundings
+([examples/oco2](../examples/oco2/README.md)): real L1B spectra of orbit
+58704a, footprint 4, frames 5305–5310 with a gap. Against the fits recorded
+from the reference implementation it compares each fitted state, prior and
+first guess (the shift walk from frame to frame), covariance,
+averaging-kernel diagonal, fitted radiance and reduced χ², with the original
+solver (finite-difference Jacobians, linear interpolation) and with the
+default one (analytic Jacobians, Catmull–Rom) within the tolerances stated
+in the file. They protect the results on real measurements: a change that
+moves them must say why.

@@ -4,7 +4,7 @@
 using HDF5, TOML, Test
 import IMAPDOAS as IRun
 import InstrumentOperator
-include("offline_oco.jl")
+isdefined(@__MODULE__, :stacked_scenes) || include("fixtures.jl")
 
 """Largest state difference, in posterior σ, between batched device and host layer optics."""
 const BATCHED_RUN_STATE_TOLERANCE = 0.05

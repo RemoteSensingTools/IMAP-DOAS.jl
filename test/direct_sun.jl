@@ -1,3 +1,5 @@
+using Test, IMAPDOAS, LinearAlgebra
+
 @testset "Direct sunlight on a wavenumber-defined window" begin
     window = Dict("range_cm1"=>[6199.9, 6201.1], "path"=>"direct_sun", "fixed_gases"=>["CO2"])
     config = Dict("recipe_version"=>1, "windows"=>Dict("fts"=>window))

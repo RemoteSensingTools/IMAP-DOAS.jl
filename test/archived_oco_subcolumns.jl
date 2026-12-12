@@ -1,61 +1,6 @@
 using IMAPDOAS, LinearAlgebra, Test
+isdefined(@__MODULE__, :stacked_scenes) || include("fixtures.jl")
 
-# Archived OCO subcolumns of H₂O and CO₂ with independent layer optics; also an
-# analytic Jacobian fixture.
-function archived_subcolumn_problem(; precision=Float64)
-    λ = collect(range(1600.,1601.;length=100))
-    n = length(λ)
-    line(center) = exp.(-((λ .- center) ./ 0.04).^2)
-    dry = [3.,5.,7.,4.,6.,8.] .* 1e23
-    water = [0.02,0.015,0.02,0.10,0.125,0.04]
-    carbon = [405.,411.,419.,421.,431.,441.] .* 1e-6
-    full_levels = [100.,350.,600.,700.,805.,1000.]
-    pressure = [100.,350.,600.,700.,805.,980.]
-    water_amount = dry .* water
-    carbon_amount = dry .* carbon
-    τc = hcat((0.12 .* line(center) for center in (1600.36,1600.44,1600.52,1600.60,1600.69,1600.76))...)
-    water_line(p) = 1e-23 .* (line(1600.17) .+ (p/1000) .* line(1600.84))
-    pressures = [10.,1300.]
-    temperatures = [200.,300.]
-    # The table holds one node beyond each end of the window, which the default
-    # Catmull–Rom ABSCO lookup reads; its interior nodes are the window samples.
-    λtable = [2λ[1]-λ[2]; λ; 2λ[end]-λ[end-1]]
-    table_line(center) = exp.(-((λtable .- center) ./ 0.04).^2)
-    water_table(p) = 1e-23 .* (table_line(1600.17) .+ (p/1000) .* table_line(1600.84))
-    cube = [water_table(p)[i] * (1 + 20broadener)
-            for i in reverse(eachindex(λtable)),broadener in [0.,0.2],_ in temperatures,p in pressures]
-    IMAA = IMAPDOAS.AA
-    spectroscopy = IMAA.AbscoLUT(1,0,reverse(1e7 ./ λtable),pressures,repeat(temperatures,1,2),[0.,0.2],cube;architecture=IMAA.CPU())
-    # The effective centers are 108, 371, 648, 980, 1207.5 and 1160 hPa.
-    # At 0.8*1160 only layers 4 and 6 are in the lower water group.
-    # The 350 and 700 hPa carbon layers contribute to both adjacent groups.
-    water_layers = [[1,2,3],[4,6]]
-    carbon_layers = [[1,2],[2,3,4],[4,5,6]]
-    τw = hcat((water_line(p) .* amount for (p,amount) in zip([108.,371.,648.,980.,1207.5,1160.],water_amount))...)
-    sum_layers(τ,groups) = hcat((vec(sum(τ[:,layers];dims=2)) for layers in groups)...)
-    τ = hcat(sum_layers(τw,water_layers),sum_layers(τc,carbon_layers))
-    amount = vcat([sum(water_amount[layers]) for layers in water_layers],
-                  [sum(carbon_amount[layers]) for layers in carbon_layers])
-    # An asymmetric three-point ILS separates the high-resolution forward
-    # calculation from the detector radiance and its Jacobian.
-    response = [0.6*(i==j)+0.1*(max(1,i-1)==j)+0.3*(min(n,i+1)==j) for i in 1:n,j in 1:n]
-    air_mass = 2.7
-    truth = [1.2,0.94,1.12,0.96,1.08,1.04]
-    σ = 0.001
-    modeled(x) = x[1] .* (response * exp.(-air_mass .* (τ * x[2:end])))
-    g = Dict("detector_nm"=>λ,"wavelength_nm"=>λ,"solar"=>ones(n),"response"=>response,
-        "incident_airmass"=>1.5,"viewing_airmass"=>1.2,"radiance"=>modeled(truth),"noise_sigma"=>fill(σ,n),
-        "pressure_hpa"=>pressure,"oco_full_level_pressure_hpa"=>full_levels,"temperature_k"=>fill(250.,6),
-        "dry_air_column"=>dry,"prior_vmr/H2O"=>water,"broadener_vmr/H2O"=>water ./ (1 .+ water),
-        "prior_vmr/CO2"=>carbon,"optical_depth/CO2"=>τc)
-    Sc = [0.5 0.07 0.03; 0.07 0.45 -0.02; 0.03 -0.02 0.9]
-    h2o = GasProfile(:water,:H2O,ArchivedOCOSubcolumns(((0.,0.8),(0.8,1.)));prior=GaussianPrior(PhysicalEstimate(GasReference()),1.))
-    co2 = GasProfile(:carbon,:CO2,ArchivedOCOSubcolumns(((0.,0.35),(0.35,0.7),(0.7,1.)));prior=ProfilePrior(ones(3),Sc))
-    window = Window(:co2;range_nm=extrema(λ),continuum_degree=0,continuum=AfterILS(),states=(h2o,co2))
-    model = RetrievalModel((window,h2o,co2);spectroscopy=(H2O=spectroscopy,))
-    scene = prepare(model,Dict("co2"=>g);precision)
-    return NamedTuple(Base.@locals())
-end
 
 @testset "Archived OCO subcolumns in multiplier and amount coordinates" begin
     (; λ, n, dry, water, pressure, water_amount, carbon_amount, τw, sum_layers, water_layers, carbon_layers,

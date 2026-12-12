@@ -81,7 +81,7 @@ end
     @test finished[] == 3
 end
 
-include("offline_oco.jl")
+isdefined(@__MODULE__, :stacked_scenes) || include("fixtures.jl")
 
 function write_run(dir, l1, met, frames, fps; atmosphere=nothing, workers=nothing)
     recipe_files(dir)
@@ -945,5 +945,4 @@ end
         end
     end
 end
-include("native_sequence_checkpoint.jl")
 end # module

@@ -2,8 +2,11 @@
 # batched solver calls `OE.batch_trial_design!(design!, D, θ, trial)`, where
 # `trial = (; status, accepted)` marks the soundings that still need a model.
 # A response operator may skip the others (the CUDA footprint kernel does);
-# the CPU operators evaluate every sounding. These checks need the fixtures of
-# test/analytic_jacobian.jl.
+# the CPU operators evaluate every sounding. The cases are the fixtures of
+# analytic_jacobian.jl.
+using IMAPDOAS, Test
+isdefined(@__MODULE__, :stacked_scenes) || include("fixtures.jl")
+isdefined(@__MODULE__, :analytic_jacobian_cases) || include(drop_testsets, "analytic_jacobian.jl")
 
 """
 Response operator that records the trial it was given, then convolves like the

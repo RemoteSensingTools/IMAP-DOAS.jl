@@ -1,3 +1,5 @@
+using Test, IMAPDOAS
+
 @testset "Software source fingerprints" begin
     fingerprint = IMAPDOAS.software_source_sha256
     mktempdir() do root

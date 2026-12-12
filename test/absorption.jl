@@ -1,3 +1,6 @@
+using Test, IMAPDOAS, LinearAlgebra
+import AtmosphericAbsorption as AA
+
 @testset "Line-by-line CO₂ retrieval from the spectroscopy recipe" begin
     # Only IMAPDOAS is needed to read the HITRAN-format records, evaluate layer cross
     # sections at their p/T, and jointly fit gas and a first-order continuum.

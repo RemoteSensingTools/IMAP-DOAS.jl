@@ -1,44 +1,7 @@
 using IMAPDOAS, LinearAlgebra, Test
 import AtmosphericAbsorption as AA
 import OptimalEstimationRetrievals as OE
-
-# The 770 nm window shared with `effective_surface_scenes` (stacked_retrieval.jl):
-# detector grid and response, a receding solar spectrum, an O₂ ABSCO table and
-# the recipe that fits an effective O₂ reflecting boundary, surface SIF and a
-# K I line with its width and a residual solar velocity.
-function effective_surface_setup(; precision=Float64)
-    center, gaussian_hwhm = 770.108, 0.002
-    λ = collect(769.6:0.001:770.3)
-    detector = λ[30:8:end-30]
-    R = [exp(-0.5*((w-d)/0.012)^2) for d in detector, w in λ]
-    R ./= sum(R;dims=2)
-    solar_shape(x) = 1 - 0.25*exp(-((x-769.94)/0.022)^2)
-    receding, c = 2275.,299792458.
-    solar_factor = 1+receding/c
-    # Include the injected rest wavelengths as knots in the independent table.
-    solar_grid = collect(769.53:0.0001:770.37) ./ solar_factor
-    pressure_grid = [100., 450., 800., 1000., 1200.]
-    T_grid = repeat([220., 310.],1,length(pressure_grid))
-    σ(w,p,t) = 1.5e-25*((0.3+p/1400)*exp(-((w-769.80)/0.040)^2) +
-                         (0.5+t/500)*exp(-((w-center)/0.085)^2))
-    # One table node beyond each end of the window, read by the default Catmull–Rom lookup.
-    λtable = [2λ[1]-λ[2]; λ; 2λ[end]-λ[end-1]]
-    lookup = [σ(λtable[k],p,t) for k in reverse(eachindex(λtable)), _ in (0.,),
-              t in T_grid[:,1], p in pressure_grid]
-    atlas = AA.AbscoLUT(AA.resolve_molecule("O2"),-1,reverse(1e7 ./ λtable),pressure_grid,
-                        T_grid,[0.0],lookup;architecture=AA.CPU())
-    p_state = State(:pressure,ReflectorPressure(EffectiveOxygenPath());lower=100.,step=1.,
-        prior=GaussianPrior(SceneField("prior_mean/pressure"),Specified(300.0)))
-    width = State(:width,PotassiumWidth();prior=Uninformative(10.0),lower=1.,upper=60.,step=0.1)
-    velocity = State(:velocity,ResidualSolarVelocity();prior=Uninformative(0.),lower=-4000.,upper=4000.)
-    line = PotassiumLine(center,gaussian_hwhm,0.015,SurfaceSIF(),false)
-    w = Window(:red;range_nm=extrema(λ),reference_nm=771.,continuum_degree=0,
-        emission=SurfaceSIF(),states=(:pressure,:width,:velocity),fixed_gases=("O2",),potassium=line)
-    tol = precision === Float32 ? 1e-5 : 1e-8
-    recipe = RetrievalModel((w,p_state,width,velocity);spectroscopy=Dict("O2"=>atlas),
-        algorithm=OE.SafeguardedGaussNewton(max_iter=40,tol=tol))
-    return (; center, gaussian_hwhm, λ, detector, R, solar_shape, receding, solar_factor, solar_grid, σ, p_state, recipe)
-end
+isdefined(@__MODULE__, :stacked_scenes) || include("fixtures.jl")
 
 function check_effective_surface_emission(backend; precision=Float64)
     (; center, gaussian_hwhm, λ, detector, R, solar_shape, receding, solar_factor, solar_grid, σ, recipe) =
@@ -82,4 +45,9 @@ function check_effective_surface_emission(backend; precision=Float64)
         @test fit.state[4:5] ≈ [p,true_width] atol=0.05
         @test fit.state[6] ≈ receding atol=1.0
     end
+end
+
+@testset "Effective reflected and physical surface paths" begin
+    check_effective_surface_emission(CPU())
+    check_effective_surface_emission(CPU();precision=Float32)
 end

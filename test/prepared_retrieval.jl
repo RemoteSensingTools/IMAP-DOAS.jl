@@ -1,3 +1,5 @@
+using IMAPDOAS, Test
+
 # A prepared scene owns its windows, priors and bounds; the recipe passed to a
 # retrieval entry must be the one that prepared it.
 const IPrep = IMAPDOAS
@@ -85,4 +87,8 @@ function check_prepared_retrieval(backend=CPU())
     toml = Dict("recipe_version"=>1,"windows"=>Dict("red"=>Dict("range_nm"=>collect(extrema(λ)),"emission"=>"apparent")))
     @test fingerprint(Recipe(toml)) == fingerprint(Recipe(deepcopy(toml)))
     return nothing
+end
+
+@testset "A prepared scene binds its recipe" begin
+    check_prepared_retrieval(CPU())
 end

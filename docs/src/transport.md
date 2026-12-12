@@ -120,7 +120,7 @@ independent path and surface emission calculations, and inversion with both
 continuum placements.
 
 ```sh
-julia --project=. -e 'include("test/transport.jl"); check_transport(CPU())'
+julia --project=. -e 'using Pkg; Pkg.test(test_args=["transport.jl"])'
 ```
 
 A typed SIF shape can have its own sampling grid. Its coordinates are

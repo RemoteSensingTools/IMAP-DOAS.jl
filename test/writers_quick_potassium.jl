@@ -1,7 +1,7 @@
 using Test, IMAPDOAS, InstrumentOperator, HDF5, TOML
 const I = IMAPDOAS
 const RetrievalIO = I.RetrievalIO
-include("offline_oco.jl")
+isdefined(@__MODULE__, :stacked_scenes) || include("fixtures.jl")
 
 @testset "Quick K I screen in native sounding products" begin
     mktempdir() do dir

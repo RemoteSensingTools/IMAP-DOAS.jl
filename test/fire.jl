@@ -1,3 +1,5 @@
+using Test, IMAPDOAS, HDF5, LinearAlgebra
+
 @testset "Fire classification changes the fitted state and published SIF" begin
     mktempdir() do dir
         science = joinpath(dir,"science.toml")

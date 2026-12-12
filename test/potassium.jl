@@ -1,3 +1,5 @@
+using Test, IMAPDOAS, LinearAlgebra
+
 @testset "Terrestrial K I emission and reflected sunlight" begin
     λ = collect(769.94:0.001:770.27)
     ids = 5:4:length(λ)-4

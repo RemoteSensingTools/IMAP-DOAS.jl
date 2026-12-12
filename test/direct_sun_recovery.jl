@@ -59,3 +59,7 @@ function check_direct_sun_recovery(backend)
         end
     end
 end
+
+@testset "Direct-sun CO₂ layers and their sensitivity" begin
+    check_direct_sun_recovery(CPU())
+end

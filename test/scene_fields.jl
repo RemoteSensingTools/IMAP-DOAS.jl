@@ -1,3 +1,5 @@
+using Test, IMAPDOAS, HDF5, LinearAlgebra
+
 @testset "Prepared file fields keep precision and ownership" begin
     IM = IMAPDOAS
     for T in (Float32,Float64)

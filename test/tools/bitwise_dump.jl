@@ -9,10 +9,8 @@
 # the one the `--project` environment loads, so point both at the same tree.
 using IMAPDOAS, LinearAlgebra, Test, HDF5, Serialization
 root, out = ARGS
-for f in ("historical_sif.jl","width.jl","effective_surface_emission.jl","wavelength_calibration.jl","solar_stretch.jl",
-          "profile_modes_physics.jl","archived_oco_subcolumns.jl","stacked_retrieval.jl","analytic_jacobian.jl")
-    include(joinpath(root,"test",f))
-end
+include(joinpath(root,"test","fixtures.jl"))
+include(drop_testsets,joinpath(root,"test","analytic_jacobian.jl"))
 BLAS.set_num_threads(1)
 results = Dict{String,Any}()
 for (name,make) in analytic_jacobian_cases(), T in (Float64,Float32), scheme in (CatmullRomInterpolant(),LinearInterpolant())

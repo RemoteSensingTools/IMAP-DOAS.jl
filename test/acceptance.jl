@@ -1,3 +1,4 @@
+using IMAPDOAS, Test
 # Fit acceptance policies, their recipe keys and product attributes, and the
 # per-state bound flag.
 const IAcc = IMAPDOAS
@@ -65,4 +66,8 @@ function check_fit_acceptance()
         @test IAcc.inside_walk_bounds(x,lower,upper) == (IAcc.state_bound(x,lower,upper) === IAcc.BoundInterior)
     end
     return nothing
+end
+
+@testset "Fit acceptance and bound flags" begin
+    check_fit_acceptance()
 end

@@ -1,5 +1,6 @@
 using IMAPDOAS, LinearAlgebra, Test
 import OptimalEstimationRetrievals as OE
+isdefined(@__MODULE__, :stacked_scenes) || include("fixtures.jl")
 
 function check_wavelength_calibration(backend; precision=Float64)
     window = Window(:calibration; range_nm=(769.6,771.2), reference_nm=770.0,
@@ -109,4 +110,10 @@ function check_wavelength_calibration_config()
     delete!(states["b"],"order")
     delete!(states["b"],"lower")
     @test_throws "finite common shift bounds" Recipe(config)
+end
+
+@testset "Detector wavelength calibration" begin
+    check_wavelength_calibration(CPU())
+    extended_tests(() -> check_wavelength_calibration(CPU();precision=Float32))
+    check_wavelength_calibration_config()
 end

@@ -51,3 +51,7 @@ function check_continuum_polynomials(backend)
     @test_throws ArgumentError IMAPDOAS.parse_window("band",merge(spec,Dict("continuum_degree"=>2)))
     @test_throws ArgumentError Window(:bad;range_nm=extrema(λ),polynomial=Polynomial(DetectorPolynomial(),2))
 end
+
+@testset "Continuum polynomial families before and after the ILS" begin
+    check_continuum_polynomials(CPU())
+end

@@ -1,5 +1,8 @@
 using Test, IMAPDOAS, LinearAlgebra
 import TOML
+isdefined(@__MODULE__, :stacked_scenes) || include("fixtures.jl")
+# JET is in the test environment, not in examples/cuda, whose CUDA suites reuse these checks.
+Base.find_package("JET") === nothing || @eval import JET
 
 # Reconstructed continuum against the forward model's basis product (Float64 on both sides).
 const HISTORICAL_CONTINUUM_RTOL = 1e-12
@@ -158,28 +161,6 @@ function check_historical_sif(backend; precision=Float64)
     end
 end
 
-# A shared absorber is evaluated once in two likelihoods with different units.
-function mixed_fit_scene(;precision=Float64,independent=false)
-    recipe = Recipe(Dict("recipe_version"=>1, "states"=>Dict(
-        "o2"=>Dict("kind"=>"scale","species"=>"O2","mean"=>1.,"sigma"=>1.),
-        "f"=>Dict("kind"=>"relative_sif","mean"=>0.02)),
-        "windows"=>Dict("a"=>Dict("range_nm"=>[758.,759.],"fit_space"=>"log_radiance",
-            "emission"=>"apparent","states"=>["o2","f"]),
-            "b"=>Dict("range_nm"=>[758.,759.],"states"=>independent ? String[] : ["o2"],
-                "fixed_gases"=>independent ? ["O2"] : String[]))))
-    λ = collect(range(758.,759.;length=24))
-    solar = @. 1 - 0.3*exp(-((λ-758.35)/0.04)^2)
-    tau = @. 0.2*exp(-((λ-758.65)/0.06)^2)
-    beam = solar .* exp.(-2 .* tau)
-    table = Dict("wavelength_nm"=>λ,"detector_nm"=>λ,"response"=>Matrix{Float64}(I,24,24),
-        "solar"=>solar,"noise_sigma"=>fill(0.001,24),"pressure_hpa"=>[750.],
-        "optical_depth/O2"=>reshape(tau,:,1))
-    a,b = 0.8 .* (beam .+ 0.02), 2 .* beam
-    noise_b = independent ? fill(Inf,length(b)) : table["noise_sigma"]
-    scene = prepare(recipe,Dict("a"=>merge(table,Dict("radiance"=>a)),
-        "b"=>merge(table,Dict("radiance"=>b,"noise_sigma"=>noise_b)));precision)
-    return recipe,scene,a,b
-end
 
 function check_mixed_fit_spaces(backend)
     recipe,scene,a,b = mixed_fit_scene()
@@ -190,4 +171,42 @@ function check_mixed_fit_spaces(backend)
     @test only(filter(p -> p.window=="a",fit.sif_products)).relative_amplitude ≈ 0.02
     @test fit.fit_noise_sigma ≈ [0.001 ./ a;fill(0.001,24)]
     @test fit.fit_residual ≈ [log.(a) .- log.(fit.modeled[1:24]); fit.residual[25:end]] atol=1e-13
+end
+
+@testset "Historical 757 nm log-radiance retrieval" begin
+    check_historical_sif(CPU())
+    check_historical_sif(CPU();precision=Float32)
+    check_mixed_fit_spaces(CPU())
+    for precision in (Float32,Float64)
+        recipe,scene,a,b = mixed_fit_scene(;precision)
+        fits = @inferred retrieve(recipe,scene)
+        JET.@test_opt target_modules=(IMAPDOAS,) skip_noncompileable_calls=false retrieve(recipe,scene)
+        fit = only(only(fits).fits)
+        @test fit.status === :converged
+        @test eltype(fit.state) === precision
+        @test fit.iterations isa Int32
+        @test fit.modeled ≈ precision.([a;b])
+        @test fit.fit_noise_sigma ≈ precision.([0.001 ./ a;fill(0.001,24)])
+    end
+    _,scene,_,_ = mixed_fit_scene()
+    group = only(scene.groups)
+    history = IMAPDOAS.walk_history(Float64)
+    @inferred IMAPDOAS.layout(group)
+    JET.@test_opt target_modules=(IMAPDOAS,) IMAPDOAS.group_inputs(group,scene,history;acceptance=IMAPDOAS.DEFAULT_FIT_ACCEPTANCE)
+    check_oxygen_line_sampling()
+end
+
+@testset "Independent log-radiance and radiance groups retain their types" begin
+    for precision in (Float32,Float64)
+        recipe,scene,_,_ = mixed_fit_scene(;precision,independent=true)
+        groups = scene.groups
+        @test groups isa AbstractVector && length(groups) == 2
+        @test isequal(groups[[2,1]],[groups[2],groups[1]])
+        fits = @inferred retrieve(recipe,scene)
+        JET.@test_opt target_modules=(IMAPDOAS,) skip_noncompileable_calls=false retrieve(recipe,scene)
+        @test all(isconcretetype,Base.uniontypes(eltype(fits)))
+        @test [only(g.fits).status for g in fits] == [:converged,:no_measurements]
+        manual = SpectralScene(Tuple(groups),scene.frame,scene.footprint)
+        @test retrieve(recipe,manual) isa Tuple
+    end
 end

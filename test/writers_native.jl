@@ -5,7 +5,7 @@ using Test, IMAPDOAS, HDF5, TOML, InstrumentOperator, Dates
 using Printf: @sprintf
 const RetrievalIO = IMAPDOAS.RetrievalIO
 const I = IMAPDOAS
-include(joinpath(@__DIR__, "offline_oco.jl"))
+isdefined(@__MODULE__, :stacked_scenes) || include("fixtures.jl")
 isdefined(@__MODULE__, :compare_with_hdf5) || include(joinpath(@__DIR__, "columnar_equivalence.jl"))
 
 const L1B_ORBIT = 58704

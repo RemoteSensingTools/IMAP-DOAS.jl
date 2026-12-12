@@ -1,4 +1,7 @@
 using Test, LinearAlgebra, IMAPDOAS
+isdefined(@__MODULE__, :stacked_scenes) || include("fixtures.jl")
+# JET is in the test environment, not in examples/cuda, whose CUDA suites reuse these checks.
+Base.find_package("JET") === nothing || @eval import JET
 
 function profile_prior_fixture()
     p = [0.,500.,1100.]
@@ -132,4 +135,15 @@ end
     empty = IMAPDOAS.comparison_rows((column=skipped,layers=skipped),(column=(),layers=()))
     @test isempty(empty.summary) && empty.input_status === :invalid_meteorology
     @test isempty(empty.profile_inputs.column)
+end
+
+@testset "Correlated profile retrieval" begin
+    check_profile_prior(CPU())
+end
+@testset "Correlated profile CPU inference" begin
+    (;full,g) = profile_prior_fixture()
+    for precision in (Float32,Float64)
+        scene = prepare(full,Dict("fts"=>g);precision)
+        JET.@test_opt target_modules=(IMAPDOAS,) skip_noncompileable_calls=false retrieve(full,scene)
+    end
 end

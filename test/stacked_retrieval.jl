@@ -1,108 +1,9 @@
 using IMAPDOAS, LinearAlgebra, Test
 import OptimalEstimationRetrievals as OE
 const IStack = IMAPDOAS
-
-# Independent single-sounding scenes in the 758–759 nm window. Each sounding has
-# its own SIF, H₂O, shift, air masses, Doppler factors, gas and solar grid
-# lengths and noise. Two have masked detectors, one has no usable detector and
-# one uses a different detector selection, which needs its own batch.
-function stacked_scenes(; precision=Float64, solver=OE.SafeguardedGaussNewton, first_guess=RecipeFirstGuess())
-    band = Window(:stack; range_nm=(758.,759.), reference_nm=757., continuum_degree=1,
-                  continuum=AfterILS(), emission=ApparentSIF(), states=(:shift,:water))
-    shift = State(:shift, Shift(); prior=Uninformative(-4.), lower=-15., upper=15., step=0.025, first_guess)
-    water = State(:water, GasLogScale(); species="H2O", lower=-1., upper=1., step=0.001)
-    tol = precision === Float32 ? 1e-5 : 1e-7
-    recipe = RetrievalModel((band,shift,water); algorithm=solver(max_iter=30,tol=tol))
-    padded = collect(757.96:0.004:759.04)
-    wavelength = padded[11:end-10]
-    bell(λ, center, width) = exp(-((λ-center)/width)^2)
-    solar(λ) = 1 - 0.54*bell(λ,758.21,0.016) - 0.32*bell(λ,758.47,0.027) - 0.43*bell(λ,758.78,0.019)
-    upper_water(λ) = 0.040*bell(λ,758.34,0.020) + 0.021*bell(λ,758.63,0.017)
-    lower_water(λ) = 0.108*bell(λ,758.34,0.024) + 0.051*bell(λ,758.63,0.022)
-    function observation(k; selection=21:3:length(wavelength)-20, masked=Int[])
-        detector = wavelength[selection]
-        shift_pm = -3 + 1.7k
-        water_scale = 0.8 + 0.15k
-        incident, viewing = 1.2 + 0.11k, 1.02 + 0.03k
-        telluric, solar_doppler = 1 + 2e-6*(k-3), 1 - 3e-6*k
-        sif = 0.004k
-        continuum = [0.87-0.02k, -0.06+0.01k]
-        # Distinct grid lengths per sounding exercise the padded device layout.
-        gas_grid = padded[1:end-mod(k,3)] ./ telluric
-        solar_grid = padded[1+mod(k,2):end] ./ (telluric*solar_doppler)
-        response = [abs(λ-d) <= 0.080 ? exp(-4*log(2)*((λ-d)/0.040)^2) : 0.0 for d in detector, λ in wavelength]
-        response ./= sum(response;dims=2)
-        reflected = map(wavelength) do λ
-            λgas = (λ + shift_pm/1000)/telluric
-            slant = (incident+viewing)*water_scale*(upper_water(λgas)+lower_water(λgas))
-            solar(λgas/solar_doppler)*exp(-slant)
-        end
-        clean = map(eachindex(detector)) do i
-            x = (detector[i]-758.5)/0.5
-            (continuum[1] + continuum[2]*x)*dot(response[i,:],reflected) + sif
-        end
-        noise = collect(range(0.0012,0.0018;length=length(detector)))
-        radiance = clean .+ noise .* [sin(2.17i+k) + cos(1.33i+0.45k) for i in eachindex(detector)]
-        noise[masked] .= Inf
-        Dict("wavelength_nm"=>wavelength, "detector_nm"=>detector, "response"=>response,
-            "solar_wavelength_nm"=>solar_grid, "solar"=>solar.(solar_grid), "absorption_wavelength_nm"=>gas_grid,
-            "pressure_hpa"=>[450.0,850.0],
-            "optical_depth/H2O"=>hcat(upper_water.(gas_grid),lower_water.(gas_grid)) .* (1 + 0.05k),
-            "dry_air_column"=>[4e24,1.5e25], "prior_vmr/H2O"=>[0.002,0.009] .* (1 + 0.05k),
-            "incident_airmass"=>incident, "viewing_airmass"=>viewing, "telluric_doppler_factor"=>telluric,
-            "solar_doppler_factor"=>solar_doppler, "radiance_scale_photons"=>2e20,
-            "radiance"=>radiance, "noise_sigma"=>noise)
-    end
-    scene(k; kw...) = prepare(recipe,Dict("stack"=>observation(k;kw...));precision,frame=k,footprint=1,sounding_id=k)
-    ready = [scene(1), scene(2;masked=[3,4,9]), scene(3), scene(4;selection=22:3:length(wavelength)-20),
-             scene(5;masked=[1]), scene(6), scene(7;masked=collect(1:length(21:3:length(wavelength)-20)))]
-    # A hard L1 rejection keeps its slot without window groups.
-    rejected = SpectralScene((),8,1,Int64(8),UInt64(1),:l1_quality)
-    scenes = IStack.SpectralScene[ready[1:3]...,rejected,ready[4:end]...]
-    return recipe, scenes
-end
-
-# The batched solver on one sounding at a time, as the unchunked CUDA path fits each scene.
-function single_sounding_fits(recipe,scene,backend)
-    isempty(scene.groups) && return IStack.retrieve_scene(recipe,scene,backend,IStack.walk_history(Float64))
-    map(collect(scene.groups)) do group
-        args = IStack.group_inputs(group,scene,IStack.walk_history(Float64);acceptance=IStack.DEFAULT_FIT_ACCEPTANCE)
-        (;windows=[w.window.id for w in group],fits=IStack.batch_fit(group,args,recipe.algorithm,backend,
-                                                               any(IStack.requires_affine,group);
-                                                               jacobian=IStack.nonlinear_jacobian(recipe)))
-    end
-end
-
-# Float32 designs can differ in the last bit when the convolution multiplies
-# more columns at once. The iterative fit amplifies that to small posterior
-# differences and can move a stopping test by one iteration.
-function compare_stacked(chunked,reference;tol,exact=tol < 1e-6)
-    worst = (state=0.0,covariance=0.0,modeled=0.0)
-    @test length(chunked) == length(reference)
-    for (groups,expected) in zip(chunked,reference)
-        @test length(groups) == length(expected)
-        for (group,ref) in zip(groups,expected)
-            @test group.windows == ref.windows
-            for (fit,base) in zip(group.fits,ref.fits)
-                @test fit.status === base.status
-                @test fit.mask == base.mask
-                @test fit.names == base.names
-                @test exact ? fit.iterations == base.iterations : abs(fit.iterations-base.iterations) <= 1
-                @test fit.prior_trace == base.prior_trace
-                @test isequal(fit.nonlinear_prior_mean,base.nonlinear_prior_mean)
-                @test isequal(fit.nonlinear_initial,base.nonlinear_initial)
-                # Stalled fits sit at their solution too, so their states are compared.
-                base.status in (:converged,:no_descent) || continue
-                sd = sqrt.(diag(base.covariance))
-                worst = (state=max(worst.state,maximum(abs,(fit.state-base.state)./sd)),
-                         covariance=max(worst.covariance,maximum(abs,(fit.covariance-base.covariance)./(sd*sd'))),
-                         modeled=max(worst.modeled,maximum(abs,(fit.modeled-base.modeled)[fit.mask])))
-            end
-        end
-    end
-    @test worst.state <= tol && worst.covariance <= tol
-    return worst
-end
+isdefined(@__MODULE__, :stacked_scenes) || include("fixtures.jl")
+# JET is in the test environment, not in examples/cuda, whose CUDA suites reuse these checks.
+Base.find_package("JET") === nothing || @eval import JET
 
 """
 Float32 agreement, in posterior σ, of stacked and one-sounding fits. Trials
@@ -256,33 +157,6 @@ function check_stacked_streaming(backend; precision=Float64)
     end
 end
 
-# Soundings with their own Met surface pressure, layer edges, humidity and
-# geometry fit an effective O₂ reflecting boundary, surface SIF and a K I line.
-# The window, tables and recipe are those of `effective_surface_setup`
-# (effective_surface_emission.jl, included first).
-function effective_surface_scenes(; precision=Float64)
-    (; λ, detector, R, solar_shape, receding, solar_grid, p_state, recipe) = effective_surface_setup(; precision)
-    scenes = map(1:3) do k
-        met = 980. + 15k
-        upper = p_state.kind.policy.maximum_pressure_factor * met
-        q = [0.001,0.010+0.002k]
-        sun, view = 1.25 + 0.1k, 1.05 + 0.03k
-        detector_noise = fill(5e-5,length(detector))
-        k == 2 && (detector_noise[5:7] .= Inf)
-        input = Dict("wavelength_nm"=>λ,"detector_nm"=>detector,"response"=>R,"solar"=>solar_shape.(solar_grid),
-            "solar_wavelength_nm"=>solar_grid,"pressure_hpa"=>[450.,800.],"temperature_k"=>[254.,281.],
-            "pressure_edges_hpa"=>[200.,600.,met],"dry_air_column"=>[1e24,1.4e24] .* (1 .- q),
-            "prior_vmr/O2"=>fill(0.2095,2),"incident_airmass"=>sun,"viewing_airmass"=>view,
-            "surface_pressure_hpa"=>met,"near_surface_specific_humidity"=>last(q),
-            "prior_upper/pressure"=>upper,"prior_mean/pressure"=>met,"noise_sigma"=>detector_noise)
-        scene = prepare(recipe,Dict("red"=>merge(input,Dict("radiance"=>zeros(length(detector)))));precision)
-        truth = [0.92-0.01k,0.018+0.002k,0.0015]
-        modeled = simulate(scene,truth,[met-200+150k,17.0+k,receding-30k])
-        noisy = modeled .+ 5e-5 .* sin.(1.7 .* eachindex(modeled) .+ k)
-        prepare(recipe,Dict("red"=>merge(input,Dict("radiance"=>noisy)));precision,frame=k,footprint=2,sounding_id=10+k)
-    end
-    return recipe, IStack.SpectralScene[scenes...]
-end
 
 # Reflecting boundary, surface emission path, potassium width and solar velocity
 # use the stacked layer, edge and surface-depth arrays.
@@ -405,4 +279,18 @@ end
     @test IStack.effective_sounding_batch_size((;recipe,sounding_batch_size=64)) == 64
     @test IStack.default_sounding_batch_size(CPU()) == IStack.CPU_SOUNDING_BATCH_SIZE
     @test IStack.default_sounding_batch_size(NVIDIA()) == IStack.NVIDIA_SOUNDING_BATCH_SIZE
+end
+
+@testset "Independent soundings in one batched solve" begin
+    for T in (Float64,Float32)
+        check_stacked_retrieval(CPU();precision=T)
+        check_stacked_streaming(CPU();precision=T)
+        check_first_guess(CPU();precision=T)
+        groups,inputs,alg = stacked_fit_inputs(;precision=T)
+        responses = IdDict{Any,Any}()
+        fits = @inferred IMAPDOAS.stacked_fit(groups,inputs,alg,CPU(),responses;jacobian=AnalyticJacobian())
+        @test eltype(eltype(fits)) |> isconcretetype
+        JET.@test_opt target_modules=(IMAPDOAS,) skip_noncompileable_calls=false IMAPDOAS.stacked_fit(groups,inputs,alg,CPU(),responses;jacobian=AnalyticJacobian())
+    end
+    check_stacked_reflector(CPU())
 end

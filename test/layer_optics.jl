@@ -1,3 +1,5 @@
+using Test, IMAPDOAS
+
 @testset "Archived ABSCO subcolumn optics selection" begin
     job = read_run(joinpath(pkgdir(IMAPDOAS),"examples","spectroscopy","run.toml"))
     @test job.layer_optics isa FullLayerOptics

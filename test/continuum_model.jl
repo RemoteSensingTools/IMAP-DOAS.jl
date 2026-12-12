@@ -1,4 +1,4 @@
-using IMAPDOAS, LinearAlgebra, Test
+using IMAPDOAS, LinearAlgebra, Test, HDF5
 using Statistics: std
 using IMAPDOAS: Legendre, Chebyshev, Monomial, DetectorPolynomial, Polynomial
 
@@ -172,4 +172,9 @@ function check_state_kind_labels()
     @test allunique(labels)
     @test all(label -> occursin(r"^[a-z0-9]+(_[a-z0-9]+)*$",label),labels)
     return nothing
+end
+
+@testset "Continuum model and state kind labels" begin
+    check_continuum_model()
+    check_state_kind_labels()
 end

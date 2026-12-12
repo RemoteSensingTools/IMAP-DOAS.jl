@@ -1,30 +1,5 @@
-# Independently integrate the Gaussian–Lorentzian convolution, then apply a
-# detector response broader than the intrinsic line before fitting it back.
-function width_observation(; prior=9., upper=40., true_width=15.)
-    g, center = 0.002, 770.108
-    λ = collect(center .+ (-0.21:0.001:0.21))
-    detector = λ[26:8:end-25]
-    R = [exp(-0.5*((w-d)/0.012)^2) for d in detector, w in λ]
-    R ./= sum(R;dims=2)
-    solar = @. 1 - 0.4*exp(-((λ-center+0.065)/0.014)^2)
-    z = collect(-8:0.1:8)
-    gaussian_mass = exp.(-z.^2 ./ 2)
-    gaussian_mass ./= sum(gaussian_mass)
-    offsets = (g/sqrt(2log(2))) .* z
-    lorentz = true_width * 0.001
-    profile = [sum(gaussian_mass .* (lorentz/π) ./ ((w-center .- offsets).^2 .+ lorentz^2)) for w in λ]
-    area = 0.001
-    y = R * (0.8 .* solar .+ area .* profile)
-    table = Dict("recipe_version"=>1,
-        "windows"=>Dict("red"=>Dict("range_nm"=>collect(extrema(λ)),"states"=>["width"],
-            "potassium"=>Dict("center_nm"=>center,"gaussian_hwhm_nm"=>g,"lorentz_hwhm_nm"=>0.006,"plane"=>"apparent"))),
-        "states"=>Dict("width"=>Dict("kind"=>"potassium_width","mean"=>prior,"sigma"=>2000.,
-            "upper"=>upper,"lower"=>0.,"step"=>0.05)),
-        "solver"=>Dict("tolerance"=>1e-9,"max_iter"=>40))
-    data = Dict("red"=>Dict("wavelength_nm"=>λ,"detector_nm"=>detector,"response"=>R,
-        "solar"=>solar,"radiance"=>y,"noise_sigma"=>fill(5e-5,length(y))))
-    return table,data
-end
+using Test, IMAPDOAS, LinearAlgebra
+isdefined(@__MODULE__, :stacked_scenes) || include("fixtures.jl")
 
 function check_potassium_width(backend)
     table,data = width_observation()
@@ -174,3 +149,12 @@ end
 const POTASSIUM_OFFSET_AMPLITUDE = 0.012
 # The noise-free fit recovers the injected offset to this relative accuracy.
 const POTASSIUM_OFFSET_RTOL = 1e-4
+
+@testset "Fitted intrinsic potassium linewidth" begin
+    check_potassium_width(CPU())
+    check_dense_covariance_potassium_offset()
+    check_float32_width(CPU())
+    for T in (Float32,Float64)
+        check_screened_width(CPU(),T)
+    end
+end
