@@ -163,8 +163,6 @@ KernelAbstractions.
            atm_wavelength, sun_wavelength, unstretched, delta, τ_surface, irradiance, attenuation, reflected))
 end
 
-scale(::GasScale,x) = x
-scale(::GasLogScale,x) = exp(x)
 fine_order(::BeforeILS, degree) = degree
 fine_order(::AfterILS, degree) = 0
 # Log-radiance fits keep a constant fine-grid column; the continuum follows after the logarithm.
@@ -185,94 +183,3 @@ line_columns(::Nothing) = 0
 line_columns(::PotassiumLine) = 1
 emission_count(w) = emission_columns(linear_emission_plane(w)) + line_columns(w.potassium)
 nlinear(w) = w.degree + 1 + emission_count(w)
-
-kernel_line(::Nothing, ref, T) = nothing
-kernel_line(k::PotassiumLine, ref, T) =
-    PotassiumLine(T(k.center_nm-ref),T(k.gaussian_hwhm_nm),T(k.lorentz_hwhm_nm),k.plane)
-
-"""
-Complex probability function of the potassium Voigt line. The profile and its
-analytic derivatives (`potassium_profile_derivatives`) both use it.
-"""
-const POTASSIUM_CPF = AA.LineShapes.HumlicekWeideman32()
-# √ln2 converts a Gaussian half width to the Voigt argument scale, and
-# √(ln2/π) normalizes the profile to unit area. Both are converted to the
-# working precision at the call, so no Float64 arithmetic reaches a device.
-const SQRT_LN2 = AA.Constants.SQRT_LN2
-const VOIGT_NORMALIZATION = AA.Constants.SQRT_LN2_OVER_SQRT_PI
-
-# The Voigt profile integrates to one in wavelength; its coefficient is radiance × nm.
-@inline function potassium_profile(offset, gaussian, lorentz)
-    ratio = oftype(gaussian,SQRT_LN2) * lorentz / gaussian
-    return AA.LineShapes.voigt(POTASSIUM_CPF,offset,gaussian,ratio)
-end
-@inline potassium_basis(k::PotassiumLine,wavelength,τ,view,lorentz=k.lorentz_hwhm_nm) =
-    potassium_profile(wavelength-k.center_nm,k.gaussian_hwhm_nm,lorentz) * emitted(k.plane,τ,view)
-
-"""
-    StateRow(row) / NoStateRow()
-
-Row of an optional window state (shift, solar wavelength, potassium width,
-relative SIF) in the group state matrix, or its absence. The type carries the
-choice, so the kernels compile only the branch a window uses. `row` is an index
-position and reaches the device as `Int32`.
-"""
-struct StateRow
-    row::Int32
-end
-StateRow(row::Integer) = StateRow(Int32(row))
-struct NoStateRow end
-const OptionalStateRow = Union{StateRow,NoStateRow}
-
-# Detector wavelength shift in nm; zero without a shift state.
-@inline shift_nm(::NoStateRow,state,b,::Type{T}) where T = zero(T)
-@inline shift_nm(r::StateRow,state,b,::Type{T}) where T = pm_to_nm(state[r.row,b],T)
-
-# Solar wavelength and its relative change δ; the unstretched wavelength without a solar state.
-@inline solar_wavelength(::NoStateRow,kind,state,b,unstretched,center) = (unstretched,zero(unstretched))
-@inline function solar_wavelength(r::StateRow,kind,state,b,unstretched,center)
-    delta = solar_wavelength_delta(kind,state[r.row,b])
-    # Preserve a small coordinate through subtraction of the reference wavelength.
-    return muladd(delta,unstretched+center,unstretched), delta
-end
-
-# Lorentz half-width of the potassium line in nm: fixed, or the fitted state in pm.
-@inline lorentz_width(k,::NoStateRow,state,b,::Type{T}) where T = k.lorentz_hwhm_nm
-@inline lorentz_width(k,r::StateRow,state,b,::Type{T}) where T = pm_to_nm(state[r.row,b],T)
-
-"""
-    add_optical_depth(term, τ, i, b, layers) -> τ
-
-Add the vertical optical depth of one window state at fine sample `i` of
-sounding `b` to `τ`. `layers` holds the gas coefficients, the state matrix and
-the reflecting-layer edges, depths and curvatures. Terms that do not change the
-optical depth return `τ`. A new optical-depth state defines a term (see
-`depth_term`) and this method.
-"""
-@inline add_optical_depth(term,τ,i,b,layers) = τ
-@inline add_optical_depth(t::GasTerm,τ,i,b,a) = muladd(at_sounding(a.coefficients,i,t.column,b),a.state[t.position,b],τ)
-@inline add_optical_depth(t::LogGasTerm,τ,i,b,a) = muladd(at_sounding(a.coefficients,i,t.column,b),exp(a.state[t.position,b]),τ)
-# A partial reflecting layer integrates the supplied within-layer quadratic;
-# complete layers contribute their full τ.
-@inline function add_optical_depth(t::PressureTerm,τ,i,b,a)
-    p = a.state[t.position,b]
-    for k in axes(a.layer_depth,2)
-        lower, upper = at_sounding(a.edges,k,b), at_sounding(a.edges,k+1,b)
-        fraction = clamp((p-lower)/(upper-lower),zero(τ),one(τ))
-        layer_depth = at_sounding(a.layer_depth,i,k,b)
-        curvature = at_sounding(a.curvature,i,k,b)
-        τ += fraction * (layer_depth + (fraction-one(τ))*curvature)
-    end
-    return τ
-end
-# Unrolled over the heterogeneous tuple of the window's optical-depth terms.
-@inline add_optical_depths(::Tuple{},τ,i,b,a) = τ
-@inline add_optical_depths(terms::Tuple,τ,i,b,a) =
-    add_optical_depths(Base.tail(terms),add_optical_depth(first(terms),τ,i,b,a),i,b,a)
-
-# τ is a dimensionless vertical optical depth: the fixed depth plus one
-# contribution per optical-depth term of the window.
-@kernel function optical_layers!(depth, fixed, coefficients, state, terms, edges, layer_depth, curvature)
-    i,b = @index(Global,NTuple)
-    depth[i,b] = add_optical_depths(terms,at_sounding(fixed,i,b),i,b,(; coefficients, state, edges, layer_depth, curvature))
-end

@@ -93,7 +93,11 @@ include("io/prepared_scenes.jl")
 
 # Radiance, derivatives and inversion
 include("forward_model/state_terms.jl")
+include("forward_model/optical_depth.jl")
+include("forward_model/wavelength_frames.jl")
+include("forward_model/potassium_line.jl")
 include("forward_model/radiance.jl")
+include("forward_model/instrument_response.jl")
 include("forward_model/window_design.jl")
 include("forward_model/group_design.jl")
 include("jacobians/selection.jl")
