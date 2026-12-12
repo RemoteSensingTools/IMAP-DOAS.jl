@@ -632,7 +632,7 @@ Screen a completed fit for apparent K I emission at `parameters.center_nm`
 (770.108 vacuum nm). `rows` select window `w` in the fit spectra and `k` is its
 measurement column. Area is signed and in fit radiance units times nm. Use the
 original detector noise and radiance residual, including for log-radiance
-fits. This is a residual diagnostic with a bank of apparent line widths and a
+fits. This is a residual diagnostic with a bank of intrinsic line widths and a
 local baseline, conditional on the completed fit. The fitted state and scene's
 fire flag are unmodified.
 

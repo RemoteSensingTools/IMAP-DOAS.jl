@@ -38,7 +38,9 @@ Integrate each pixel's tabulated line shape with a dedicated CUDA kernel
 (`backend = "cuda_footprint"`). It needs a cached native Float32 response whose
 rows each cover one contiguous run of fine samples. Native responses are
 cached only when soundings are fitted in batches (`sounding_batch_size` > 1),
-so a run with batch size 1 uses the sparse product throughout. Any other
+so a run with batch size 1 uses the sparse product throughout. So does a
+recipe with walking priors, whose soundings are fitted one at a time whatever
+`sounding_batch_size` says. Any other
 response uses the sparse product instead, and the product attributes count
 both (see `detector_convolution_counts`).
 """
