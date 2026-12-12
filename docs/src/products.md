@@ -189,9 +189,12 @@ from local north, checked against the solar position), `land_fraction`
 `OCO_OPERATION_MODES`; `GL` and `ND` are the ordinary science modes). For converted L1B files with a character
 axis, the writer decodes each sounding code and uses the validated granule
 code when the sounding entry is undecodable. That code is only a guess for
-such a sounding (wrong where the entry was a target, calibration or
-transition sounding), so `operation_mode_substituted` is 1 for each of them
-and 0 otherwise; filter on it to keep only soundings with their own mode. The
+such a sounding (wrong wherever the sounding's own mode differs from the
+granule's), so `operation_mode_substituted` is 1 for each of them and 0
+otherwise; filter on it to keep only soundings with their own mode. The mode
+affects only the `operation_mode` label and which sampled spectra are kept
+(a special mode sets the `selection_reason` mask 8 and keeps the spectrum); the
+retrieval, the geometry and the air mass do not use it. The
 global attribute `l1b_operation_mode_substituted_soundings` counts those
 soundings in the input L1B granule (0 when every entry decoded). The L1B orders the footprint vertices by instrument corner, so their handedness
 on the ground flips when the nadir-mode yaw passes −90° and the slit turns

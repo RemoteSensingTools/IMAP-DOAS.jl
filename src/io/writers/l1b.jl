@@ -90,9 +90,11 @@ granule's rather than its own. The product writes the marks per sounding
 (`operation_mode_substituted`) and their number
 (`l1b_operation_mode_substituted_soundings`), so the replacement is never
 silent. The granule mode is only a guess for such a sounding: it is wrong
-wherever the undecodable entry was a target, calibration or transition
-sounding inside the granule. `modes` and `substituted` are `nothing` without
-the dataset.
+wherever the sounding's own mode differs from the granule's. The mode affects
+only the `operation_mode` label and which sampled spectra are kept
+(`special_mode`, mask 8 of `selection_reason`); the retrieval,
+the geometry and the air mass do not use it. `modes` and `substituted` are
+`nothing` without the dataset.
 """
 function read_operation_mode(file, sounding_shape, path, absent)
     dataset = "SoundingGeometry/sounding_operation_mode"
