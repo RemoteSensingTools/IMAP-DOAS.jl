@@ -51,7 +51,11 @@ Write the unit-amplitude emission column of fine sample `i`, sounding `b`:
 
 `shape` is the tabulated spectral shape of the emission (SIF) at the
 terrestrial wavelength and `emitted` its transmission to the sensor. The fitted
-amplitude multiplies this column, so it has the radiance units of the fit.
+amplitude multiplies this column, so it has the radiance units of the fit: the
+scene radiance divided by `radiance_scale_photons`. For native OCO that scale is
+the L1B band continuum in photons s⁻¹ m⁻² sr⁻¹ µm⁻¹ (`native_window_input` in
+ext/oco/windows.jl), so the amplitude is a fraction of the continuum; the
+product's `sif_amplitude` times `radiance_scale_photons` is photon radiance.
 Nothing is written without emission.
 """
 @inline function emission_basis!(plane,basis,i,b,order,interpolant,emission_grid,emission_shape,(k,f),τ_surface,view_path)
