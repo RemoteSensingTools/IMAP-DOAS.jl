@@ -164,8 +164,23 @@ scale(::GasScale,x) = x
 scale(::GasLogScale,x) = exp(x)
 fine_order(::BeforeILS, degree) = degree
 fine_order(::AfterILS, degree) = 0
-linear_emission(w) = w.fit_space isa RadianceSpace && !(w.emission isa NoEmission)
-emission_count(w) = linear_emission(w) + !isnothing(w.potassium)
+# Log-radiance fits keep a constant fine-grid column; the continuum follows after the logarithm.
+fine_order(::RadianceSpace, continuum, degree) = fine_order(continuum, degree)
+fine_order(::LogRadianceSpace, continuum, degree) = 0
+
+"""
+Emission plane of a window's linear emission column: its emission in radiance
+space, none in log-radiance space, where SIF enters as the relative offset state.
+"""
+linear_emission_plane(w) = linear_emission_plane(w.fit_space,w.emission)
+linear_emission_plane(::RadianceSpace,emission) = emission
+linear_emission_plane(::LogRadianceSpace,emission) = NoEmission()
+# Linear columns of an emission plane and of an optional potassium line.
+emission_columns(::NoEmission) = 0
+emission_columns(::Union{ApparentSIF,SurfaceSIF}) = 1
+line_columns(::Nothing) = 0
+line_columns(::PotassiumLine) = 1
+emission_count(w) = emission_columns(linear_emission_plane(w)) + line_columns(w.potassium)
 nlinear(w) = w.degree + 1 + emission_count(w)
 
 kernel_line(::Nothing, ref, T) = nothing

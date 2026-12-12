@@ -83,7 +83,9 @@ To add a state, start with its physical units, prior coordinate, and derivative.
 
 ## Where each choice is made
 
-Behaviour is selected by the type of a component, never by a flag or a label. Each decision has one generic function whose methods sit next to each other, so reading that function shows every option. Labels (TOML strings, product attributes) are converted at the file boundary only.
+The decisions in the table below are selected by the type of a component, not by a flag or a label. Each has one generic function whose methods sit next to each other, so reading that function shows every option. Labels (TOML strings, product attributes) are converted at the file boundary only.
+
+The rest of the code base does not yet follow this rule everywhere. Apart from argument validation (`x isa T || throw(...)`) and error handling, older code still branches on `isa` or `isnothing`, mainly: the kind of a state in [components.jl](../src/model/components.jl), [fit.jl](../src/retrieval/fit.jl), [fit_space.jl](../src/retrieval/fit_space.jl) and [solar.jl](../src/spectroscopy/solar.jl); optional inputs held as `nothing` (spike EOF diagnostics, a detector pixel map, a broadener, a previous fit) in the readers, the potassium detection, the product writers and the diagnostics; spectroscopy provider types in [windows.jl](../ext/oco/windows.jl) and [run_metadata.jl](../src/io/run_metadata.jl); the `affine_offset` field of a group design; and, in `native_detector` ([windows.jl](../ext/oco/windows.jl)), the `cache_instrument_response` switch with its instrument check. Convert such a branch to dispatch when you change it.
 
 | Decision | Types | Generic function and file |
 | --- | --- | --- |
@@ -95,6 +97,8 @@ Behaviour is selected by the type of a component, never by a flag or a label. Ea
 | Who may overwrite a provider's cross sections | `CallerOwnsSections`, `ProviderOwnsSections` | `section_ownership` in [cross_sections.jl](../src/spectroscopy/cross_sections.jl); `float32_depth_storage` in [layer_optical_depth.jl](../src/spectroscopy/layer_optical_depth.jl) |
 | Residual screen of a run | `NoEmissionScreen`, `PotassiumResidualScreen` | `screen_cache` in [quick_potassium.jl](../src/retrieval/quick_potassium.jl); `screen_product` in [sounding_products.jl](../src/diagnostics/sounding_products.jl); `screen_provenance!` in [run_metadata.jl](../src/io/run_metadata.jl); `screen_columns` in [columns.jl](../src/io/writers/columns.jl) |
 | Outcome of the K I screen | `PotassiumInsufficientData`, `PotassiumNotDetected`, `PotassiumWeakCandidate`, `PotassiumCandidate` | `status_label`, `status_rank`, `emission_flag` in [quick_potassium.jl](../src/retrieval/quick_potassium.jl) |
+| Fit space of a window | `RadianceSpace`, `LogRadianceSpace` | `fine_order`, `linear_emission_plane` in [radiance.jl](../src/forward_model/radiance.jl); `detector_work`, `detector_basis!`, `affine_fit_space` in [window_design.jl](../src/forward_model/window_design.jl); `detector_radiance` in [fit_space.jl](../src/retrieval/fit_space.jl) |
+| Shared native responses and preparation workers | `CPU`, `NVIDIA` | `shares_responses`, `default_preparation_workers` in [IMAPDOASInstrumentOperatorExt.jl](../ext/IMAPDOASInstrumentOperatorExt.jl); `cached_native_response` in [windows.jl](../ext/oco/windows.jl) |
 | Scratch memory per preparation worker | `BatchedLayerOptics` or other layer optics | `preparation_slots` in [IMAPDOASInstrumentOperatorExt.jl](../ext/IMAPDOASInstrumentOperatorExt.jl) |
 
 Science thresholds live in TOML with a typed parameter struct that documents every value (`PotassiumScreenParameters`). Technical constants (kernel launch shapes, numerical tolerances) are named in [constants.jl](../src/numerics/constants.jl) with one line of justification each.

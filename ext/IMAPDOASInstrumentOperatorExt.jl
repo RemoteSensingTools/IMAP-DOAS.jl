@@ -113,6 +113,30 @@ function deliver_in_order(deliver, start_job, slots, workers)
 end
 
 """
+    shares_responses(backend, chunk) -> Bool
+
+Whether a run's soundings share one read-only response per footprint and
+window: always on the CPU, which prepares the operator once; on CUDA only
+when soundings are fitted in chunks (`chunk` is not `nothing`), which share
+one device copy. CUDA soundings fitted one at a time upload their own.
+"""
+shares_responses(::I.CPU,chunk) = true
+shares_responses(::I.NVIDIA,chunk) = true
+shares_responses(::I.NVIDIA,::Nothing) = false
+
+"""
+    default_preparation_workers(backend, chunk, threads)
+
+Scene-preparation tasks when the input does not set `oco.workers`: every
+thread on the CPU; on CUDA without chunks one, because each worker also fits
+its own scene; with chunks, workers only prepare scenes, within the bounded
+default `NVIDIA_PREPARATION_WORKERS`.
+"""
+default_preparation_workers(::I.CPU,chunk,threads) = threads
+default_preparation_workers(::I.NVIDIA,::Nothing,threads) = 1
+default_preparation_workers(::I.NVIDIA,chunk,threads) = I.NVIDIA_PREPARATION_WORKERS
+
+"""
     preparation_slots(layer_optics, sources, workers)
 
 Prepared sources for each of `workers` scene-preparation tasks. Batched layer
@@ -159,11 +183,11 @@ function I.visit_native_scenes(f, run, input::I.OCOInput; worker=_ -> identity,m
                                                   run.precision,run.float32_table_nodes),
             :load_sources)
         # Chunked fits share one device copy of each footprint response.
-        reuse_response = cache_instrument_response && native && (run.backend isa I.CPU || !isnothing(chunk))
+        reuse_response = cache_instrument_response && native && shares_responses(run.backend,chunk)
         cache = native_detector_cache(run.precision,Val(reuse_response))
         metadata = map(w -> native_window_metadata(recipe,input,w;typed_gas_maps=true),recipe.windows)
         check_native_coverage(recipe,input,orbit,frames,footprints,cache,sources,metadata,run.precision;
-                              cache_instrument_response=reuse_response,measure,cpu_operator=run.backend isa I.CPU)
+                              cache_instrument_response=reuse_response,measure,run.backend)
         selected_bands = Dict{Int,Vector{Int}}()
         function read_inputs(fp,frame)
             id, flag = orbit.ids[fp,frame], native_quality(orbit,fp,frame)
@@ -181,7 +205,7 @@ function I.visit_native_scenes(f, run, input::I.OCOInput; worker=_ -> identity,m
                 obs = native_coordinates(orbit,fp,frame)
                 windows = native_windows(recipe,input,orbit,obs,cache,metadata;
                     precision=run.precision,cache_instrument_response=reuse_response,measure,
-                    cpu_operator=run.backend isa I.CPU)
+                    run.backend)
                 (;windows,frame,fp,id,flag,is_fire)
             catch err
                 err isa I.InvalidSounding || rethrow()
@@ -203,9 +227,7 @@ function I.visit_native_scenes(f, run, input::I.OCOInput; worker=_ -> identity,m
         # per footprint. Chunks are fitted, and remembered, by one task.
         process = Dict(fp => worker(fp) for fp in footprints)
         threads = Threads.nthreads(:default)
-        # Without chunks, each CUDA worker also fits its own scene. With chunks,
-        # CUDA workers only prepare scenes, within a bounded default.
-        default_workers = run.backend isa I.CPU ? threads : isnothing(chunk) ? 1 : I.NVIDIA_PREPARATION_WORKERS
+        default_workers = default_preparation_workers(run.backend,chunk,threads)
         workers = min(threads, something(input.workers, default_workers))
         if isnothing(chunk) && I.sequential_footprints(recipe)
             allunique(footprints) || throw(ArgumentError("footprints must be distinct"))

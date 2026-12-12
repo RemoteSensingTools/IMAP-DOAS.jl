@@ -18,13 +18,18 @@ continuum polynomial orders, the linear emission amplitude, the potassium
 line area and the detector offsets. Each term has its `name`, the product
 label of its `kind` and the `window` that owns it.
 """
+emission_terms(::NoEmission,id) = ()
+emission_terms(plane,id) = ((name="$id.sif",kind="emission",window=id),)
+line_terms(::Nothing,id) = ()
+line_terms(::PotassiumLine,id) = ((name="$id.potassium_area",kind="potassium_area",window=id),)
+
 function linear_terms(group)
     terms = @NamedTuple{name::String,kind::String,window::String}[]
     for w in group
         id = w.w.id
         append!(terms,[(name="$id.P$k",kind="continuum_polynomial",window=id) for k in 0:w.w.degree])
-        linear_emission(w.w) && push!(terms,(name="$id.sif",kind="emission",window=id))
-        isnothing(w.w.potassium) || push!(terms,(name="$id.potassium_area",kind="potassium_area",window=id))
+        append!(terms,emission_terms(linear_emission_plane(w.w),id))
+        append!(terms,line_terms(w.w.potassium,id))
         append!(terms,((name="$id.$(offset.id)",kind="detector_offset",window=id) for offset in w.w.detector_offsets))
     end
     return terms
@@ -49,16 +54,20 @@ detector_offset_shapes(group,backend) = map(group) do w
     to_backend(backend,eltype(w.d)[shape_at(o.shape,d) for d in w.detector_nm, o in w.w.detector_offsets])
 end
 
+# Write a window's detector offset columns after column `c`; return their number.
+write_detector_offsets!(D,::Nothing,r,n,c) = 0
+function write_detector_offsets!(D,offset,r,n,c)
+    nterms = size(offset,2)
+    @views D[r+1:r+n,c+1:c+nterms,:] .= reshape(offset,n,nterms,1)
+    return nterms
+end
+
 # Write one window's detector basis, detector offsets and affine offset to the
 # group design at row offset `r` and column offset `c`; return the next column.
 function write_block!(D,block,offset,design,θ,r,c,affine_offset)
     n,p,_ = size(block)
     @views D[r+1:r+n,c+1:c+p,:] .= block
-    if !isnothing(offset)
-        nterms = size(offset,2)
-        @views D[r+1:r+n,c+p+1:c+p+nterms,:] .= reshape(offset,n,nterms,1)
-        p += nterms
-    end
+    p += write_detector_offsets!(D,offset,r,n,c+p)
     if affine_offset
         affine_offset!(view(D,r+1:r+n,size(D,2),:),design,θ)
     end
@@ -106,9 +115,7 @@ function simulate(scene::SpectralScene,coefficients,state;group=1,sounding=1)
     r = 0
     for window in windows
         n = length(window.d)
-        if window.w.fit_space isa LogRadianceSpace
-            @views modeled[r+1:r+n] .= exp.(modeled[r+1:r+n])
-        end
+        @views modeled[r+1:r+n] .= detector_radiance(window.w.fit_space,modeled[r+1:r+n])
         r += n
     end
     modeled

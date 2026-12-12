@@ -94,7 +94,7 @@ function native_band_number(window, read_band, bands)
 end
 
 function native_detector(window, input, read_band, bands, footprint,precision;
-                         cache_instrument_response=false,measure=I.unmeasured,cpu_operator=true)
+                         cache_instrument_response=false,measure=I.unmeasured,backend=I.CPU())
     lo,hi = window.range_nm
     number = native_band_number(window,read_band,bands)
     b = read_band(number)
@@ -125,20 +125,28 @@ function native_detector(window, input, read_band, bands, footprint,precision;
     wavelength = collect(first_bin:last_bin) .* step
     op = IO.prepare_compact_ils(wavelength, detector_nm, ils, delta)
     normalized = I.NormalizedILS(precision.(I.response_matrix(op)))
-    response = if cache_instrument_response && window.instrument isa Union{I.PreparedResponse,I.MeasuredResponse} && !cpu_operator
-        # A device backend convolves with its own copy of the matrix.
-        I.CachedNativeResponse(normalized.matrix,normalized.matrix)
-    elseif cache_instrument_response && window.instrument isa Union{I.PreparedResponse,I.MeasuredResponse}
-        measure(:prepare_instrument_operator) do
-            ref = sum(window.range_nm)/2
-            λ, d = precision.(wavelength .- ref), precision.(detector_nm .- ref)
-            ready = I.backend_response(I.CPU(),window.instrument,normalized.matrix,λ,d)
-            I.CachedNativeResponse(normalized.matrix,ready)
-        end
-    else
-        normalized
-    end
+    response = cache_instrument_response && window.instrument isa Union{I.PreparedResponse,I.MeasuredResponse} ?
+        cached_native_response(backend,window,normalized,wavelength,detector_nm,precision,measure) : normalized
     return (; number, pixels, fixed_detector_pixels=!isnothing(mapped), detector_nm, wavelength, response)
+end
+
+"""
+    cached_native_response(backend, window, normalized, wavelength, detector_nm, precision, measure)
+
+The read-only response of one footprint and window that the run's soundings
+share. A device backend convolves with its own copy of the matrix, made by
+`backend_response` when a design first uses it; the CPU convolves with the
+operator prepared here once.
+"""
+cached_native_response(backend,window,normalized,wavelength,detector_nm,precision,measure) =
+    I.CachedNativeResponse(normalized.matrix,normalized.matrix)
+function cached_native_response(::I.CPU,window,normalized,wavelength,detector_nm,precision,measure)
+    measure(:prepare_instrument_operator) do
+        ref = sum(window.range_nm)/2
+        λ, d = precision.(wavelength .- ref), precision.(detector_nm .- ref)
+        ready = I.backend_response(I.CPU(),window.instrument,normalized.matrix,λ,d)
+        I.CachedNativeResponse(normalized.matrix,ready)
+    end
 end
 
 # The archived early-A-band SIF window used nominal noise on spatial-flagged pixels.
@@ -300,14 +308,14 @@ that is too narrow is then a configuration error at the start of the run,
 not a failure part way through an orbit.
 """
 function check_native_coverage(recipe,input,orbit,frames,footprints,cache,sources,metadata,precision;
-                               cache_instrument_response,measure,cpu_operator)
+                               cache_instrument_response,measure,backend)
     for fp in footprints
         doppler = native_doppler_bounds(orbit.variables.geometry.spacecraft_velocity,fp,frames)
         isnothing(doppler) && continue
         for (window,window_metadata) in zip(recipe.windows,metadata)
             detector = get!(cache,(fp,window.id)) do
                 native_detector(window,input,b->native_calibration(orbit,b,fp),native_bands(orbit),fp,precision;
-                                cache_instrument_response,measure,cpu_operator)
+                                cache_instrument_response,measure,backend)
             end
             bounds = native_gas_bounds(recipe,input,window,window_metadata.states,detector.wavelength,doppler,precision)
             I.check_window_coverage(sources,window,window_metadata.states,collect(bounds))
@@ -428,7 +436,7 @@ function normalize_native_atmosphere(a)
 end
 
 function native_windows(recipe,input,orbit::NativeOCOOrbit,obs,cache,metadata;
-                        precision=Float64,cache_instrument_response=false,measure=I.unmeasured,cpu_operator=true)
+                        precision=Float64,cache_instrument_response=false,measure=I.unmeasured,backend=I.CPU())
     fp,frame = obs.footprint,obs.frame
     F = eltype(orbit.variables.ils.flags)
     sound_bands = Dict{Int,NativeBand{F}}()
@@ -437,13 +445,13 @@ function native_windows(recipe,input,orbit::NativeOCOOrbit,obs,cache,metadata;
         bands=native_bands(orbit),calibration_reader=b->native_calibration(orbit,b,fp),
         observation_reader=b->native_profile(orbit,fp,frame;band=b,atmosphere=input.atmosphere),
         precision,cache_instrument_response,measure,sound_bands,atmospheres,
-        build_atmosphere=normalize_native_atmosphere,metadata,cpu_operator)
+        build_atmosphere=normalize_native_atmosphere,metadata,backend)
 end
 
 """Build per-window inputs for one OCO sounding. The cache is local to this orbit/recipe."""
 function native_windows(recipe, input, obs, band_reader, cache; bands=1:3,
                         calibration_reader=band_reader, observation_reader=(_ -> obs),precision=Float64,
-                        cache_instrument_response=false,measure=I.unmeasured,cpu_operator=true,
+                        cache_instrument_response=false,measure=I.unmeasured,backend=I.CPU(),
                         sound_bands=Dict{Int,Any}(),atmospheres=Dict{Int,NamedTuple}(),
                         build_atmosphere=identity,
                         metadata=map(w -> native_window_metadata(recipe,input,w),recipe.windows))
@@ -453,7 +461,7 @@ function native_windows(recipe, input, obs, band_reader, cache; bands=1:3,
     return map(recipe.windows,metadata) do window,window_metadata
         detector = get!(cache, (obs.footprint, window.id)) do
             native_detector(window,input,calibration_reader,bands,obs.footprint,precision;
-                            cache_instrument_response,measure,cpu_operator)
+                            cache_instrument_response,measure,backend)
         end
         # The archive integrates one atmosphere using the Met band-mean surface pressure.
         atmosphere_key = input.atmosphere isa I.ArchivedOCOAtmosphere ? 0 : detector.number

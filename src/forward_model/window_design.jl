@@ -54,6 +54,13 @@ window_design(w,ids,backend,cols) = window_design(w.transport,w,ids,backend,cols
 window_design(::NonScattering,w,ids,backend,cols) =
     nonscattering_design(w,ids,backend,design_response(backend,w),sounding_arrays(w,backend,cols),length(cols))
 
+# A separately prepared surface column exists only under a fitted reflector
+# (`surface_depth`); without one the design holds `nothing`.
+optional_column(put,::Nothing) = nothing
+optional_column(put,column) = put(column)
+stacked_surface_column(::Nothing,ws,T,put) = nothing
+stacked_surface_column(surface,ws,T,put) = put(stack_columns(T,[v.surface_optical_depth for v in ws]))
+
 # These inputs follow each sounding's atmosphere, geometry and solar Doppler
 # shift. Columns of one prepared window share its atmosphere and spectral grids.
 function sounding_arrays(w,backend,cols)
@@ -61,7 +68,7 @@ function sounding_arrays(w,backend,cols)
     surface_optical_depth = get(w,:surface_optical_depth,nothing)
     return (; abs_wl=put(w.abs_wl), abs_len=nothing, solar_wl=put(w.solar_wl), solar=put(w.solar), solar_len=nothing,
               fixed=put(w.fixed), coeff=put(w.coefficients),
-              surface_optical_depth=isnothing(surface_optical_depth) ? nothing : put(surface_optical_depth),
+              surface_optical_depth=optional_column(put,surface_optical_depth),
               edges=put(w.edges), tot=put(w.pressure_depth), quad=put(w.curvature),
               sun=put(w.sun), view=put(w.view), tel=put(w.tel), sol=put(w.sol), toff=put(w.tel_offset), soff=put(w.sol_offset),
               cols=put(collect(cols)))
@@ -100,7 +107,7 @@ function stacked_sounding_arrays(ws::AbstractVector,backend)
     return (; abs_wl=put(stack_columns(T,[v.abs_wl for v in ws])), abs_len=put([length(v.abs_wl) for v in ws]),
               solar_wl=put(stack_columns(T,[v.solar_wl for v in ws])), solar=put(stack_columns(T,[v.solar for v in ws])),
               solar_len=put([length(v.solar_wl) for v in ws]), fixed, coeff,
-              surface_optical_depth=isnothing(surface) ? nothing : put(stack_columns(T,[v.surface_optical_depth for v in ws])),
+              surface_optical_depth=stacked_surface_column(surface,ws,T,put),
               # Without a reflecting boundary these have zero layers per sounding.
               edges=put(stack_columns(T,[v.edges for v in ws])),
               tot=put(stack_layers(T,[v.pressure_depth for v in ws],nabs)),
@@ -146,25 +153,39 @@ function nonscattering_design(w,ids,backend,response,sounding,nsounding)
     # Both matrix views share their underlying buffers with the 3-D kernel layout.
     b = nsounding
     p = nlinear(w.w)
-    order = fit_space isa LogRadianceSpace ? 0 : fine_order(w.w.continuum,w.w.degree)
+    order = fine_order(fit_space,w.w.continuum,w.w.degree)
     sources = order + 1 + emission_count(w.w)
     depth = similar(arrays.λ, size(arrays.abs_wl,1), b)
     fine = similar(arrays.λ, length(arrays.λ), sources, b)
     convolved = similar(arrays.λ, length(w.d), sources, b)
-    detector = fit_space isa RadianceSpace && w.w.continuum isa BeforeILS ?
-               convolved : similar(arrays.λ,length(w.d),p,b)
-    if fit_space isa LogRadianceSpace
-        detector .= reshape(arrays.post,size(arrays.post)...,1)
-    end
+    detector = detector_work(fit_space,w.w.continuum,convolved,arrays.post,p)
     work = (; depth, fine, convolved, detector, fine_matrix=reshape(fine, length(w.λ), sources*b),
             convolved_matrix=reshape(convolved, length(w.d), sources*b))
-    plane = linear_emission(w.w) ? w.w.emission : NoEmission()
+    plane = linear_emission_plane(w.w)
     solar_kind = solar_wavelength_kind(w.states...)
     row(K) = optional_state_row(K,w.states,pos)
     WindowDesign(arrays,work,length(ids),w.w.polynomial.basis,order,window_terms(depth_term,w.states,pos),
                  row(Shift),row(SolarWavelengthState),solar_kind,row(PotassiumWidth),row(RelativeSIF),
                  eltype(w.λ)(w.ref),half,w.w.continuum,plane,kernel_line(w.w.potassium,w.ref,eltype(w.λ)),fit_space,
                  scheme,interpolant_workspace(scheme,depth))
+end
+
+"""
+    detector_work(fit_space, continuum, convolved, post, p)
+
+Detector basis of a design (detector × linear coefficient × sounding). A
+radiance fit with the continuum on the fine grid uses the convolved columns
+themselves. A continuum applied after the line shape needs its own array,
+filled by `detector_basis!` at each evaluation; a log-radiance fit fills it
+once with the continuum basis `post`, which does not change.
+"""
+detector_work(::RadianceSpace,::BeforeILS,convolved,post,p) = convolved
+detector_work(::RadianceSpace,::AfterILS,convolved,post,p) =
+    similar(convolved,size(convolved,1),p,size(convolved,3))
+function detector_work(::LogRadianceSpace,continuum,convolved,post,p)
+    detector = similar(convolved,size(convolved,1),p,size(convolved,3))
+    detector .= reshape(post,size(post)...,1)
+    return detector
 end
 
 """
@@ -203,18 +224,6 @@ design_response(backend,w) = counted_response!(backend,design_response(backend,w
 design_response(backend,instrument,R,λ,d) = backend_response(backend,instrument,R,λ,d)
 
 """
-    convolve_response!(out, R, spectra[, trial, nsources])
-
-Integrate fine-grid spectra over the instrument line shape:
-`out[pixel,c] = Σₖ R[pixel,k] · spectra[k,c]`, with `R` the response operator
-returned by `backend_response` (detector pixel × fine sample, rows of unit
-sum, so `out` keeps the radiance units of `spectra`). An operator that can
-skip the settled soundings of a line search adds the five-argument method.
-"""
-convolve_response!(out,R,spectra) = mul!(out,R,spectra)
-convolve_response!(out,R,spectra,trial,nsources) = convolve_response!(out,R,spectra)
-
-"""
     ConvolutionTally()
 
 Number of device response operators built during one run, by the label
@@ -244,6 +253,18 @@ function counted_response!(tally::ConvolutionTally,::NVIDIA,operator)
     return operator
 end
 
+"""
+    convolve_response!(out, R, spectra[, trial, nsources])
+
+Integrate fine-grid spectra over the instrument line shape:
+`out[pixel,c] = Σₖ R[pixel,k] · spectra[k,c]`, with `R` the response operator
+returned by `backend_response` (detector pixel × fine sample, rows of unit
+sum, so `out` keeps the radiance units of `spectra`). An operator that can
+skip the settled soundings of a line search adds the five-argument method.
+"""
+convolve_response!(out,R,spectra) = mul!(out,R,spectra)
+convolve_response!(out,R,spectra,trial,nsources) = convolve_response!(out,R,spectra)
+
 function window_design(transport::PreparedTransport,w,ids,backend,cols)
     T = eltype(w.λ)
     half = T((w.w.range_nm[2]-w.w.range_nm[1])/2)
@@ -261,7 +282,8 @@ function window_design(transport::PreparedTransport,w,ids,backend,cols)
     fine = similar(λ,nfine,ncolumns,nsounding)
     convolved = similar(λ,ndetector,ncolumns,nsounding)
     responses = view(convolved,:,1:ncolumns-1,:)
-    detector = w.w.continuum isa BeforeILS ? responses : similar(λ,ndetector,nlinear(w.w),nsounding)
+    # Transport models fit radiance, never its logarithm.
+    detector = detector_work(RadianceSpace(),w.w.continuum,responses,nothing,nlinear(w.w))
     work = (; fine, convolved=responses, detector, offset=view(convolved,:,ncolumns,:),
             fine_matrix=reshape(fine,nfine,ncolumns*nsounding),
             convolved_matrix=reshape(convolved,ndetector,ncolumns*nsounding))
@@ -339,4 +361,16 @@ offset_radiance(reflected,r::StateRow,state) = Base.broadcasted(+,reflected,view
 affine_offset!(out,design::WindowDesign,state) = affine_offset!(out,design,state,design.fit_space)
 affine_offset!(out,design::TransportWindowDesign,state) = (out .= design.work.offset)
 
-requires_affine(w) = w.transport isa PreparedTransport || w.w.fit_space isa LogRadianceSpace
+"""
+    requires_affine(w) -> Bool
+
+Whether a prepared window's design carries an affine detector offset: a
+prepared radiative-transfer model's offset column, or the log of the
+reflected radiance plus the relative SIF offset in log-radiance space
+(`affine_offset!`).
+"""
+requires_affine(w) = affine_transport(w.transport) || affine_fit_space(w.w.fit_space)
+affine_transport(::NonScattering) = false
+affine_transport(::PreparedTransport) = true
+affine_fit_space(::RadianceSpace) = false
+affine_fit_space(::LogRadianceSpace) = true
