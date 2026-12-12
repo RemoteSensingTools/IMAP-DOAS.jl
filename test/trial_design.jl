@@ -21,10 +21,12 @@ function IJac.convolve_response!(out,R::TrialRecordingResponse,spectra,trial,nso
     return IJac.convolve_response!(out,R.response,spectra)
 end
 
-"""The window design with its response operator replaced by `response`."""
+"""The window design with its response operator replaced by `response`; every other field is kept by name."""
 function with_response(design::IJac.WindowDesign,response)
-    fields = ntuple(i -> getfield(design,i),fieldcount(typeof(design)))
-    return IJac.WindowDesign(merge(design.arrays,(; R=response)),Base.tail(fields)...)
+    fields = map(fieldnames(typeof(design))) do name
+        name === :arrays ? merge(design.arrays,(; R=response)) : getfield(design,name)
+    end
+    return IJac.WindowDesign(fields...)
 end
 
 """A line-search trial in which sounding `b` is active and unaccepted only where `evaluated[b]`."""

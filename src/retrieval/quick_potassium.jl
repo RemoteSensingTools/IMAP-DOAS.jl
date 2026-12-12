@@ -56,8 +56,9 @@ Detector support
 - `min_flank_pixels` (pixels per side; 2): fewest usable flank pixels on each
   side for a baseline slope that is not an extrapolation.
 - `min_detector_pixels` (pixels; 7): fewest detector pixels of a window for it
-  to be screened: one more than the two flank pixels per side and two core
-  pixels required below, so the three fitted terms leave residual freedom.
+  to be screened: at least one more than `min_flank_pixels` on each side plus
+  `min_core_pixels`, so the three fitted terms leave residual freedom. The
+  constructor rejects a smaller value.
 - `core_sensitivity_fraction` (fraction; 0.25): a pixel above the template's
   half maximum counts as line core if its sensitivity (template divided by
   noise) is at least this fraction of the most sensitive core pixel.
@@ -133,8 +134,18 @@ function PotassiumScreenParameters(table::AbstractDict, path="potassium_quick")
     parameters.weak_min_snr <= parameters.min_snr &&
         parameters.weak_min_leave_one_out_snr <= parameters.min_leave_one_out_snr ||
         throw(ArgumentError("$path: weak thresholds must not exceed the candidate thresholds"))
+    # Flank pixels on both sides of the line, the core pixels, and one pixel of residual freedom.
+    supported = 2*parameters.min_flank_pixels + parameters.min_core_pixels + 1
+    parameters.min_detector_pixels >= supported ||
+        throw(ArgumentError("$path.min_detector_pixels must be at least $supported (2 min_flank_pixels + min_core_pixels + 1)"))
     return parameters
 end
+
+# Parameters compare and hash by value, so two runs with the same settings carry equal screens.
+Base.:(==)(a::PotassiumScreenParameters,b::PotassiumScreenParameters) =
+    all(name -> getfield(a,name) == getfield(b,name),fieldnames(PotassiumScreenParameters))
+Base.hash(p::PotassiumScreenParameters,h::UInt) =
+    foldl((h,name) -> hash(getfield(p,name),h),fieldnames(PotassiumScreenParameters);init=hash(PotassiumScreenParameters,h))
 
 """The complete default table of the quick screen: `[quick]` and the shared Lorentz half widths."""
 const POTASSIUM_SCREEN_DEFAULT_TABLE =
@@ -164,6 +175,8 @@ struct PotassiumResidualScreen <: EmissionScreen
     parameters::PotassiumScreenParameters
 end
 PotassiumResidualScreen() = PotassiumResidualScreen(DEFAULT_POTASSIUM_SCREEN_PARAMETERS)
+Base.:(==)(a::PotassiumResidualScreen,b::PotassiumResidualScreen) = a.parameters == b.parameters
+Base.hash(s::PotassiumResidualScreen,h::UInt) = hash(s.parameters,hash(PotassiumResidualScreen,h))
 
 #### Outcomes
 

@@ -138,9 +138,18 @@ end
                 Dict("min_core_pixels"=>0),Dict("min_core_pixels"=>2.5),Dict("flank_fraction"=>1.5),
                 Dict("lorentz_hwhm_pm"=>Float64[]),Dict("lorentz_hwhm_pm"=>[10.0,10.0]),Dict("lorentz_hwhm_pm"=>10.0),
                 Dict("lorentz_hwhm_nm"=>[0.01]),
-                Dict("weak_min_snr"=>7.0),Dict("weak_min_leave_one_out_snr"=>3.0))
+                Dict("weak_min_snr"=>7.0),Dict("weak_min_leave_one_out_snr"=>3.0),
+                Dict("min_detector_pixels"=>6),Dict("min_flank_pixels"=>3),Dict("min_core_pixels"=>3))
         @test_throws ArgumentError potassium_screen_parameters(bad)
     end
+    # Fewer detector pixels than two flanks, the core and one residual degree of freedom.
+    @test_throws "min_detector_pixels must be at least 7" potassium_screen_parameters(Dict("min_detector_pixels"=>6))
+    @test potassium_screen_parameters(Dict("min_flank_pixels"=>3,"min_detector_pixels"=>9)).min_flank_pixels == 3
+    # Parameters and screens compare and hash by value.
+    same = potassium_screen_parameters(Dict("min_snr"=>6,"lorentz_hwhm_pm"=>[10]))
+    @test same !== stricter && same == stricter && hash(same) == hash(stricter) && same != p
+    @test PotassiumResidualScreen(same) == PotassiumResidualScreen(stricter) && PotassiumResidualScreen(same) != PotassiumResidualScreen()
+    @test hash(PotassiumResidualScreen(same)) == hash(PotassiumResidualScreen(stricter))
 
     # One label and one product code per status, in code order; flags and ranks by dispatch.
     @test map(I.status_label,I.POTASSIUM_SCREEN_STATUSES) == ("insufficient_data","not_detected","weak_candidate","candidate")

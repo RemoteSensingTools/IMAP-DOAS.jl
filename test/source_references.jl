@@ -7,7 +7,14 @@ const REPOSITORY_ROOT = normpath(joinpath(@__DIR__, ".."))
 const REFERENCE_GUIDES = ("AGENTS.md", joinpath("docs", "source-map.md"))
 """Top-level directories whose paths the guides cite in running text and commands."""
 const CITED_DIRECTORIES = ("src", "test", "ext", "docs", "examples", "lib", "bin", "benchmarks")
-"""Cited paths that a command creates rather than the checkout holds."""
+"""
+Cited paths that a command creates rather than the checkout holds, so the
+check skips them. `docs/build/1` is the site that `docs/make.jl` writes
+(DocumenterVitepress puts the built pages in a numbered subdirectory of
+`docs/build`); AGENTS.md cites it in the command that serves the manual
+locally. Add a path here only when a guide cites the output of a documented
+command.
+"""
 const GENERATED_PATHS = ("docs/build/1",)
 
 const MARKDOWN_LINK = r"\[[^\[\]]+\]\(([^()\s]+)\)"
