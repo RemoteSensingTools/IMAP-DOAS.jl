@@ -86,6 +86,9 @@ function checked_sounding_batch_size(n)
     return Int(n)
 end
 
+"""Marks fields that the `Run` constructor has already checked and normalized."""
+struct CheckedRunFields end
+
 """
 Resolved recipe, scene, destination, precision, backend and optical-depth method
 for one calculation. `sounding_batch_size` is the largest number of independent
@@ -113,14 +116,20 @@ struct Run{R,B,T,S,O<:AbstractLayerOptics,N<:TableNodePolicy,P<:ProductOutput,E<
     float32_table_nodes::N
     product::P
     emission_screen::E
-    function Run(recipe::R, recipe_path, scene, output, backend::B, precision::Type{T}, ids, layer_optics::O,
-                 sounding_batch_size, float32_table_nodes::N=WarnTableNodes(),
-                 product::P=SoundingGroupsHDF5(), emission_screen::E=NoEmissionScreen()) where {R,B,T,O<:AbstractLayerOptics,N<:TableNodePolicy,P<:ProductOutput,E<:EmissionScreen}
+    function Run(recipe, recipe_path, scene, output, backend, precision::Type, ids, layer_optics::AbstractLayerOptics,
+                 sounding_batch_size, float32_table_nodes::TableNodePolicy=WarnTableNodes(),
+                 product::ProductOutput=SoundingGroupsHDF5(), emission_screen::EmissionScreen=NoEmissionScreen())
         precision in (Float32,Float64) || throw(ArgumentError("precision must be Float32 or Float64"))
-        input = check_input_windows(recipe,run_input(scene))
-        return new{R,B,T,typeof(input),O,N,P,E}(recipe,recipe_path,input,abspath(output),backend,precision,
-                              checked_fire_ids(ids),layer_optics,checked_sounding_batch_size(sounding_batch_size),
-                              float32_table_nodes,product,emission_screen)
+        return Run(CheckedRunFields(),recipe,recipe_path,check_input_windows(recipe,run_input(scene)),abspath(output),
+                   backend,precision,checked_fire_ids(ids),layer_optics,checked_sounding_batch_size(sounding_batch_size),
+                   float32_table_nodes,product,emission_screen)
+    end
+    # The checked fields; the input's type is known here, after the check above.
+    function Run(::CheckedRunFields, recipe::R, recipe_path, scene::S, output::String, backend::B, precision::Type{T},
+                 ids::Set{Int64}, layer_optics::O, sounding_batch_size::Int, float32_table_nodes::N, product::P,
+                 emission_screen::E) where {R,B,T,S,O<:AbstractLayerOptics,N<:TableNodePolicy,P<:ProductOutput,E<:EmissionScreen}
+        return new{R,B,T,S,O,N,P,E}(recipe,recipe_path,scene,output,backend,precision,ids,layer_optics,
+                                    sounding_batch_size,float32_table_nodes,product,emission_screen)
     end
 end
 
