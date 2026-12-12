@@ -50,3 +50,22 @@ end
     @test linked_paths(text) == ["src/forward_model/missing.jl"]
     @test bare_paths(text) == ["test/absent_file.jl"]
 end
+
+"""Julia source files of the package and its extensions, relative to the repository root."""
+source_files() = sort!([relpath(joinpath(root, file), REPOSITORY_ROOT)
+                        for dir in ("src", "ext") for (root, _, files) in walkdir(joinpath(REPOSITORY_ROOT, dir))
+                        for file in files if endswith(file, ".jl")])
+
+@testset "Every source file starts with a header comment" begin
+    for file in source_files()
+        @test startswith(readline(joinpath(REPOSITORY_ROOT, file)), "# ")
+    end
+end
+
+@testset "The source map lists every source file" begin
+    map_file = joinpath(REPOSITORY_ROOT, "docs", "source-map.md")
+    cited = Set(normpath(joinpath("docs", target)) for target in linked_paths(read(map_file, String)))
+    for file in source_files()
+        @test file in cited
+    end
+end

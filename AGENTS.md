@@ -22,17 +22,7 @@ Run the [quickstart](docs/src/index.md) before changing code. It should report a
 
 ## Where a change belongs
 
-The [source map](docs/source-map.md) follows one sounding through the forward model and inversion.
-
-| To change | Start here |
-|---|---|
-| TOML or typed model choices | [Recipe parser](src/io/read_recipe.jl), [state kinds](src/model/state_kinds.jl), [states](src/model/state.jl), [windows](src/model/window.jl), [model assembly](src/model/assembly.jl) |
-| L1B fields, Met joins, calibration, or native units | [OCO reader](ext/oco/reader.jl), [native window preparation](ext/oco/windows.jl) |
-| Array dimensions, units, or input bindings | [Scene contract](docs/scene.md), [window preparation](src/model/prepare_window.jl), [providers](src/model/providers.jl) |
-| Spectroscopy and vertical optical depth | [Cross sections](src/spectroscopy/cross_sections.jl), [window optics](src/spectroscopy/window_optics.jl) |
-| Radiance, continuum, SIF, or derivatives | [Fine-grid radiance](src/forward_model/radiance.jl), [detector integration](src/forward_model/window_design.jl), [radiance derivatives](src/jacobians/radiance_derivatives.jl) |
-| Prior center, uncertainty, or physical source | [Prior rules](src/model/priors.jl), [fixed physical inputs](src/model/physical_priors.jl), [prior audit](src/io/prior_audit.jl) |
-| Inverse problem or product fields | [Retrieval](src/retrieval/retrieve.jl), [solver calls](src/retrieval/solve.jl), [fit products](src/retrieval/fit_result.jl), [product writers](src/io/writers). The numerical MAP solver belongs in OptimalEstimationRetrievals.jl. |
+The [source map](docs/source-map.md) is the one location table: it lists every source file in the step of a sounding's path (TOML → typed model → preparation → solver → forward model → Jacobian → products → writers) where it works, a table of where to start for common changes, and where each model choice is dispatched.
 
 For a change to priors, run the bundled case first. Check the state’s units, base center, effective center and initial value before investigating the numerical solver. Run the focused checks from the package root. They exercise physical inputs, sequence history and the HDF5 audit.
 
@@ -47,6 +37,21 @@ julia --project=. -e 'include("test/truth_recovery.jl"); include("test/direct_su
 ```
 
 For a new physical option, parse it once into a Julia type, dispatch where the physics changes and exercise it through a real recipe. Keep units and the order of operations visible. The [retrieval guide](docs/src/retrieval.md) explains the conventions to preserve.
+
+## Conventions
+
+1. **Where code goes.** One module, `IMAPDOAS`, with eight topic directories under `src/` (`model`, `io`, `spectroscopy`, `forward_model`, `jacobians`, `retrieval`, `diagnostics`, `numerics`) and `src/constants.jl`. Optional dependencies live in package extensions under `ext/` (CUDA, InstrumentOperator with the native OCO reader). Put a new file in the directory of the step it serves, include it in [IMAPDOAS.jl](src/IMAPDOAS.jl) after the types it uses, start it with a comment saying what it holds, and add it to the [source map](docs/source-map.md) table; [source_references.jl](test/source_references.jl) checks the last two.
+2. **Choices are types.** A physical or numerical choice is a type, and behaviour differs by method, not by a Symbol, String, Bool flag or `isa` branch. A label from a TOML or product file becomes a type once, at the file boundary, through `choice(TABLE, label, path)`; build `TABLE` with `label_table(name, values)` from the type's `*_name` method so each label is written once. The source map lists the remaining exceptions and why each remains.
+3. **No numbers in function bodies.** Science thresholds live in TOML under `src/parameters/` with a typed parameter struct that documents each value (`PotassiumScreenParameters`). Physical constants, unit conversions, instrument facts and numerical tolerances are named in [constants.jl](src/constants.jl) with one line of justification. Values copied from the archived OCO code are `ARCHIVE_*` and are never merged with the modern constant of the same quantity, even when they differ only in the last digits (`ARCHIVE_AVOGADRO_PER_MOL`).
+4. **Units in names.** Fields, keys and constants carry their unit (`_nm`, `_pm`, `_hpa`, `_m_s`, `_kg_mol`). Wavelengths are vacuum nm. Fit radiance is scene radiance divided by `radiance_scale_photons`, so linear coefficients are in fit units until a product multiplies them back.
+5. **Precision.** Preparation runs in Float64 on the host. Device kernels are type-stable in the run precision (Float32 on GPUs): wavelength grids are centred on `center_nm` before conversion, kernel arguments are grouped NamedTuples of concrete arrays, and integer indices reach the device as `Int32`. Check new numerical paths with `@inferred` and JET in both precisions.
+6. **Prepared windows.** `read_window` ([prepare_window.jl](src/model/prepare_window.jl)) returns a NamedTuple whose field names say what they hold (`window`, `response`, `center_nm`, `detector_offset_nm`, `telluric_doppler`, `incident_airmass`, `dry_air_column`, …). Tests and examples build the same NamedTuple; change both together.
+7. **Linear coefficient names** (`<window>.P0 … P<degree>`, `<window>.sif`, `<window>.potassium_area`) come from `continuum_term_name`, `sif_term_name` and `potassium_area_term_name` in [group_design.jl](src/forward_model/group_design.jl); readers and writers call them instead of spelling the strings.
+8. **A new nonlinear state kind** is a struct in [state_kinds.jl](src/model/state_kinds.jl) with `state_defaults` (unit, lower bound, step) and, if needed, `default_state_prior` and `carries_first_guess`; its recipe label in `STATE_KINDS` and `kind_label` ([recipe_labels.jl](src/io/recipe_labels.jl)); kind-specific recipe keys in `parse_state` ([read_recipe.jl](src/io/read_recipe.jl)) and checks in `validate_state_options` ([state.jl](src/model/state.jl)); its effect on the forward model as a `RadianceTerm` with `depth_term` or `radiance_term` in [state_terms.jl](src/forward_model/state_terms.jl) (an optical-depth term also needs `add_optical_depth` in [optical_depth.jl](src/forward_model/optical_depth.jl)); its analytic derivative as `radiance_derivative` in [radiance_derivatives.jl](src/jacobians/radiance_derivatives.jl) (without one, fits use finite differences); and a row in the state table of [recipes.md](docs/src/recipes.md).
+9. **Copies and constructors.** Derive a changed `Window`, `State`, `Recipe` or `Run` with `with_fields(x; field=value)`. Programmatic models use the keyword constructors `RetrievalModel(components; …)` and `Run(model; …)`.
+10. **Tests.** Never loosen or delete a test; moving one is fine. Shared fixtures live next to their first users ([offline_oco.jl](test/offline_oco.jl), `effective_surface_setup` in [effective_surface_emission.jl](test/effective_surface_emission.jl)); test files that run in their own module include them.
+11. **Refactors keep the numbers.** A change that should not alter results is checked bitwise: fitted state, covariance, modeled spectrum and Jacobians on CPU before and after, and a product compared variable by variable including attributes.
+12. **Extension without lock-in.** A new physical component (transport model, spectroscopy provider, instrument response, solar source, state kind) is a new type with methods next to the existing ones, exercised by a real recipe. Prefer a second small implementation that proves the interface over a speculative abstraction layer.
 
 ## How to check a change
 
