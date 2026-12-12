@@ -1,3 +1,6 @@
+# Continuum and SIF-shape metadata of a run in the sounding-HDF5 product, and
+# `continuum_model(group, window)` that rebuilds the fitted continuum from it.
+
 # --- Product metadata --------------------------------------------------------
 
 """What a wavelength means for the continuum of a window, by placement and family."""

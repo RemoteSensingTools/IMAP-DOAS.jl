@@ -1,3 +1,6 @@
+# Run provenance written to every product: input paths and hashes, native OCO settings,
+# solar, spectroscopy and recipe sources.
+
 input_paths(path::String) = (path,)
 input_paths(input::OCOInput) = filter(!isnothing,(input.l1b,input.met,input.detector_pixel_map_path,input.continue_from))
 

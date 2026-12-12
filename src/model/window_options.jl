@@ -1,3 +1,6 @@
+# Window option types: continuum placement, fit space, emission plane, the K I line
+# and the optical path (reflected or direct sun).
+
 abstract type ContinuumPlacement end
 """Evaluate the multiplicative continuum on the fine grid before instrument integration."""
 struct BeforeILS <: ContinuumPlacement end

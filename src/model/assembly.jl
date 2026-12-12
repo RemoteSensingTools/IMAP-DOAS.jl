@@ -1,3 +1,6 @@
+# Programmatic models: `RetrievalModel` from windows, states and spectroscopy, the
+# checks every recipe passes, `Run(model; …)`, `with_fields` and content fingerprints.
+
 """
     RetrievalModel(components; spectroscopy=(;), solar=PreparedSolar(), algorithm, detection=(;), radiative_transfer=NonScattering(), acceptance=DecrementBounded())
 

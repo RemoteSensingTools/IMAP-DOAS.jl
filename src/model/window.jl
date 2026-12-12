@@ -1,3 +1,6 @@
+# The `Window` type: a spectral interval with its optical path, instrument, fit space,
+# continuum, emission, K I line and states, and the checks of its options.
+
 """Midpoint (nm) of a wavelength interval `(lower, upper)`."""
 interval_center_nm(range_nm) = sum(range_nm)/2
 """Half width (nm) of a wavelength interval `(lower, upper)`."""

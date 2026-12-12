@@ -1,3 +1,6 @@
+# Detector templates of the quick K I screen: the convolved line profile per window and
+# the cached profile bank.
+
 #### Detector template of one window
 
 # The ready native ILS operator can be backend-specific. Its original response

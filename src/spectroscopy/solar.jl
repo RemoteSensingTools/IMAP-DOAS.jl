@@ -1,3 +1,6 @@
+# Solar sources (prepared, Toon line list, tabulated) and the solar table of a window on
+# its rest-wavelength grid.
+
 abstract type SolarSource end
 
 """Use the solar spectrum supplied with the scene."""

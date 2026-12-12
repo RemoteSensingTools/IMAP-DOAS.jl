@@ -1,3 +1,6 @@
+# Gas profile priors: layered and EOF (profile-mode) states, their prior covariance and
+# the coupled prior root passed to the solver.
+
 using LinearAlgebra: cholesky, Symmetric, issymmetric, isposdef, eigen
 
 """

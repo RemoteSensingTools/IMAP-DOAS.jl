@@ -1,3 +1,6 @@
+# One sounding's windows prepared together (`read_sounding_windows`): connected windows,
+# fire-conditional K I models and the shared sources.
+
 function connected_windows(windows)
     groups = Vector{Vector{Int}}()
     for (i,w) in pairs(windows)

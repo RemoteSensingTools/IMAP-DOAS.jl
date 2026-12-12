@@ -1,3 +1,6 @@
+# One native OCO sounding as the fields of a prepared window: detector pixels and noise,
+# measured response, Doppler geometry, the native or archived atmosphere and gas priors.
+
 # Native OCO L1B radiances are photons s⁻¹ m⁻² sr⁻¹ µm⁻¹. Met specific humidity
 # is mass H₂O / mass moist air. The scene uses vertical molecules cm⁻² and
 # separate geometric air masses, so each atmospheric path is applied once.

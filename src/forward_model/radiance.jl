@@ -1,3 +1,6 @@
+# The fine-grid radiance kernel (`radiance_basis!`): solar irradiance times two-way
+# Beer–Lambert transmission, plus SIF and the K I line, one basis column per linear coefficient.
+
 """
     emitted(plane, τ, m) -> transmission
 

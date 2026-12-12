@@ -1,3 +1,6 @@
+# Layer optical depth of one gas: cross section times layer column, in the native
+# precision, including the archived OCO signed-column arithmetic.
+
 # `absco_interpolation` is the wavenumber interpolation of ABSCO tables onto
 # the absorption grid, the recipe's `Recipe.absco_interpolation`. Every
 # provider-level function requires it, so no lookup falls back silently to a

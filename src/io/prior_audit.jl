@@ -1,3 +1,6 @@
+# The prior audit of the sounding-HDF5 product: per nonlinear state, where its prior
+# center, uncertainty and first guess came from (`explain_prior`).
+
 # One HDF5 compound row per nonlinear state. Source strings repeat across an
 # orbit, so the writer stores them once and each row refers to their indices.
 struct PriorAuditRow

@@ -1,3 +1,6 @@
+# Checks of spectroscopy tables against a window: wavenumber coverage, Float32 nodes and
+# the broadener and layer profiles a table needs.
+
 """Whether a provider stores its ABSCO node wavenumbers as Float32."""
 float32_table_nodes(provider) = false
 float32_table_nodes(lut::AA.AbscoLUT) = eltype(lut.ν) === Float32

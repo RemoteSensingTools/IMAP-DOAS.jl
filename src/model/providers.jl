@@ -1,3 +1,6 @@
+# Gases, isotopologues and spectroscopy bindings (which provider gives each gas's cross
+# sections), and the instrument response source of a window (prepared or measured).
+
 """Whole-molecule absorber identified by its HITRAN molecule formula or ID."""
 struct Gas
     molecule::Int

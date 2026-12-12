@@ -1,3 +1,6 @@
+# The `Recipe` type: windows, states, spectroscopy, solar source, solver and the
+# policies (Jacobian, interpolation, acceptance) of a science recipe.
+
 struct RecipeSnapshot
     text::String
     directory::String

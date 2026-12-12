@@ -1,3 +1,6 @@
+# The K I line product of a fit: integrated D1 radiance, its uncertainty and the
+# intrinsic FWHM (`potassium_product`).
+
 function intrinsic_fwhm(gaussian,lorentz)
     isfinite(lorentz) && lorentz >= 0 || return NaN
     half_peak = potassium_profile(0.0,gaussian,lorentz) / 2

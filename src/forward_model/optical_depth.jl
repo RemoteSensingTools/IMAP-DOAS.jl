@@ -1,3 +1,6 @@
+# The `optical_layers!` kernel: fitted gas states applied to the prepared layer optical
+# depths, giving the vertical optical depth on the fine grid for each trial state.
+
 scale(::GasScale,x) = x
 scale(::GasLogScale,x) = exp(x)
 

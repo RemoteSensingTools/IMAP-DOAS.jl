@@ -1,3 +1,6 @@
+# Walking priors: the posterior of an accepted fit carried to the next frame of the same
+# footprint, with its trace (`walk_history`, `save_walk!`).
+
 const PriorTrace = @NamedTuple{id::String,base_mean::Float64,base_sigma::Float64,
     mean_source::String,sigma_source::String,lower::Float64,upper::Float64,
     sequence_status::String,previous_frame::Int,previous_sounding_id::Int64,warm_started::Bool,initial_source::String}

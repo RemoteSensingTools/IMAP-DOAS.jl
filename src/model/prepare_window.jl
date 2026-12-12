@@ -1,3 +1,6 @@
+# One window of one sounding prepared for the fit (`read_window`): wavelength grids,
+# normalized instrument response, noise, Doppler factors, layers, priors and optical depths.
+
 function is_archived_oco_atmosphere(g)
     atmosphere = quantity(g,:oco_atmosphere,nothing)
     return atmosphere isa AbstractString && atmosphere == "oco_v42_4"

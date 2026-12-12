@@ -1,3 +1,6 @@
+# `run_retrieval`: prepare, fit and write a run, footprint by footprint, with walking
+# priors carried in acquisition order and the sequence checkpoint of a continued run.
+
 """Validate a run file, including its input spectral dimensions and model bindings."""
 function validate(r::Run)
     visit_scenes(identity,r,r.scene;check_selection=sequence_selection_check(r))

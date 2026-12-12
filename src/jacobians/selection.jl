@@ -1,3 +1,6 @@
+# Whether a group can use the analytic Jacobian, and the Jacobian callback passed to the
+# solver (`group_nonlinear_jacobian`).
+
 """Whether the non-scattering forward model differentiates states of `kind` analytically."""
 analytic_derivative(kind::StateKind) = radiance_term(kind,PROBE_SLOT) !== nothing
 

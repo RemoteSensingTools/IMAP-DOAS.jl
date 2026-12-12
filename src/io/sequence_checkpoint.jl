@@ -1,3 +1,6 @@
+# The sequence checkpoint of a native run: walking-prior history saved in the product
+# so a later run can continue (`continue_from`).
+
 # Native histories are independent across footprints. Keep the actual selected
 # frame intervals so catalog changes in unprocessed gaps can be admitted.
 struct NativeSequenceCheckpoint{T<:AbstractFloat}

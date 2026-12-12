@@ -1,3 +1,6 @@
+# Solver calls: the scalar CPU fit and the batched MAP solve (`batch_fit`,
+# `batch_solve` → OptimalEstimationRetrievals `solve_batch`).
+
 """Request only the fitted state, emission-area variance and status for a fixed-width line screen."""
 struct LineScreenOutput
     area_index::Int

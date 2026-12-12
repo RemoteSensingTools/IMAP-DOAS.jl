@@ -1,3 +1,6 @@
+# The design of one window: device arrays of a prepared sounding (`sounding_arrays`),
+# the fine-grid basis and its detector integration (`window_basis!`) and the continuum terms.
+
 struct WindowDesign{A,W,C,E,T,K,F,B,S,I<:SpectralInterpolant,D<:Tuple,R1<:OptionalStateRow,R2<:OptionalStateRow,
                     R3<:OptionalStateRow,R4<:OptionalStateRow,P}
     arrays::A

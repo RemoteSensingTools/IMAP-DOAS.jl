@@ -1,3 +1,6 @@
+# Spectral shapes of additive terms (flat or tabulated SIF shapes) and fitted detector
+# offsets.
+
 """A dimensionless unit spectral template at every wavelength."""
 struct FlatShape end
 

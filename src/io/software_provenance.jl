@@ -1,3 +1,5 @@
+# Source hashes of IMAPDOAS and its sibling packages, written to every product.
+
 const SOFTWARE_SOURCE_HASH_SCHEME = "sha256-tree-v1"
 
 function software_source_sha256(root::AbstractString; track=false)

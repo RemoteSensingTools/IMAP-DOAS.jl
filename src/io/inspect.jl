@@ -1,3 +1,6 @@
+# `inspect`: a readable listing of a recipe or run (windows, states, priors, linear
+# terms and fit groups).
+
 """Print the same window groups and state order used by the retrieval."""
 function inspect(io::IO,r::Recipe)
     println(io,"IMAP-DOAS    ",nameof(typeof(r.algorithm)),"    max_iter=",r.algorithm.max_iter,"    tolerance=",r.algorithm.tol)

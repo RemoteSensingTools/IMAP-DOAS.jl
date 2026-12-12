@@ -1,3 +1,6 @@
+# Fits with a fire-conditional K I line: screen first, then fit with or without the
+# line, and keep the screen diagnostics.
+
 # Screens use the same calibrated observations as the final inversion. Only a
 # catalog flag can restore SpikeEOF weights. A spectral candidate changes the
 # emission model and product flags, without changing the external fire label.

@@ -1,3 +1,6 @@
+# Fine-grid derivatives of the radiance basis with respect to each nonlinear state
+# (`radiance_derivative`), sharing the forward kernel's brackets and values.
+
 """
     surface_depth_change(surface_optical_depth, g) -> g_surface
 

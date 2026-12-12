@@ -1,3 +1,6 @@
+# Native OCO run choices: slant-path geometry, atmosphere (hydrostatic or archived
+# v4.2.4) and detector-quality policy, with their run-file labels.
+
 # Path lengths apply to the incident and viewing legs independently.
 struct PlaneParallelAirMass end
 struct ArchivedOCOAirMass end

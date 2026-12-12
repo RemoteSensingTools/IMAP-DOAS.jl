@@ -1,3 +1,6 @@
+# Physical prior sources: gas VMR, solar and spacecraft velocities, OCO geometry, Met
+# H₂O and the default dry O₂ fraction, used as prior centers and fixed inputs.
+
 """Dry-air volume mixing ratio (mole fraction) by layer for one species."""
 struct GasVMR
     species::String

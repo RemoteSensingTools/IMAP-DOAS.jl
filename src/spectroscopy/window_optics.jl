@@ -1,3 +1,6 @@
+# The layers of a window (`prepare_window_optics`): fixed-gas background, the layers or
+# profile modes each fitted gas state scales, and archived OCO subcolumns.
+
 # An edge belongs to the interval immediately above it in the column.
 function profile_mode_weight(mode::ProfileMode, pressure)
     row = searchsortedfirst(mode.basis.pressure_edges_hpa,pressure)-1

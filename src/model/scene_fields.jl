@@ -1,3 +1,6 @@
+# Field access to prepared scenes, in-memory dictionaries and native windows (`sample`,
+# `quantity`, `optional`), so preparation reads every input the same way.
+
 function sample(g::Union{Group,File},key)
     node = g[key]
     try

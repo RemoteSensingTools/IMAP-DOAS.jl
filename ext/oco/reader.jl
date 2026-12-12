@@ -1,3 +1,6 @@
+# Native OCO L1B and Met files: variable mapping, calibration, quality flags and the
+# sounding-ID join of spectra and meteorology. Units are converted at this boundary.
+
 const OCO_BAND_NAMES = ("o2", "weak_co2", "strong_co2")
 
 const NativeCalibration{F} = @NamedTuple{wave_nm::Vector{Float64},delta_nm::Matrix{Float64},

@@ -1,3 +1,6 @@
+# CUDA footprint quadrature: the detector convolution evaluated per footprint on the
+# device (`NVIDIA(FootprintConvolution())`), an alternative to the sparse response matrix.
+
 """
     FootprintResponse(offsets, first_sample, weights, nfine)
 

@@ -1,3 +1,6 @@
+# Cross sections from AtmosphericAbsorption at each layer's pressure, temperature and
+# broadener, mapped from wavenumber to increasing vacuum wavelength.
+
 const BuiltInCrossSectionModel = Union{AA.AbscoLUT,AA.InterpolationModel,AA.LineByLineModel}
 
 """

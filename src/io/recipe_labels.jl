@@ -1,3 +1,6 @@
+# Recipe labels and the types they select: state kinds and the window options
+# (continuum placement, fit space, emission plane), each table built from its name function.
+
 const STATE_KINDS = Dict(
     "scale" => GasScale(),
     "log_scale" => GasLogScale(),

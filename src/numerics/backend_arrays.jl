@@ -1,3 +1,5 @@
+# Host and device arrays: `to_backend` and the per-sounding indexing of stacked inputs.
+
 function to_backend(::NVIDIA, a)
     throw(ArgumentError("load CUDA in the active Julia environment to select backend=cuda"))
 end

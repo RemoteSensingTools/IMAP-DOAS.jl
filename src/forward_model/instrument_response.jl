@@ -1,3 +1,6 @@
+# Detector integration: the instrument response on the chosen backend and its
+# application to fine-grid basis columns (`convolve_response!`).
+
 backend_response(backend,w) = backend_response(backend,w.window.instrument,w.response,w.λ,w.detector_offset_nm)
 backend_response(backend,instrument,R,λ,d) = to_backend(backend,R)
 backend_response(::CPU,instrument,response::CachedNativeResponse,λ,d) = response.operator

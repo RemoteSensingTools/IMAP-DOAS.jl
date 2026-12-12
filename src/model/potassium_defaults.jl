@@ -1,3 +1,6 @@
+# Default K I detection settings read from parameters/potassium.toml, and the
+# `PotassiumDetection` policy of a window.
+
 const POTASSIUM_DEFAULTS_PATH = joinpath(@__DIR__, "..", "parameters", "potassium.toml")
 include_dependency(POTASSIUM_DEFAULTS_PATH)
 """

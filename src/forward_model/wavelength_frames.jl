@@ -1,3 +1,6 @@
+# Optional state rows (shift, solar wavelength, K I width, relative SIF) as types, so the
+# kernels compile only the wavelength transforms a window uses.
+
 """
     StateRow(row) / NoStateRow()
 

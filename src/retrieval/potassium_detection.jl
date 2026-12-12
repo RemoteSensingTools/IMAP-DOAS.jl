@@ -1,3 +1,6 @@
+# Fitted K I detection: the screening fits at fixed Lorentz widths that decide whether a
+# sounding is a fire candidate (`potassium_screen`).
+
 # The screening fit uses the ordinary SpikeEOF weights even if the final science
 # recipe protects known emission channels. Keep all stronger independent exclusions.
 function potassium_screen_noise(w)

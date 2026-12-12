@@ -1,3 +1,6 @@
+# Nonlinear Jacobian methods of a recipe: `AnalyticJacobian` and
+# `FiniteDifferenceJacobian`.
+
 """
     NonlinearJacobian
 

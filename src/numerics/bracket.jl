@@ -1,3 +1,5 @@
+# Interval search on spectral grids for interpolation inside the kernels.
+
 # One bracket serves every component of an optical depth.
 @inline function bracket(grid,x)
     n = length(grid)

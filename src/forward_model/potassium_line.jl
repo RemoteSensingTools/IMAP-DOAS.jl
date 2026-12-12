@@ -1,3 +1,6 @@
+# The K I D1 Voigt line on the device: the kernel form of `PotassiumLine` and its
+# complex probability function.
+
 kernel_line(::Nothing, ref, T) = nothing
 kernel_line(k::PotassiumLine, ref, T) =
     PotassiumLine(T(k.center_nm-ref),T(k.gaussian_hwhm_nm),T(k.lorentz_hwhm_nm),k.plane)

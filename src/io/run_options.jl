@@ -1,3 +1,6 @@
+# The `Run` type and its checked construction, the residual emission screen choice and
+# the default batch sizes and preparation workers per backend.
+
 """
     EmissionScreen
 

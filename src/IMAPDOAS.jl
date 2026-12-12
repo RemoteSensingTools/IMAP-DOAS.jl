@@ -1,3 +1,6 @@
+# The IMAPDOAS module: exports and the include order of the source files. Types and
+# constants are included before the code that uses them in signatures or constants.
+
 module IMAPDOAS
 
 import HDF5

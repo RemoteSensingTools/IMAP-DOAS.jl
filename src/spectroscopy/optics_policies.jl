@@ -1,3 +1,6 @@
+# Layer-optics policies (full layers, archived ABSCO subcolumns, batched device sums) and
+# the policy for Float32 ABSCO table nodes, with their run-file labels.
+
 abstract type AbstractLayerOptics end
 
 """Compute layer-resolved optical depths before assembling fitted coefficients."""

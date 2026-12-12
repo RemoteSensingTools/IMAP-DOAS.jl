@@ -1,3 +1,6 @@
+# Parameters of the quick K I residual screen (`PotassiumScreenParameters`), read from
+# parameters/potassium.toml and run-file overrides.
+
 #### Parameters
 
 """

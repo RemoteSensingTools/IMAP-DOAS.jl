@@ -1,3 +1,6 @@
+# Prior types and their resolution per sounding (`resolve_state_prior`): value sources,
+# Gaussian and uninformative priors and sequence (walking) policies.
+
 """A configured, observed or physically estimated value."""
 abstract type AbstractValueSource end
 """A statistical prior law in a fitted state's coordinate."""

@@ -1,3 +1,6 @@
+# Science recipe TOML → `Recipe`: windows, states, priors, solver and spectroscopy.
+# Labels become types here (`choice` with the tables of recipe_labels.jl).
+
 function parse_state(id, table, directory=pwd())
     path = "states.$id"
     fields(table, ("kind", "order", "unit", "mean", "sigma", "lower", "upper", "species", "prior", "sequence",

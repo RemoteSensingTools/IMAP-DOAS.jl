@@ -1,3 +1,6 @@
+# The radiative-transfer interface: `NonScattering` (Beer–Lambert, built in) and the
+# functions another transport model implements to supply layer-resolved radiance.
+
 """Radiative transfer selected by a scientific recipe."""
 abstract type AbstractRadiativeTransfer end
 

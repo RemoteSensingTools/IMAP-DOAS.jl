@@ -1,3 +1,6 @@
+# `prepare`: read prepared scene files or native OCO inputs into `SpectralScene`s,
+# sounding by sounding.
+
 """Read spectra and resolve their base priors. `retrieve_batch` applies sequence updates in acquisition order."""
 function prepare(recipe::Recipe,path::AbstractString; precision=Float64, backend=CPU(), spectroscopy=recipe.spectroscopy, fire_sounding_ids=Set{Int64}())
     sources = prepare_sources(recipe, spectroscopy, backend)

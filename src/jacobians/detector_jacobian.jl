@@ -1,3 +1,6 @@
+# The analytic nonlinear Jacobian at detector samples: fine-grid derivatives integrated
+# with the instrument response, with the chain rule of the window's fit space.
+
 """
 Analytic Jacobian of one non-scattering `WindowDesign`. It evaluates the
 design and its fine-grid derivatives in one kernel pass, integrates all state

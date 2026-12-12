@@ -1,3 +1,6 @@
+# The `State` type: a fitted quantity with its kind, prior, bounds, step, unit, first
+# guess and sequence policy.
+
 """A named physical state. Gas groups use (lower, upper] pressure bounds in hPa."""
 struct State{K<:StateKind,P<:AbstractStatePrior,S<:AbstractSequencePolicy,G<:AbstractFirstGuess}
     id::String

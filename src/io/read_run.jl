@@ -1,3 +1,6 @@
+# Run TOML → `Run`: the recipe, observations (prepared scene or native OCO input
+# `OCOInput`), output, backend, precision and product options.
+
 function fire_ids(table)
     fields(table, ("sounding_ids",), "fire")
     return checked_fire_ids(required(table,"sounding_ids","fire"))

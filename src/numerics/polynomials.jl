@@ -1,3 +1,6 @@
+# Continuum polynomial bases (Legendre, Chebyshev, monomial and the archived detector
+# polynomial) and their evaluation.
+
 """Family of functions used to expand a spectral continuum."""
 abstract type PolynomialBasis end
 """Legendre polynomials on the normalized wavelength interval."""

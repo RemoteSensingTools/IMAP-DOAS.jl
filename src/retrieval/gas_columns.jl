@@ -1,3 +1,6 @@
+# Gas column products from fitted profile states: dry-air mole fraction and vertical
+# column with uncertainty, gradient and averaging kernel (`gas_column_product`).
+
 profile_weights(state,window) = profile_state_weight.(Ref(state),window.pressure)
 profile_weights(state::State{ArchivedOCOSubcolumn},window) = window.archived_layers[state.id]
 

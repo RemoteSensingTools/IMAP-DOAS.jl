@@ -1,3 +1,6 @@
+# Package extension loaded with InstrumentOperator: measured OCO instrument line shapes
+# and the native OCO L1B/Met reader (oco/reader.jl, oco/windows.jl) behind `prepare(recipe, ::OCOInput)`.
+
 module IMAPDOASInstrumentOperatorExt
 
 import IMAPDOAS as I

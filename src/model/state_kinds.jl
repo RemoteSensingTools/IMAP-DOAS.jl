@@ -1,3 +1,6 @@
+# Nonlinear state kinds (gas scales, shift, wavelength calibration, solar stretch and
+# velocity, K I width, reflector pressure, profile modes) and their units, bounds and steps.
+
 abstract type StateKind end
 """Multiplicative scale on a gas prior profile."""
 struct GasScale <: StateKind end

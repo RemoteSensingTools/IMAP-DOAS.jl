@@ -1,3 +1,6 @@
+# `SpectralScene`: the prepared windows of one sounding grouped for joint fits, and the
+# `InvalidSounding` outcome of a sounding that cannot be fitted.
+
 """
 Prepared window groups and their frame and footprint. Group membership is fixed
 by shared retrieval states during preparation. Detector responses remain editable.

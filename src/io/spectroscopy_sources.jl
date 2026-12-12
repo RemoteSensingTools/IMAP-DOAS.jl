@@ -1,3 +1,6 @@
+# File-backed spectroscopy (HITRAN line lists, ABSCO tables) loaded into
+# AtmosphericAbsorption models on the chosen architecture.
+
 absorption_architecture(::CPU) = AA.CPU()
 absorption_architecture(::NVIDIA) = AA.GPU()
 

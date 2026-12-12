@@ -1,3 +1,6 @@
+# The likelihood of a window's fit space (radiance or log radiance), detector radiance
+# from the fitted model and the SIF product (`sif_product`).
+
 # A log-radiance likelihood needs positive measured radiance; radiance space accepts signed values.
 accepts_signed_radiance(::RadianceSpace) = true
 accepts_signed_radiance(::LogRadianceSpace) = false

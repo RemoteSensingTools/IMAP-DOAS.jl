@@ -1,3 +1,6 @@
+# The sounding-HDF5 product (`SoundingGroupsHDF5`): one group per sounding and fit
+# group with state, covariance, averaging kernel, spectra and derived products.
+
 function write_result(g::Group,fit)
     g["state"] = fit.product_state
     for key in (:units,:names,:covariance,:averaging_kernel,:modeled,:residual,:chi2,:dof,:newton_decrement,:iterations,:detector_nm,:window_channel_count,:nonlinear_prior_mean,:nonlinear_prior_sigma,:nonlinear_initial,

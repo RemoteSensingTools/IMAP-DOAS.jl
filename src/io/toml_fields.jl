@@ -1,3 +1,6 @@
+# Checked access to TOML tables (`fields`, `required`, `choice`, `interval`) and
+# `label_table`, which builds a label lookup from a type's name function.
+
 function fields(table, allowed, path)
     table isa AbstractDict || throw(ArgumentError("$path must be a table"))
     for key in keys(table)

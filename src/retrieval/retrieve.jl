@@ -1,3 +1,6 @@
+# `retrieve` and `retrieve_batch`: fit the groups of prepared scenes, singly or stacked,
+# with screening and walking priors.
+
 map_groups(f,groups) = map(f,groups)
 function map_groups(f,groups::PreparedWindowGroups)
     results = map(f,groups.windows)

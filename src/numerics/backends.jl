@@ -1,3 +1,5 @@
+# Compute backends (`CPU`, `NVIDIA`) and the detector-convolution method on NVIDIA.
+
 """Ordinary Julia array execution."""
 struct CPU end
 

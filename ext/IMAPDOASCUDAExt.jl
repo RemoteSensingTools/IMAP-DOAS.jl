@@ -1,3 +1,6 @@
+# Package extension loaded with CUDA: device arrays (`to_backend`), cuSPARSE detector
+# convolution and the footprint quadrature of footprint_response.jl.
+
 module IMAPDOASCUDAExt
 
 using CUDA: CUDA, CuArray

@@ -1,3 +1,6 @@
+# Solver inputs of a fit group (`group_inputs`): measurements, noise, priors, bounds,
+# steps, first guesses and the coupled prior root.
+
 # Both scalar and batched normal equations must represent finite prior precision.
 valid_width(sigma) = sigma > 0 && (isinf(sigma) || (isfinite(sigma^2) && isfinite(inv(sigma^2))))
 

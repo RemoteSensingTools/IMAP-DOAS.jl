@@ -1,3 +1,5 @@
+# Command-line entry point of `bin/imap-doas`: validate, inspect or run a TOML file.
+
 """Validate, inspect, or execute a versioned recipe/run file."""
 function main(args=ARGS)
     length(args)==2 || throw(ArgumentError("usage: imap-doas {validate|inspect|run} FILE.toml"))

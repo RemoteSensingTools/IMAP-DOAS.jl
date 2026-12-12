@@ -1,3 +1,6 @@
+# Comparison of fits from different models of the same soundings (`compare_models`)
+# and posterior gas profiles on a common pressure grid (`profile_diagnostics`).
+
 struct ModelComparison{F,R,P}
     sounding_id::Int64
     frame::Int

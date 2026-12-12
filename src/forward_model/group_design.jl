@@ -1,3 +1,6 @@
+# The design of a fit group: the linear coefficients (continuum, SIF, K I area, detector
+# offsets) with their names, and the stacking of window designs into the solver's matrix.
+
 function ordered_states(group::Tuple)
     states = reduce((a,b) -> (a...,b...),map(w -> w.states,group);init=())
     # State IDs deduplicate at runtime. Keep the possible concrete state types

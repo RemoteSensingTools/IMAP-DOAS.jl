@@ -1,3 +1,6 @@
+# Gas column ratios between windows (with propagated covariance) and the archived OCO
+# IDP cloud screen built on them, parsed from the recipe's `column_ratios` and `cloud_screen`.
+
 """
     ColumnRatio(id, species, numerator, denominator=nothing)
 

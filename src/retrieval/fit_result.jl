@@ -1,3 +1,6 @@
+# The result of one fit (`result`): state, covariance, averaging kernel, modeled and
+# residual spectra and the per-window products.
+
 valid_channel(y, sigma) = isfinite(y) && isfinite(sigma) && sigma > 0
 
 """
