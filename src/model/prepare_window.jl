@@ -381,7 +381,7 @@ function read_window(g,w,states,::Type{T},sources; frame=0, footprint=0, soundin
     context = PreparedPriorContext(g,pressure,dry,vmr,sources.spectroscopy,coefficients,states,Int(frame),Int(footprint),Int64(sounding_id))
     priors = Dict{String,ResolvedPrior}(s.id=>resolve_state_prior(s,context) for s in states
                                        if emission_state_enabled(s,w.emission,!isnothing(w.potassium)))
-    calibrated = any(s -> s.kind isa WavelengthCalibration,states)
+    calibrated = calibrates_detector_grid(states)
     if calibrated
         detector_calibration_bounds_nm(λ,w,states,s->priors[s.id].upper,T)
     end

@@ -156,7 +156,7 @@ function solar_table(::PreparedSolar, data, window, wavelength, states, priors, 
     solar = scene_vector(T,sample(data,:solar))
     length(solar) == length(solar_wavelength) && all(isfinite, solar) ||
         throw(ArgumentError("solar table does not match its grid"))
-    if any(s -> s.kind isa Union{SolarWavelengthState,WavelengthCalibration},states)
+    if any(s -> moves_solar_support(s.kind),states)
         if all(==(first(solar)),solar)
             # The table is constant for all queries, but fitted solar coordinates
             # must still be representable in the forward kernel's precision.
@@ -226,7 +226,7 @@ function spectral_support(wavelength, window, states, upper_bound, doppler, ::Ty
     doppler_min, doppler_max = extrema(doppler)
     lower = (first(wavelength) + shift_lower) / doppler_max
     upper = (last(wavelength) + shift_upper) / doppler_min
-    if any(s -> s.kind isa WavelengthCalibration,states)
+    if calibrates_detector_grid(states)
         lower, upper = rest_support_margin(lower,upper,window,T)
     end
     0 < lower < upper && isfinite(upper) ||

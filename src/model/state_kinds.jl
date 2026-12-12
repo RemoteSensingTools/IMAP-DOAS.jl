@@ -186,6 +186,35 @@ detector_wavelength_role(::Union{GasProfileState,RelativeSIF,SolarStretch,Residu
                                  ReflectorPressure,PotassiumWidth}) = FixedDetectorWavelength()
 detector_wavelength_role(kind::Union{Shift,WavelengthCalibration}) = kind
 
+"""
+    reshapes_detector_grid(role) -> Bool
+
+Whether a detector-wavelength role changes the spacing of the detector
+wavelengths, not only their position: true for a pixel-dependent calibration
+term (`WavelengthCalibration`), false for `FixedDetectorWavelength` and the
+rigid `Shift`. A window with such a state checks that its calibration keeps the
+wavelength mapping monotonic (`detector_calibration_bounds_nm`), pads the
+rest-frame support for reduced precision (`rest_support_margin`) and checks
+the solar table's support. There is no fallback, so a new role must answer.
+"""
+reshapes_detector_grid(::FixedDetectorWavelength) = false
+reshapes_detector_grid(::Shift) = false
+reshapes_detector_grid(::WavelengthCalibration) = true
+"""Whether any of `states` reshapes the detector grid (`reshapes_detector_grid` of its `detector_wavelength_role`)."""
+calibrates_detector_grid(states) = any(s -> reshapes_detector_grid(detector_wavelength_role(s.kind)), states)
+
+"""
+    moves_solar_support(kind) -> Bool
+
+Whether a state of `kind` changes the solar rest-frame wavelengths a window
+samples beyond the fixed Doppler map: the solar wavelength states
+(`SolarWavelengthState`) and every kind whose detector-wavelength role
+reshapes the detector grid. A prepared solar table must cover them.
+"""
+moves_solar_support(kind) = moves_solar_wavelength(kind) || reshapes_detector_grid(detector_wavelength_role(kind))
+moves_solar_wavelength(::SolarWavelengthState) = true
+moves_solar_wavelength(::StateKind) = false
+
 # One detector calibration term over the fine grid: its bounds `lo`, `hi` (pm), its
 # smallest contribution to the slope of the wavelength mapping and the number of
 # reduced-precision terms it adds. States that do not move detector wavelengths add none.
