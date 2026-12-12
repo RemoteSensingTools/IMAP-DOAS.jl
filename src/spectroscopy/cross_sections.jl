@@ -1,5 +1,9 @@
 # Cross sections from AtmosphericAbsorption at each layer's pressure, temperature and
-# broadener, mapped from wavenumber to increasing vacuum wavelength.
+# broadener, mapped from wavenumber to increasing vacuum wavelength, and the
+# `optical_depth` generic function that spectroscopy providers implement.
+
+"""Construct wavelength-by-layer vertical optical depth from spectroscopy and columns."""
+function optical_depth end
 
 const BuiltInCrossSectionModel = Union{AA.AbscoLUT,AA.InterpolationModel,AA.LineByLineModel}
 

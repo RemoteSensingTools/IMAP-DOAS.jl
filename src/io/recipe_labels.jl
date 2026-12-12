@@ -1,5 +1,7 @@
-# Recipe labels and the types they select: state kinds and the window options
-# (continuum placement, fit space, emission plane), each table built from its name function.
+# Recipe and run labels and the types they select: state kinds, the window options
+# (continuum placement, fit space, emission plane, instrument response, optical path),
+# and the solver (`SOLVERS`), compute backend (`BACKENDS`) and precision (`PRECISIONS`)
+# of a recipe or run, each table built from its name function where the type has one.
 
 const STATE_KINDS = Dict(
     "scale" => GasScale(),

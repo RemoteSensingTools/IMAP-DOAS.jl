@@ -40,4 +40,3 @@ end
 SpectralScene(groups,frame,footprint) = SpectralScene(groups,frame,footprint,Int64(0),UInt64(0),:ready)
 """Construct a detector-by-fine-grid quadrature matrix from an instrument operator."""
 function response_matrix end
-to_backend(::CPU, a) = a

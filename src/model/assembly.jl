@@ -1,5 +1,5 @@
 # Programmatic models: `RetrievalModel` from windows, states and spectroscopy, the
-# checks every recipe passes, `Run(model; …)`, `with_fields` and content fingerprints.
+# checks every recipe passes, `with_fields` and content fingerprints.
 
 """
     RetrievalModel(components; spectroscopy=(;), solar=PreparedSolar(), algorithm, detection=(;), radiative_transfer=NonScattering(), acceptance=DecrementBounded())
@@ -223,37 +223,4 @@ function prepared_fingerprint(recipe::Recipe)
     layout = (recipe.windows,recipe.states,recipe.detection,recipe.radiative_transfer,recipe.spectral_interpolant,
               recipe.absco_interpolation,recipe.solar)
     return Base.invokelatest(hash_spectroscopy,recipe.spectroscopy,content_hash(layout,zero(UInt)))::UInt
-end
-
-"""
-    Run(model; scene, output, backend=CPU(), precision=Float64, fire_sounding_ids=(),
-        layer_optics=FullLayerOptics(), sounding_batch_size=default_sounding_batch_size(backend),
-        float32_table_nodes=WarnTableNodes(), emission_screen=NoEmissionScreen())
-
-Bind a model to a prepared HDF5 scene or native OCO input and an output file.
-Pass the result to `run_retrieval`. For in-memory spectra, use `prepare` and
-`retrieve` directly.
-`ArchivedAbscoSubcolumnOptics()` selects device-side subcolumn accumulation
-for compatible native OCO windows. Other windows use `FullLayerOptics()`.
-`sounding_batch_size` bounds the number of independent soundings fitted by one
-batched solve. Walking priors always fit one sounding at a time.
-`float32_table_nodes` (`WarnTableNodes()`, `ErrorTableNodes()` or `AllowTableNodes()`) handles ABSCO tables with
-Float32 node wavenumbers in Float64 runs and batched device sums.
-`emission_screen=PotassiumResidualScreen()` writes a per-sounding K I screening
-diagnostic when `run_retrieval` saves the product; pass
-`PotassiumResidualScreen(potassium_screen_parameters(Dict("min_snr" => 6.0)))`
-to change a threshold.
-"""
-function Run(model::Recipe; scene::Union{AbstractString,OCOInput}, output::AbstractString,
-             backend::Union{CPU,NVIDIA}=CPU(), precision=Float64, fire_sounding_ids=(),
-             layer_optics::AbstractLayerOptics=FullLayerOptics(),
-             sounding_batch_size::Integer=default_sounding_batch_size(backend),
-             float32_table_nodes::TableNodePolicy=WarnTableNodes(), product::ProductOutput=SoundingGroupsHDF5(),
-             emission_screen::EmissionScreen=NoEmissionScreen())
-    # Checked here too, so that a value that is not a type gets the same message.
-    precision in (Float32,Float64) || throw(ArgumentError("precision must be Float32 or Float64"))
-    path = isnothing(model.snapshot) ? nothing : model.snapshot.path
-    # The positional constructor checks the fields and makes the paths absolute.
-    return Run(model,path,scene,output,backend,precision,collect(fire_sounding_ids),layer_optics,sounding_batch_size,
-               float32_table_nodes,product,emission_screen)
 end

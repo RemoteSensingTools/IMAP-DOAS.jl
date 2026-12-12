@@ -285,9 +285,6 @@ function detector_basis!(work,post,::AfterILS,::RadianceSpace)
 end
 detector_basis!(work,post,placement,::LogRadianceSpace) = work.detector
 
-model_backend(::Array) = KA.CPU()
-model_backend(x::Union{SubArray,Base.ReshapedArray}) = model_backend(parent(x))
-
 (w::WindowDesign)(θ) = window_basis!(w,θ,nothing)
 
 trial_window_basis!(w,θ,trial) = w(θ)
