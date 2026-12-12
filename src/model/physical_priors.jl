@@ -240,9 +240,9 @@ archived_oco_water_origin(humidity_field) = "oco_atmosphere:oco_v42_4:$humidity_
 const NativeGasInput = Union{Float64,FixedInput}
 
 native_gas_binding(value::Float64) = FixedInput(Specified(value))
+native_gas_binding(value::FixedInput) = value
 check_native_water_source(::PhysicalEstimate{OCOMeteorology}) = nothing
 check_native_water_source(source) = throw(ArgumentError("native OCO H2O is supplied by meteorological specific humidity"))
-native_gas_binding(value::FixedInput) = value
 
 function native_gas_input(inputs, target::GasVMR)
     species = target.species

@@ -48,7 +48,7 @@ linear_term_label(::DetectorOffsetTerm) = "detector_offset"
 const RADIANCE_COEFFICIENT_UNIT = "radiance_coefficient"
 linear_term_unit(::LinearTerm, fit_space) = RADIANCE_COEFFICIENT_UNIT
 linear_term_unit(::PotassiumAreaTerm, fit_space) = "radiance_nm"
-linear_term_unit(::ContinuumTerm, ::RadianceSpace) = RADIANCE_COEFFICIENT_UNIT
+# In radiance space the continuum keeps the generic unit above.
 linear_term_unit(::ContinuumTerm, ::LogRadianceSpace) = "log_continuum_coefficient"
 
 """
