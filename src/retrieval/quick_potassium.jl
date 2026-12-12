@@ -31,6 +31,10 @@ the `[quick]` table and the shared `lorentz_hwhm_pm` of
 `[potassium_quick]`, and the product records the values used as
 `potassium_quick_*` attributes.
 
+Every threshold and support limit below is a nominal choice. None has been
+calibrated on real data yet: neither the false-alarm rate nor the detection
+efficiency of the screen has been measured on OCO-2 soundings.
+
 Line and template
 - `center_nm` (nm, vacuum; default 770.108): rest wavelength of the K I D1
   line. The companion D2 line at 766.7 nm lies among strong O₂ A-band lines.
@@ -61,13 +65,21 @@ Detector support
   distinguish a line from a detector spike.
 
 Decision thresholds (signal-to-noise ratio of the fitted area)
-- `min_snr` (σ; 5.0): a candidate needs at least this score. Five σ keeps
-  Gaussian false alarms at order one or fewer over the 10⁵–10⁶ soundings of
-  an orbit, before the leave-one-out test.
-- `min_leave_one_out_snr` (σ; 2.0): and at least this score after removing
+- `min_snr` (σ; 5.0, nominal): a candidate needs at least this score. If the
+  scores were Gaussian with unit variance, one template would exceed 5 σ with
+  probability 2.9 × 10⁻⁷, and the best of the four trial widths at most
+  1.1 × 10⁻⁶ per sounding (less, because their scores are correlated). That
+  is at most about 0.05 false candidates per daylit orbit (about 4.5 × 10⁴
+  soundings) and about one per day (about 10⁶ soundings), before the
+  leave-one-out test. Real residuals are not Gaussian (solar and telluric
+  model errors, detector artefacts), so these rates are an assumption.
+- `min_leave_one_out_snr` (σ; 2.0, nominal): and at least this score after removing
   the pixel that contributes most, so one pixel never carries a detection.
-- `weak_min_snr` (σ; 2.5), `weak_min_leave_one_out_snr` (σ; 1.5): the same two
-  tests for a weak candidate, reported separately for spatial follow-up.
+- `weak_min_snr` (σ; 2.5), `weak_min_leave_one_out_snr` (σ; 1.5), both
+  nominal: the same two tests for a weak candidate, reported separately for
+  spatial follow-up. Under the same Gaussian assumption a single template
+  exceeds 2.5 σ with probability 6 × 10⁻³, so weak candidates are expected
+  in every orbit without any emission.
 """
 struct PotassiumScreenParameters
     center_nm::Float64
