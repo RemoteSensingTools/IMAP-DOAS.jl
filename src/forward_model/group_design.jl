@@ -19,7 +19,7 @@ line area and the detector offsets. Each term has its `name`, the product
 label of its `kind` and the `window` that owns it.
 """
 emission_terms(::NoEmission,id) = ()
-emission_terms(plane,id) = ((name="$id.sif",kind="emission",window=id),)
+emission_terms(::Union{ApparentSIF,SurfaceSIF},id) = ((name="$id.sif",kind="emission",window=id),)
 line_terms(::Nothing,id) = ()
 line_terms(::PotassiumLine,id) = ((name="$id.potassium_area",kind="potassium_area",window=id),)
 

@@ -151,8 +151,9 @@ nothing.
 """
 detector_convolution_counts(::CPU,tally) = Dict{String,Any}()
 function detector_convolution_counts(::NVIDIA,tally::ConvolutionTally)
-    labels = union(convolution_name.(DETECTOR_CONVOLUTIONS),keys(tally.counts))
-    return Dict{String,Any}("detector_convolution_$(label)_responses" => get(tally.counts,label,0) for label in labels)
+    convolutions = union(DETECTOR_CONVOLUTIONS,keys(tally.counts))
+    return Dict{String,Any}("detector_convolution_$(convolution_name(c))_responses" => get(tally.counts,c,0)
+                            for c in convolutions)
 end
 
 function record_run_metadata!(a,r)

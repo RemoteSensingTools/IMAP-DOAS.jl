@@ -87,7 +87,7 @@ end
         fetch(Threads.@spawn I.counted_response!(NVIDIA(FootprintConvolution()),operator))
         I.counted_response!(NVIDIA(),operator)
     end
-    @test tally.counts == Dict("cusparse" => 2)
+    @test tally.counts == Dict{I.DetectorConvolution,Int}(SparseConvolution() => 2)
     # Every known convolution is reported, zero when unused.
     @test I.detector_convolution_counts(NVIDIA(),tally) ==
           Dict{String,Any}("detector_convolution_cusparse_responses" => 2,"detector_convolution_footprint_kernel_responses" => 0)
