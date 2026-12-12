@@ -185,6 +185,7 @@ with_fit_acceptance(r,acceptance) = IMAPDOAS.with_fields(r;acceptance)
 @testset "Known state of a 758 nm SIF, water and shift fit" begin
     check_truth_recovery(CPU())
     check_full_state(CPU())
-    check_full_state(CPU();precision=Float32)
+    # The Float32 repeat; the CUDA Float32 suite runs it on the device.
+    extended_tests(() -> check_full_state(CPU();precision=Float32))
     check_dense_covariance_mixed()
 end

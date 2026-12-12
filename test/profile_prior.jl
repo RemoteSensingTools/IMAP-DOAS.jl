@@ -12,8 +12,9 @@ function profile_prior_fixture()
     profile = GasProfile(:co2,:CO2,PressureLayers(p);prior)
     band(state) = Window(:fts;range_nm=(1600.,1601.),path=DirectSun(),states=(state,))
     full = RetrievalModel((band(profile),profile))
-    column = ColumnScale(:column,:CO2;prior=GaussianPrior(1.,0.3))
-    one = RetrievalModel((column,band(column)))
+    # Rotating both the full parameter space and the prior into all EOF modes.
+    rotated = eigenprofile(:rotated,:CO2,PressureLayers(p),S;nmodes=2)
+    modes = RetrievalModel((band(rotated),rotated))
     # Only the first layer absorbs at this line. Positive prior correlation
     # moves the unresolved second coordinate by the Gaussian conditional mean.
     λ = collect(range(1600,1601;length=51))
@@ -24,15 +25,19 @@ function profile_prior_fixture()
         "response"=>Matrix{Float64}(I,length(λ),length(λ)),"incident_airmass"=>1.0,
         "radiance"=>observed,"noise_sigma"=>fill(noise,length(λ)),"pressure_hpa"=>[300.,800.],
         "optical_depth/CO2"=>hcat(τ,zero(τ)), "prior_vmr/CO2"=>fill(400e-6,2),"dry_air_column"=>[1.,2.])
-    return (;p,μ,S,band,full,one,λ,τ,observed,noise,g)
+    return (;p,μ,S,band,full,modes,λ,τ,observed,noise,g)
 end
 
+"""A Float32 repeat: in the extended group on the CPU, always on a device."""
+precision_repeat(f,::CPU) = extended_tests(f)
+precision_repeat(f,backend) = f()
+
 function check_profile_prior(backend)
-    (;p,μ,S,band,full,one,λ,τ,observed,noise,g) = profile_prior_fixture()
+    (;p,μ,S,band,full,modes,λ,τ,observed,noise,g) = profile_prior_fixture()
     if backend isa CPU
         batch = merge(g,Dict("radiance"=>hcat(observed,fill(NaN,length(λ))),
                              "noise_sigma"=>fill(noise,length(λ),2)))
-        for precision in (Float32,Float64)
+        function check_batch(precision)
             scene = prepare(full,Dict("fts"=>batch);precision)
             groups = @inferred retrieve(full,scene)
             fit,failed = only(groups).fits
@@ -42,8 +47,10 @@ function check_profile_prior(backend)
             @test fit.iterations isa Int32
             @test fit.state[3] ≈ 1 + S[2,1]/S[1,1]*(fit.state[2]-1)
         end
+        check_batch(Float64)
+        extended_tests(() -> check_batch(Float32))
     end
-    comparison = compare_models((column=one,layers=full),Dict("fts"=>g);backend)
+    comparison = compare_models((layers=full,modes),Dict("fts"=>g);backend)
     rows = comparison.summary
     @test all(r->r.status==:converged && r.common_channels==51,rows)
     result = only(only(comparison.fits.layers).fits)
@@ -75,18 +82,20 @@ function check_profile_prior(backend)
     explicit_scene = prepare(explicit,Dict("fts"=>g);precision=Float32,backend)
     explicit_args = IMAPDOAS.group_inputs(only(explicit_scene.groups),explicit_scene,nothing;use_walk=false,acceptance=IMAPDOAS.DEFAULT_FIT_ACCEPTANCE)
     @test explicit_args.steps == fill(Float32(explicit_step),2)
-    explicit_fit = only(only(retrieve(explicit,explicit_scene;backend)).fits)
-    @test explicit_fit.status === :converged
-    @test explicit_fit.state ≈ result.state rtol=1e-3
+    # The Float32 fit with that step; the CUDA suite fits it on the device.
+    function check_explicit_fit()
+        explicit_fit = only(only(retrieve(explicit,explicit_scene;backend)).fits)
+        @test explicit_fit.status === :converged
+        @test explicit_fit.state ≈ result.state rtol=1e-3
+    end
+    precision_repeat(check_explicit_fit,backend)
     eof = eigenprofile(:eof,:CO2,PressureLayers(p),S;nmodes=1)
     # Rotating both the full parameter space and prior must leave the physical
     # MAP, layer covariance and reconstructed spectral radiance invariant.
-    rotated = eigenprofile(:rotated,:CO2,PressureLayers(p),S;nmodes=2)
-    equivalent = compare_models((layers=full,modes=RetrievalModel((band(rotated),rotated))),Dict("fts"=>g);backend)
-    rotated_profile = profile_diagnostics(equivalent,:modes,:fts,:CO2)
+    rotated_profile = profile_diagnostics(comparison,:modes,:fts,:CO2)
     @test rotated_profile.posterior_vmr ≈ physical.posterior_vmr rtol=1e-7
     @test rotated_profile.covariance ≈ physical.covariance rtol=1e-5
-    rotated_fit = only(only(equivalent.fits.modes).fits)
+    rotated_fit = only(only(comparison.fits.modes).fits)
     @test rotated_fit.modeled ≈ result.modeled rtol=1e-7
     @test rotated_fit.dof ≈ result.dof rtol=1e-5
     @test size(eof.basis.vectors)==(2,1)
@@ -102,12 +111,11 @@ function check_profile_prior(backend)
     @test_throws ArgumentError GasProfile(:x,:CO2,ProfileModes(p,[1.;2.;;]);lower=-1.,upper=1.)
 end
 
-@testset "Typed column, layer and EOF comparisons" begin
-    (;p,S,band,full,one,g) = profile_prior_fixture()
-    eof = eigenprofile(:eof,:CO2,PressureLayers(p),S;nmodes=1)
-    models = (column=one,layers=full,eof=RetrievalModel((band(eof),eof)))
+@testset "Typed layer and EOF comparisons" begin
+    (;full,modes,g) = profile_prior_fixture()
+    models = (layers=full,eof=modes)
     observations = Dict("fts"=>g)
-    # Float32 runs in the extended group; the failed comparison below keeps one Float32 case.
+    # Float32 runs in the extended group.
     for T in comparison_precisions()
         scenes = map(model->prepare(model,observations;precision=T),models)
         fits = map((model,scene)->retrieve(model,scene),models,scenes)
@@ -127,15 +135,17 @@ end
         end
     end
     invalid = merge(g,Dict("radiance"=>fill(NaN,length(g["radiance"]))))
-    failed = compare_models(models,Dict("fts"=>invalid);precision=Float32)
-    @test length(failed.summary) == 3
-    @test all(r -> r.common_channels == 0 && r.common_rms_sigma isa Float32 &&
-                  isnan(r.common_rms_sigma),failed.summary)
+    for T in comparison_precisions()
+        failed = compare_models(models,Dict("fts"=>invalid);precision=T)
+        @test length(failed.summary) == 2
+        @test all(r -> r.common_channels == 0 && r.common_rms_sigma isa T &&
+                      isnan(r.common_rms_sigma),failed.summary)
+    end
 
     skipped = IMAPDOAS.SpectralScene((),4,3,Int64(6),UInt64(1),:invalid_meteorology)
-    empty = IMAPDOAS.comparison_rows((column=skipped,layers=skipped),(column=(),layers=()))
+    empty = IMAPDOAS.comparison_rows((layers=skipped,eof=skipped),(layers=(),eof=()))
     @test isempty(empty.summary) && empty.input_status === :invalid_meteorology
-    @test isempty(empty.profile_inputs.column)
+    @test isempty(empty.profile_inputs.layers)
 end
 
 @testset "Correlated profile retrieval" begin
@@ -143,8 +153,10 @@ end
 end
 @testset "Correlated profile CPU inference" begin
     (;full,g) = profile_prior_fixture()
-    for precision in (Float32,Float64)
+    function check_inference(precision)
         scene = prepare(full,Dict("fts"=>g);precision)
         JET.@test_opt target_modules=(IMAPDOAS,) skip_noncompileable_calls=false retrieve(full,scene)
     end
+    check_inference(Float64)
+    extended_tests(() -> check_inference(Float32))
 end

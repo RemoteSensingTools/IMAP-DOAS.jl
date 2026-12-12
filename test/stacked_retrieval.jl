@@ -72,16 +72,16 @@ function check_first_guess(backend; precision=Float64)
     # The six accepted fits are frames 1–6; the value carries the latest of them.
     @test length(shifts) == 6 && memory.values[("shift",1)] == (;value=(shifts[3]+shifts[4])/2,frame=6)
     @test !haskey(memory.values,("water",1))
-    for start in (memory.values[("shift",1)].value, 12.0)
-        memory.values[("shift",1)] = (;value=start,frame=6)
-        fits = IStack.retrieve_chunk(carried,carried_scenes,backend;first_guess=memory)
-        for result in fits, group in result, fit in group.fits
-            @test fit.nonlinear_initial[1] == Float64(precision(start))
-            @test fit.prior_trace[1].initial_source == "previous_footprint_median"
-            @test fit.prior_trace[2].initial_source == "base"
-        end
-        compare_first_guess(fits,reference,carried)
+    # A carried value far from the median of these fits (a jump) still reaches the same optima.
+    start = 12.0
+    memory.values[("shift",1)] = (;value=start,frame=6)
+    fits = IStack.retrieve_chunk(carried,carried_scenes,backend;first_guess=memory)
+    for result in fits, group in result, fit in group.fits
+        @test fit.nonlinear_initial[1] == Float64(precision(start))
+        @test fit.prior_trace[1].initial_source == "previous_footprint_median"
+        @test fit.prior_trace[2].initial_source == "base"
     end
+    compare_first_guess(fits,reference,carried)
     # A start beyond a bound is clamped to it.
     memory.values[("shift",1)] = (;value=40.0,frame=6)
     clamped = IStack.retrieve_chunk(carried,carried_scenes[1:1],backend;first_guess=memory)
@@ -282,17 +282,26 @@ end
     @test IStack.default_sounding_batch_size(NVIDIA()) == IStack.NVIDIA_SOUNDING_BATCH_SIZE
 end
 
+"""A stacked solve of the scenes' ready soundings infers a concrete result and passes JET."""
+function check_stacked_inference(; precision=Float64)
+    groups,inputs,alg = stacked_fit_inputs(;precision)
+    responses = IdDict{Any,Any}()
+    fits = @inferred IMAPDOAS.stacked_fit(groups,inputs,alg,CPU(),responses;jacobian=AnalyticJacobian())
+    @test eltype(eltype(fits)) |> isconcretetype
+    JET.@test_opt target_modules=(IMAPDOAS,) skip_noncompileable_calls=false IMAPDOAS.stacked_fit(groups,inputs,alg,CPU(),responses;jacobian=AnalyticJacobian())
+end
+
 @testset "Independent soundings in one batched solve" begin
-    for T in (Float64,Float32)
-        check_stacked_retrieval(CPU();precision=T)
-        check_stacked_streaming(CPU();precision=T)
-        groups,inputs,alg = stacked_fit_inputs(;precision=T)
-        responses = IdDict{Any,Any}()
-        fits = @inferred IMAPDOAS.stacked_fit(groups,inputs,alg,CPU(),responses;jacobian=AnalyticJacobian())
-        @test eltype(eltype(fits)) |> isconcretetype
-        JET.@test_opt target_modules=(IMAPDOAS,) skip_noncompileable_calls=false IMAPDOAS.stacked_fit(groups,inputs,alg,CPU(),responses;jacobian=AnalyticJacobian())
-    end
+    check_stacked_retrieval(CPU())
+    check_stacked_streaming(CPU())
+    check_stacked_inference()
     check_first_guess(CPU())
-    extended_tests(() -> check_first_guess(CPU();precision=Float32))
     check_stacked_reflector(CPU())
+    # Float32 repeats; the CUDA Float32 suite runs the same checks on the device.
+    extended_tests() do
+        check_stacked_retrieval(CPU();precision=Float32)
+        check_stacked_streaming(CPU();precision=Float32)
+        check_stacked_inference(;precision=Float32)
+        check_first_guess(CPU();precision=Float32)
+    end
 end

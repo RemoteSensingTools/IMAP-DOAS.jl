@@ -339,13 +339,18 @@ const SCENE_RESOLUTION_TOLERANCE = 1e-6
     @test isnothing(IBatch.check_table_nodes(ErrorTableNodes(),staged,Float32,FullLayerOptics()))
     @test isnothing(IBatch.check_table_nodes(AllowTableNodes(),staged,Float64,FullLayerOptics()))
     cpu = CPU()
+    # Each branch of the sums once: Catmull–Rom partial O₂ layers, signed
+    # archived weights, the whole O₂ column (one weight column), and below the
+    # linear stencil in Float32.
     check_layer_sums(cpu; rtol=1e-12)
     check_layer_sums(cpu; archived=true, rtol=1e-12)
     check_layer_sums(cpu; oxygen_layers=nothing, rtol=1e-12)
-    # Both ABSCO stencils: the host lookup and the deferred node sums agree.
-    check_layer_sums(cpu; rtol=1e-12, absco_interpolation=IBatch.AA.LinearSpectralInterpolation())
-    check_layer_sums(cpu; archived=true, rtol=1e-12, absco_interpolation=IBatch.AA.LinearSpectralInterpolation())
-    check_layer_sums(cpu; precision=Float32, rtol=2e-6)
+    # Repeats across stencils and precisions.
+    extended_tests() do
+        check_layer_sums(cpu; rtol=1e-12, absco_interpolation=IBatch.AA.LinearSpectralInterpolation())
+        check_layer_sums(cpu; archived=true, rtol=1e-12, absco_interpolation=IBatch.AA.LinearSpectralInterpolation())
+        check_layer_sums(cpu; precision=Float32, rtol=2e-6)
+    end
     # The fused linear host Float32 lookup rounds the query wavenumbers to the
     # table's type; the node-sum stencils (batched, and the host Catmull–Rom
     # lookup) bracket Float64 queries.
@@ -359,7 +364,7 @@ const SCENE_RESOLUTION_TOLERANCE = 1e-6
     _, rejected = batched_optics_scenes(;archived=true,layer_optics=AnyBackendLayerSums())
     @test [s.status for s in rejected] == [:ready,:ready,:ready,:empty_oco_subcolumn,:ready]
     check_layer_sum_fits(cpu; tol=1e-8)
-    check_layer_sum_fits(cpu; archived=true, tol=1e-8)
+    extended_tests(() -> check_layer_sum_fits(cpu; archived=true, tol=1e-8))
     check_layer_sum_failures(cpu)
     check_device_precision(cpu; opt=isdefined(@__MODULE__,:JET) ? device_precision_opt : nothing)
     check_scene_resolution(cpu)
