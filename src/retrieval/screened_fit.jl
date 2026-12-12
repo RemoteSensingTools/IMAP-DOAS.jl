@@ -4,24 +4,25 @@
 
 function observed_column(w,j)
     size(w.y,2)==1 && return w
-    return (; w..., y=w.y[:,j:j], noise=w.noise[:,j:j], sun=w.sun[j:j], view=w.view[j:j],
-            tel=w.tel[j:j], sol=w.sol[j:j], tel_offset=w.tel_offset[j:j], sol_offset=w.sol_offset[j:j])
+    return (; w..., y=w.y[:,j:j], noise=w.noise[:,j:j], incident_airmass=w.incident_airmass[j:j], viewing_airmass=w.viewing_airmass[j:j],
+            telluric_doppler=w.telluric_doppler[j:j], solar_doppler=w.solar_doppler[j:j],
+            telluric_offset_nm=w.telluric_offset_nm[j:j], solar_offset_nm=w.solar_offset_nm[j:j])
 end
 
 # Evaluate each selected model with its concrete emission plane and line.
 function with_screened_line(f,full,w,j,emission,detected)
-    apply_line(line) = f(observed_column(select_potassium_model(full,full.w,emission,line),j))
-    return detected ? apply_line(full.w.potassium) : apply_line(w.w.potassium)
+    apply_line(line) = f(observed_column(select_potassium_model(full,full.window,emission,line),j))
+    return detected ? apply_line(full.window.potassium) : apply_line(w.window.potassium)
 end
 
 function with_screened_window(f,w,j,screen,candidate,is_fire)
     if hasproperty(w,:potassium_template)
         full = w.potassium_template
-        here = screen[w.w.id][j].detected
+        here = screen[w.window.id][j].detected
         return is_fire || candidate ? with_screened_line(f,full,w,j,NoEmission(),here) :
-                                      with_screened_line(f,full,w,j,full.w.emission,here)
+                                      with_screened_line(f,full,w,j,full.window.emission,here)
     elseif candidate
-        return f(observed_column(select_potassium_model(w,w.w,NoEmission(),w.w.potassium),j))
+        return f(observed_column(select_potassium_model(w,w.window,NoEmission(),w.window.potassium),j))
     end
     return f(observed_column(w,j))
 end
@@ -41,8 +42,8 @@ function with_screened_group(f,group,active,j,screen,candidate,is_fire)
 end
 
 function retrieve_screened_scene(recipe,scene,backend,history;first_guess=nothing)
-    screen = Dict{String,Vector{PotassiumScreenResult}}(w.w.id => potassium_screen(w.potassium_template,w.potassium_template.w,
-                  recipe.detection[w.w.id],scene,recipe.algorithm,backend;jacobian=nonlinear_jacobian(recipe),recipe.acceptance)
+    screen = Dict{String,Vector{PotassiumScreenResult}}(w.window.id => potassium_screen(w.potassium_template,w.potassium_template.window,
+                  recipe.detection[w.window.id],scene,recipe.algorithm,backend;jacobian=nonlinear_jacobian(recipe),recipe.acceptance)
                   for group in scene.groups for w in group if hasproperty(w,:potassium_template))
     b = size(first(first(scene.groups)).y,2)
     all(size(w.y,2)==b for group in scene.groups for w in group) ||
@@ -59,7 +60,7 @@ function retrieve_screened_scene(recipe,scene,backend,history;first_guess=nothin
                 screened_fit(recipe,scene,active,screen,j,detected,ambiguous[j],backend,history;first_guess)
             end
         end
-        (;windows=[w.w.id for w in group],frame=scene.frame,footprint=scene.footprint,
+        (;windows=[w.window.id for w in group],frame=scene.frame,footprint=scene.footprint,
           sounding_id=scene.sounding_id,fits)
     end
 end
@@ -68,13 +69,13 @@ function screened_fit(recipe,scene,active,screen,j,detected,ambiguous,backend,hi
     # Reset the shift walk when transitioning between ordinary and emission models.
     context = (;scene.frame,scene.footprint,scene.sounding_id,is_fire=scene.is_fire || detected)
     args = group_inputs(active,context,history;recipe.acceptance,first_guess)
-    diagnostics = Dict{String,PotassiumScreenResult}(w.w.id=>screen[w.w.id][j] for w in active if haskey(screen,w.w.id))
+    diagnostics = Dict{String,PotassiumScreenResult}(w.window.id=>screen[w.window.id][j] for w in active if haskey(screen,w.window.id))
     for w in active
-        haskey(diagnostics,w.w.id) || continue
-        probe = diagnostics[w.w.id]
+        haskey(diagnostics,w.window.id) || continue
+        probe = diagnostics[w.window.id]
         probe.detected || continue
         for (i,s) in pairs(args.states)
-            if s.kind isa PotassiumWidth && s.id in w.w.states
+            if s.kind isa PotassiumWidth && s.id in w.window.states
                 args.initial[i,1] = clamp(probe.seed_lorentz_hwhm_pm,args.lo[i,1],args.hi[i,1])
                 args.prior_trace[i] = merge(args.prior_trace[i],
                     (;previous_frame=0,previous_sounding_id=Int64(0),warm_started=false,initial_source="potassium_width_screen"))

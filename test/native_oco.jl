@@ -118,12 +118,12 @@ function check_scene(scene,h,m,metids)
     @test w.vmr["O2"] ≈ fill(0.2095,length(pressure))
     edges = vcat(max(0.,1.5*pressure[1]-pressure[2]/2), (pressure[2:end] .+ pressure[1:end-1])./2, psurf)
     expected_dry = (1 .- q) .* diff(edges) .* (6.02214076e23/0.0289647/9.80665/1e4)
-    @test w.dry ≈ expected_dry rtol=5e-5
+    @test w.dry_air_column ≈ expected_dry rtol=5e-5
     p = 780:833
     @test w.pixel == p
     coef = Float64.(h["InstrumentHeader/dispersion_coef_samp"][:,fp,1])
     wave = [1000*sum(coef[j]*pixel^(j-1) for j in eachindex(coef)) for pixel in p]
-    @test w.d .+ w.ref ≈ wave atol=2e-11
+    @test w.detector_offset_nm .+ w.center_nm ≈ wave atol=2e-11
     raw = h["SoundingMeasurements/radiance_o2"][p,fp,t]
     radiance_scale = h["SoundingMeasurements/rad_continuum_o2"][fp,t]
     @test w.radiance_scale == radiance_scale
@@ -140,14 +140,14 @@ function check_scene(scene,h,m,metids)
     @test w.noise[good,1] ≈ sigma ./ radiance_scale rtol=2e-7
     sc = Float64(h["SoundingGeometry/sounding_relative_velocity"][fp,t])
     sun = Float64(h["SoundingGeometry/sounding_solar_relative_velocity"][fp,t])
-    @test only(w.sun) ≈ inv(cosd(Float64(h["SoundingGeometry/sounding_solar_zenith"][fp,t])))
-    @test only(w.view) ≈ inv(cosd(Float64(h["SoundingGeometry/sounding_zenith"][fp,t])))
-    @test only(w.tel) ≈ 1 - sc/299792458
-    @test only(w.sol) ≈ (1 - sc/299792458)*(1 + sun/299792458)
+    @test only(w.incident_airmass) ≈ inv(cosd(Float64(h["SoundingGeometry/sounding_solar_zenith"][fp,t])))
+    @test only(w.viewing_airmass) ≈ inv(cosd(Float64(h["SoundingGeometry/sounding_zenith"][fp,t])))
+    @test only(w.telluric_doppler) ≈ 1 - sc/299792458
+    @test only(w.solar_doppler) ≈ (1 - sc/299792458)*(1 + sun/299792458)
     # Compare an ILS zeroth and first moment against quadrature on the measured
     # native knots. The interpolated operator integrates on a distinct 0.002 nm grid.
-    @test w.R * ones(length(w.λ)) ≈ ones(length(p)) atol=1e-9
-    moment = w.R * w.λ .+ w.ref
+    @test w.response * ones(length(w.λ)) ≈ ones(length(p)) atol=1e-9
+    moment = w.response * w.λ .+ w.center_nm
     for j in (1, length(p)÷2, length(p))
         δ = Float64.(h["InstrumentHeader/ils_delta_lambda"][:,p[j],fp,1]) .* 1000
         v = Float64.(h["InstrumentHeader/ils_relative_response"][:,p[j],fp,1])
@@ -172,9 +172,9 @@ function compare_heritage(scenes)
             wave = read(g["detector_nm"])
             e_radiance = maximum(abs,vec(w.y) .- observed)
             e_noise = maximum(abs,vec(w.noise) .- noise)
-            e_nm = maximum(abs,(w.ref .+ w.d) .- wave)
-            e_telluric = abs(only(w.tel) - read(g["telluric_doppler_factor"]))
-            e_solar = abs(only(w.sol)/only(w.tel) - read(g["solar_doppler_factor"]))
+            e_nm = maximum(abs,(w.center_nm .+ w.detector_offset_nm) .- wave)
+            e_telluric = abs(only(w.telluric_doppler) - read(g["telluric_doppler_factor"]))
+            e_solar = abs(only(w.solar_doppler)/only(w.telluric_doppler) - read(g["solar_doppler_factor"]))
             @test e_radiance < 1e-12
             @test e_noise < 1e-10
             @test e_nm < 5e-12
@@ -300,37 +300,37 @@ end
             @test prepared_count[] == 2
             @test getfield.(cached,:sounding_id) == getfield.(baseline,:sounding_id)
             a,b,c,d = window.(cached)
-            @test a.R === c.R && b.R === d.R && a.R !== b.R
-            @test a.R.matrix !== b.R.matrix && a.R.operator !== b.R.operator
+            @test a.response === c.response && b.response === d.response && a.response !== b.response
+            @test a.response.matrix !== b.response.matrix && a.response.operator !== b.response.operator
             @test a.detector_nm != b.detector_nm
-            @test a.tel_offset != c.tel_offset && a.abs_wl !== c.abs_wl && a.coefficients !== c.coefficients
+            @test a.telluric_offset_nm != c.telluric_offset_nm && a.abs_wl !== c.abs_wl && a.coefficients !== c.coefficients
             @test !isfinite(c.noise[findfirst(==(808),c.pixel),1])
-            push!(operators,a.R.operator)
+            push!(operators,a.response.operator)
             for (normal,streamed) in zip(window.(baseline),window.(cached))
-                @test streamed.R.matrix == normal.R
+                @test streamed.response.matrix == normal.response
                 @test isequal(streamed.noise,normal.noise)
-                @test eltype(streamed.R.matrix) === T
-                @test I.backend_response(I.CPU(),streamed) === streamed.R.operator
-                @test I.design_response(I.CPU(),streamed) === streamed.R.operator
+                @test eltype(streamed.response.matrix) === T
+                @test I.backend_response(I.CPU(),streamed) === streamed.response.operator
+                @test I.design_response(I.CPU(),streamed) === streamed.response.operator
                 R = I.backend_response(I.CPU(),normal)
                 spectra = hcat(ones(T,length(normal.λ)),normal.λ,T.(sin.(normal.λ)))
-                reference = zeros(T,length(normal.d),size(spectra,2))
+                reference = zeros(T,length(normal.detector_offset_nm),size(spectra,2))
                 actual = similar(reference)
                 I.convolve_response!(reference,R,spectra)
-                I.convolve_response!(actual,streamed.R.operator,spectra)
+                I.convolve_response!(actual,streamed.response.operator,spectra)
                 @test isequal(reference,actual)
             end
             @test isequal(I.retrieve_batch(run.recipe,cached),I.retrieve_batch(run.recipe,baseline))
             editable,_,other,_ = window.(baseline)
-            @test editable.R !== other.R
-            original = first(nonzeros(editable.R))
-            nonzeros(editable.R)[1] = original + T(0.25)
-            @test first(nonzeros(other.R)) === original
-            @test first(nonzeros(a.R.matrix)) === original
+            @test editable.response !== other.response
+            original = first(nonzeros(editable.response))
+            nonzeros(editable.response)[1] = original + T(0.25)
+            @test first(nonzeros(other.response)) === original
+            @test first(nonzeros(a.response.matrix)) === original
             op = I.design_response(I.CPU(),editable)
-            y = zeros(T,length(editable.d),1)
+            y = zeros(T,length(editable.detector_offset_nm),1)
             x = ones(T,length(editable.λ),1)
-            @test I.convolve_response!(y,op,x) ≈ editable.R*x
+            @test I.convolve_response!(y,op,x) ≈ editable.response*x
         end
         @test eltype(operators[1].weights) === Float32
         @test eltype(operators[2].weights) === Float64
@@ -501,7 +501,7 @@ end
         original = prepare(job)
         archive = prepare(read_run(path))
         @test all(s -> s.status == :ready,original)
-        @test only(only(archive[1].groups)).sun == [I.slant_air_mass(geometry,80.)]
+        @test only(only(archive[1].groups)).incident_airmass == [I.slant_air_mass(geometry,80.)]
         @test archive[2].status === :solar_zenith_limit
     end
 end
@@ -734,12 +734,12 @@ end
                         altitude += dz
                     end
                     @test w.pressure == p ./ 100
-                    @test w.dry ≈ expected_dry rtol=2e-15
-                    @test w.dry[2] < 0
+                    @test w.dry_air_column ≈ expected_dry rtol=2e-15
+                    @test w.dry_air_column[2] < 0
                     @test w.vmr["H2O"] ≈ expected_water ./ expected_dry rtol=2e-15
                     @test w.archived_layers["water_layer1"] == [true,true,false]
                     @test w.archived_layers["water_layer2"] == [false,false,true]
-                    @test only(w.sun) ≈ secd(h["SoundingGeometry/sounding_solar_zenith"][fp,frame])
+                    @test only(w.incident_airmass) ≈ secd(h["SoundingGeometry/sounding_solar_zenith"][fp,frame])
                 end
             end
         end
@@ -812,8 +812,8 @@ end
         scenes = prepare(run)
         @test scenes[1].status == :ready && scenes[1].quality_flag == UInt64(1)<<34
         @test [s.is_fire for s in scenes] == [true,false]
-        @test only(only(scenes[1].groups)).w.emission isa I.NoEmission
-        @test only(only(scenes[2].groups)).w.emission isa I.ApparentSIF
+        @test only(only(scenes[1].groups)).window.emission isa I.NoEmission
+        @test only(only(scenes[2].groups)).window.emission isa I.ApparentSIF
         for (j,scene) in enumerate(scenes)
             w = only(only(scene.groups))
             nominal = only(only(filtered[j].groups)).pixel
@@ -822,26 +822,26 @@ end
             @test maximum(diff(w.abs_wl)) <= 0.001 + 1e-10
             @test w.pixel == expected
             @test first(w.pixel) < first(nominal) && last(w.pixel) > last(nominal)
-            @test w.ref == sum(window["range_nm"])/2
+            @test w.center_nm == sum(window["range_nm"])/2
             @test !isfinite(w.noise[findfirst(==(800),w.pixel),1])
             idx = findfirst(==(789),w.pixel)
             @test w.spike.available && w.spike.score[idx,1] == 8
             @test w.noise[idx,1] == w.spike.nominal[idx,1]
             @test w.noise[idx+1,1] ≈ 1e6*w.spike.nominal[idx+1,1]
-            lo,hi = extrema(w.λ .+ w.ref)
-            @test (first(w.d)+w.ref) - lo >= 0.070
-            @test hi - (last(w.d)+w.ref) >= 0.070
+            lo,hi = extrema(w.λ .+ w.center_nm)
+            @test (first(w.detector_offset_nm)+w.center_nm) - lo >= 0.070
+            @test hi - (last(w.detector_offset_nm)+w.center_nm) >= 0.070
             # The gas grid spans the telluric support plus the stencil reach,
             # in nodes of its own uniform spacing.
             spacing = (last(w.abs_wl)-first(w.abs_wl))/(length(w.abs_wl)-1)
             reach = I.solar_padding_nodes(w.interpolant)*spacing
-            @test first(w.abs_wl)+w.ref ≈ (lo-0.020)/only(w.tel) - reach atol=1e-10
-            @test last(w.abs_wl)+w.ref ≈ (hi+0.012)/only(w.tel) + reach atol=1e-10
+            @test first(w.abs_wl)+w.center_nm ≈ (lo-0.020)/only(w.telluric_doppler) - reach atol=1e-10
+            @test last(w.abs_wl)+w.center_nm ≈ (hi+0.012)/only(w.telluric_doppler) + reach atol=1e-10
             # The solar grid adds the reach of the interpolation stencil, in
             # node spacings of the fine grid at the solar Doppler factor.
-            padding = I.solar_padding_nodes(w.interpolant)*minimum(diff(w.λ))/only(w.sol)
-            @test first(w.solar_wl)+w.ref ≈ (lo-0.020)/only(w.sol) - padding atol=1e-10
-            @test last(w.solar_wl)+w.ref ≈ (hi+0.012)/only(w.sol) + padding atol=1e-10
+            padding = I.solar_padding_nodes(w.interpolant)*minimum(diff(w.λ))/only(w.solar_doppler)
+            @test first(w.solar_wl)+w.center_nm ≈ (lo-0.020)/only(w.solar_doppler) - padding atol=1e-10
+            @test last(w.solar_wl)+w.center_nm ≈ (hi+0.012)/only(w.solar_doppler) + padding atol=1e-10
         end
         h5open(run_retrieval(run)) do out
             @test read(attributes(out["soundings/1"])["quality_flag"]) == UInt64(1)<<34

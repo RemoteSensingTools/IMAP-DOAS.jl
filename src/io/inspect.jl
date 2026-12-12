@@ -37,7 +37,7 @@ function inspect(io::IO,r::Recipe)
                 active = scene_window(w,fire)
                 states = filter(s->(!isnothing(active.potassium) || !(s.kind isa PotassiumWidth)) &&
                                      (!(active.emission isa NoEmission) || !(s.kind isa RelativeSIF)),window_states(r,w))
-                (;w=active,states)
+                (;window=active,states)
             end)
         end
         linear,states = fit_layout(false)

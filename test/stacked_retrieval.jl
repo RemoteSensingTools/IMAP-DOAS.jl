@@ -67,7 +67,7 @@ function single_sounding_fits(recipe,scene,backend)
     isempty(scene.groups) && return IStack.retrieve_scene(recipe,scene,backend,IStack.walk_history(Float64))
     map(collect(scene.groups)) do group
         args = IStack.group_inputs(group,scene,IStack.walk_history(Float64);acceptance=IStack.DEFAULT_FIT_ACCEPTANCE)
-        (;windows=[w.w.id for w in group],fits=IStack.batch_fit(group,args,recipe.algorithm,backend,
+        (;windows=[w.window.id for w in group],fits=IStack.batch_fit(group,args,recipe.algorithm,backend,
                                                                any(IStack.requires_affine,group);
                                                                jacobian=IStack.nonlinear_jacobian(recipe)))
     end

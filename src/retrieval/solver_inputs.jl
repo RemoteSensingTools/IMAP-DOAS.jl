@@ -94,7 +94,7 @@ function group_inputs(group,scene,history; acceptance::FitAcceptance, use_walk=t
         isfinite(width) && valid_width(width) || throw(ArgumentError("walking uncertainty for $(shift.id) is invalid in $T"))
         σ[walk, 1] = width
     end
-    measurements = map(w -> fit_measurements(w.w.fit_space,w.y,w.noise),group)
+    measurements = map(w -> fit_measurements(w.window.fit_space,w.y,w.noise),group)
     (;linear,states,μ,σ,lo,hi,initial,steps,walks,used_previous,prior_trace,acceptance,
       prior_root=couples_group_states(group) ? profile_prior_root(states,σ) : nothing,
       y=reduce(vcat,map(m->m.y,measurements)),noise=reduce(vcat,map(m->m.noise,measurements)))

@@ -64,7 +64,7 @@ function screen_template(data, configured, policy, width_pm, scene, algorithm, b
     line = PotassiumLine(reference_line.center_nm, reference_line.gaussian_hwhm_nm,
                          pm_to_nm(width_pm), reference_line.plane)
     w = select_potassium_model(data, configured, ApparentSIF(), line, Val(false))
-    check_line_sampling(line,w.ref .+ w.λ,w.ref .+ w.d,w.tel,w.w,w.states,w.priors,eltype(w.λ))
+    check_line_sampling(line,w.center_nm .+ w.λ,w.center_nm .+ w.detector_offset_nm,w.telluric_doppler,w.window,w.states,w.priors,eltype(w.λ))
     group = (w,)
     args = group_inputs(group, scene, nothing; acceptance, use_walk=false)
     # Evaluate the actual convolved K signature at each fitted shift and gas state.
@@ -73,7 +73,7 @@ function screen_template(data, configured, policy, width_pm, scene, algorithm, b
     scores = fill(NaN,size(nonlinear,2))
     # Detector offsets follow the line in the solver layout. The detector
     # basis ends at the convolved line and excludes those additive offsets.
-    area_index = nlinear(w.w)
+    area_index = nlinear(w.window)
     fits = fit_group(group,args,algorithm,backend,LineScreenOutput(area_index);jacobian)
     linear_count = length(args.linear)
     screen_fit_support!(nonlinear,scores,fits,linear_count,area_index)

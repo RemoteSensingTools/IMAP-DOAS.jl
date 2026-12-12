@@ -145,7 +145,7 @@ function check_historical_sif(backend; precision=Float64)
         # forward model's exp(P) at every detector sample, and exp(P)(1+f) with SIF.
         window = only(only(scene.groups))
         model = continuum_model(result,window)
-        detector = window.ref .+ Float64.(window.d)
+        detector = window.center_nm .+ Float64.(window.detector_offset_nm)
         reported = result.product_state
         @test fitted_continuum(model,detector) ≈ exp.(basis*reported[1:3]) rtol=HISTORICAL_CONTINUUM_RTOL
         @test fitted_continuum(model,detector,WithFluorescence()) ≈ exp.(basis*reported[1:3]) .* (1 + reported[4]) rtol=HISTORICAL_CONTINUUM_RTOL

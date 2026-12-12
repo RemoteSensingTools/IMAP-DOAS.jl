@@ -28,9 +28,9 @@ middle_index(v) = length(v) ÷ 2 + 1
 middle_detector_id(ids) = ids[middle_index(ids)]
 continuum_coordinate(::PolynomialBasis,d,ids,i,half) = d[i]/half
 continuum_coordinate(::DetectorPolynomial,d,ids,i,half) = eltype(d)(ids[i] - middle_detector_id(ids))
-continuum_coordinate(family,w,i,half) = continuum_coordinate(family,w.d,w.detector_ids,i,half)
+continuum_coordinate(family,w,i,half) = continuum_coordinate(family,w.detector_offset_nm,w.detector_ids,i,half)
 
-continuum_basis(w,half) = continuum_basis(w.w.polynomial,w.d,w.detector_ids,half)
+continuum_basis(w,half) = continuum_basis(w.window.polynomial,w.detector_offset_nm,w.detector_ids,half)
 function continuum_basis(polynomial::Polynomial,d,ids,half)
     family = polynomial.basis
     [basis_value(family,k,continuum_coordinate(family,d,ids,i,half)) for i in eachindex(d), k in 0:polynomial.degree]
@@ -67,11 +67,13 @@ function sounding_arrays(w,backend,cols)
     put(x) = to_backend(backend,x)
     surface_optical_depth = get(w,:surface_optical_depth,nothing)
     return (; abs_wl=put(w.abs_wl), abs_len=nothing, solar_wl=put(w.solar_wl), solar=put(w.solar), solar_len=nothing,
-              fixed=put(w.fixed), coeff=put(w.coefficients),
+              fixed=put(w.fixed), coefficients=put(w.coefficients),
               surface_optical_depth=optional_column(put,surface_optical_depth),
-              edges=put(w.edges), tot=put(w.pressure_depth), quad=put(w.curvature),
-              sun=put(w.sun), view=put(w.view), tel=put(w.tel), sol=put(w.sol), toff=put(w.tel_offset), soff=put(w.sol_offset),
-              cols=put(collect(cols)))
+              edges=put(w.edges), pressure_depth=put(w.pressure_depth), curvature=put(w.curvature),
+              incident_airmass=put(w.incident_airmass), viewing_airmass=put(w.viewing_airmass),
+              telluric_doppler=put(w.telluric_doppler), solar_doppler=put(w.solar_doppler),
+              telluric_offset_nm=put(w.telluric_offset_nm), solar_offset_nm=put(w.solar_offset_nm),
+              columns=put(collect(cols)))
 end
 
 # Pad per-sounding spectra to a common length. Kernels read only each
@@ -103,17 +105,19 @@ function stacked_sounding_arrays(ws::AbstractVector,backend)
     nabs = maximum(v -> length(v.abs_wl),ws)
     single(field) = T[only(getfield(v,field)) for v in ws]
     surface = get(w,:surface_optical_depth,nothing)
-    fixed, coeff = stacked_layer_sums([v.fixed for v in ws],[v.coefficients for v in ws],nabs,T,backend)
+    fixed, coefficients = stacked_layer_sums([v.fixed for v in ws],[v.coefficients for v in ws],nabs,T,backend)
     return (; abs_wl=put(stack_columns(T,[v.abs_wl for v in ws])), abs_len=put([length(v.abs_wl) for v in ws]),
               solar_wl=put(stack_columns(T,[v.solar_wl for v in ws])), solar=put(stack_columns(T,[v.solar for v in ws])),
-              solar_len=put([length(v.solar_wl) for v in ws]), fixed, coeff,
+              solar_len=put([length(v.solar_wl) for v in ws]), fixed, coefficients,
               surface_optical_depth=stacked_surface_column(surface,ws,T,put),
               # Without a reflecting boundary these have zero layers per sounding.
               edges=put(stack_columns(T,[v.edges for v in ws])),
-              tot=put(stack_layers(T,[v.pressure_depth for v in ws],nabs)),
-              quad=put(stack_layers(T,[v.curvature for v in ws],nabs)),
-              sun=put(single(:sun)), view=put(single(:view)), tel=put(single(:tel)), sol=put(single(:sol)),
-              toff=put(single(:tel_offset)), soff=put(single(:sol_offset)), cols=put(collect(eachindex(ws))))
+              pressure_depth=put(stack_layers(T,[v.pressure_depth for v in ws],nabs)),
+              curvature=put(stack_layers(T,[v.curvature for v in ws],nabs)),
+              incident_airmass=put(single(:incident_airmass)), viewing_airmass=put(single(:viewing_airmass)),
+              telluric_doppler=put(single(:telluric_doppler)), solar_doppler=put(single(:solar_doppler)),
+              telluric_offset_nm=put(single(:telluric_offset_nm)), solar_offset_nm=put(single(:solar_offset_nm)),
+              columns=put(collect(eachindex(ws))))
 end
 
 # Host layer optics are stacked and uploaded; deferred windows evaluate theirs on the device.
@@ -136,12 +140,12 @@ stacked_window_design(::NonScattering,ws::AbstractVector,ids,backend,response) =
 function nonscattering_design(w,ids,backend,response,sounding,nsounding)
     put(x) = to_backend(backend,x)
     pos(s) = only(findall(==(s.id),ids))
-    fit_space = w.w.fit_space
+    fit_space = w.window.fit_space
     T = eltype(w.λ)
-    half = T((w.w.range_nm[2]-w.w.range_nm[1])/2)
+    half = T((w.window.range_nm[2]-w.window.range_nm[1])/2)
     calibration = filter(s -> s.kind isa WavelengthCalibration,w.states)
     calibration_basis = T[(x/half)^s.kind.order for x in w.λ, s in calibration]
-    arrays = (;λ=put(w.λ),emission=put(w.emission),emission_wl=put(w.emission_wl),R=response,
+    arrays = (;λ=put(w.λ),emission=put(w.emission),emission_wl=put(w.emission_wl),response,
         calibration_basis=put(calibration_basis),calibration_indices=put(Int[pos(s) for s in calibration]),
         post=put(continuum_basis(w,half)),sounding...)
     # Static tables are prepared once for the window's interpolation scheme.
@@ -152,21 +156,21 @@ function nonscattering_design(w,ids,backend,response,sounding,nsounding)
     # Each solve constructs its own design and calls it sequentially for the same columns.
     # Both matrix views share their underlying buffers with the 3-D kernel layout.
     b = nsounding
-    p = nlinear(w.w)
-    order = fine_order(fit_space,w.w.continuum,w.w.degree)
-    sources = order + 1 + emission_count(w.w)
+    p = nlinear(w.window)
+    order = fine_order(fit_space,w.window.continuum,w.window.degree)
+    sources = order + 1 + emission_count(w.window)
     depth = similar(arrays.λ, size(arrays.abs_wl,1), b)
     fine = similar(arrays.λ, length(arrays.λ), sources, b)
-    convolved = similar(arrays.λ, length(w.d), sources, b)
-    detector = detector_work(fit_space,w.w.continuum,convolved,arrays.post,p)
+    convolved = similar(arrays.λ, length(w.detector_offset_nm), sources, b)
+    detector = detector_work(fit_space,w.window.continuum,convolved,arrays.post,p)
     work = (; depth, fine, convolved, detector, fine_matrix=reshape(fine, length(w.λ), sources*b),
-            convolved_matrix=reshape(convolved, length(w.d), sources*b))
-    plane = linear_emission_plane(w.w)
+            convolved_matrix=reshape(convolved, length(w.detector_offset_nm), sources*b))
+    plane = linear_emission_plane(w.window)
     solar_kind = solar_wavelength_kind(w.states...)
     row(K) = optional_state_row(K,w.states,pos)
-    WindowDesign(arrays,work,length(ids),w.w.polynomial.basis,order,window_terms(depth_term,w.states,pos),
+    WindowDesign(arrays,work,length(ids),w.window.polynomial.basis,order,window_terms(depth_term,w.states,pos),
                  row(Shift),row(SolarWavelengthState),solar_kind,row(PotassiumWidth),row(RelativeSIF),
-                 eltype(w.λ)(w.ref),half,w.w.continuum,plane,kernel_line(w.w.potassium,w.ref,eltype(w.λ)),fit_space,
+                 eltype(w.λ)(w.center_nm),half,w.window.continuum,plane,kernel_line(w.window.potassium,w.center_nm,eltype(w.λ)),fit_space,
                  scheme,interpolant_workspace(scheme,depth))
 end
 
@@ -215,28 +219,28 @@ end
 
 function window_design(transport::PreparedTransport,w,ids,backend,cols)
     T = eltype(w.λ)
-    half = T((w.w.range_nm[2]-w.w.range_nm[1])/2)
-    order = fine_order(w.w.continuum,w.w.degree)
-    context = (; window=w.w, states=w.states, state_ids=ids, columns=cols,
+    half = T((w.window.range_nm[2]-w.window.range_nm[1])/2)
+    order = fine_order(w.window.continuum,w.window.degree)
+    context = (; window=w.window, states=w.states, state_ids=ids, columns=cols,
                 wavelength_nm=w.λ, solar_wavelength_nm=w.solar_wl, absorption_wavelength_nm=w.abs_wl,
-                grid_center_nm=T(w.ref), half_width_nm=half, polynomial_order=order,
-                solar=w.solar, sif_shape=w.emission,sif_wavelength_offset_nm=w.emission_wl, incident_airmass=w.sun, viewing_airmass=w.view,
-                telluric_factor=w.tel, solar_factor=w.sol, telluric_offset_nm=w.tel_offset, solar_offset_nm=w.sol_offset,
+                grid_center_nm=T(w.center_nm), half_width_nm=half, polynomial_order=order,
+                solar=w.solar, sif_shape=w.emission,sif_wavelength_offset_nm=w.emission_wl, incident_airmass=w.incident_airmass, viewing_airmass=w.viewing_airmass,
+                telluric_factor=w.telluric_doppler, solar_factor=w.solar_doppler, telluric_offset_nm=w.telluric_offset_nm, solar_offset_nm=w.solar_offset_nm,
                 spectral_interpolant=w.interpolant)
     evaluate! = transport_evaluator(transport.model,transport.data,backend,context)
     λ = to_backend(backend,w.λ)
-    ndetector, nfine, nsounding = length(w.d),length(w.λ),length(cols)
-    ncolumns = order + 2 + emission_count(w.w)
+    ndetector, nfine, nsounding = length(w.detector_offset_nm),length(w.λ),length(cols)
+    ncolumns = order + 2 + emission_count(w.window)
     fine = similar(λ,nfine,ncolumns,nsounding)
     convolved = similar(λ,ndetector,ncolumns,nsounding)
     responses = view(convolved,:,1:ncolumns-1,:)
     # Transport models fit radiance, never its logarithm.
-    detector = detector_work(RadianceSpace(),w.w.continuum,responses,nothing,nlinear(w.w))
+    detector = detector_work(RadianceSpace(),w.window.continuum,responses,nothing,nlinear(w.window))
     work = (; fine, convolved=responses, detector, offset=view(convolved,:,ncolumns,:),
             fine_matrix=reshape(fine,nfine,ncolumns*nsounding),
             convolved_matrix=reshape(convolved,ndetector,ncolumns*nsounding))
     TransportWindowDesign(evaluate!,design_response(backend,w),work,to_backend(backend,continuum_basis(w,half)),
-                          w.w.continuum,length(ids))
+                          w.window.continuum,length(ids))
 end
 
 detector_basis!(work,post,::BeforeILS,::RadianceSpace) = work.convolved
@@ -273,18 +277,18 @@ function window_basis!(w::WindowDesign,θ,jacobian,trial=nothing)
     work = w.work
     size(θ) == (w.nstates,size(work.depth,2)) || throw(DimensionMismatch("state matrix must match the prepared states and sounding columns"))
     depth = work.depth
-    optical_layers!(backend)(depth,a.fixed,a.coeff,θ,w.depth_terms,a.edges,a.tot,a.quad;ndrange=size(depth))
+    optical_layers!(backend)(depth,a.fixed,a.coefficients,θ,w.depth_terms,a.edges,a.pressure_depth,a.curvature;ndrange=size(depth))
     # Optical depths follow the states, so they are prepared at every evaluation,
     # into the workspace allocated with the design.
     prepared_depth = prepare_interpolant!(w.depth_workspace,w.interpolant,a.abs_wl,a.abs_len,depth)
     fine = work.fine
     radiance_basis!(backend)(fine,a.λ,a.solar_wl,a.solar,a.solar_len,a.abs_wl,a.abs_len,prepared_depth,a.surface_optical_depth,
-        a.emission_wl,a.emission,a.cols,θ,
-        w.shift_row,w.solar_row,w.solar_state_kind,w.basis_family,w.order,a.sun,a.view,a.tel,a.sol,a.toff,a.soff,
+        a.emission_wl,a.emission,a.columns,θ,
+        w.shift_row,w.solar_row,w.solar_state_kind,w.basis_family,w.order,a.incident_airmass,a.viewing_airmass,a.telluric_doppler,a.solar_doppler,a.telluric_offset_nm,a.solar_offset_nm,
         a.calibration_basis,a.calibration_indices,
         w.grid_center_nm,w.half_width,w.plane,w.potassium,w.width_row,w.interpolant,jacobian;
         ndrange=(size(fine,1),size(fine,3)))
-    convolve_response!(work.convolved_matrix,a.R,work.fine_matrix,trial,size(fine,2))
+    convolve_response!(work.convolved_matrix,a.response,work.fine_matrix,trial,size(fine,2))
     detector_basis!(work,a.post,w.placement,w.fit_space)
 end
 
@@ -317,7 +321,7 @@ prepared radiative-transfer model's offset column, or the log of the
 reflected radiance plus the relative SIF offset in log-radiance space
 (`affine_offset!`).
 """
-requires_affine(w) = affine_transport(w.transport) || affine_fit_space(w.w.fit_space)
+requires_affine(w) = affine_transport(w.transport) || affine_fit_space(w.window.fit_space)
 affine_transport(::NonScattering) = false
 affine_transport(::PreparedTransport) = true
 affine_fit_space(::RadianceSpace) = false

@@ -36,7 +36,7 @@ amplitudes, `∂T/∂τ` the optical-depth slopes of their transmissions
 end
 # Optical depth per unit of a gas state at the sample: the window's scheme
 # applied to the prepared node coefficients, as to the optical depth itself.
-@inline gas_coefficient(J,s,d,column) = interpolant_value(s.interpolant,s.gas,node_column(J.coeff,column),s.ka,s.fa,d.b)
+@inline gas_coefficient(J,s,d,column) = interpolant_value(s.interpolant,s.gas,node_column(J.coefficients,column),s.ka,s.fa,d.b)
 @inline radiance_derivative(t::GasTerm,J,s,d) = optical_depth_derivative(gas_coefficient(J,s,d,t.column),s,d)
 @inline radiance_derivative(t::LogGasTerm,J,s,d) =
     optical_depth_derivative(gas_coefficient(J,s,d,t.column)*exp(s.state[t.position,d.b]),s,d)
@@ -155,8 +155,8 @@ end
         raw = (p-lower)/(upper-lower)
         if zero(T) <= raw <= one(T)
             weight = (raw == zero(T) || raw == one(T)) ? half : one(T)
-            total = interpolant_value(s.interpolant,s.gas,node_column(J.tot,l),s.ka,s.fa,b)
-            curvature = interpolant_value(s.interpolant,s.gas,node_column(J.quad,l),s.ka,s.fa,b)
+            total = interpolant_value(s.interpolant,s.gas,node_column(J.pressure_depth,l),s.ka,s.fa,b)
+            curvature = interpolant_value(s.interpolant,s.gas,node_column(J.curvature,l),s.ka,s.fa,b)
             slope += weight*muladd(2raw-one(T),curvature,total)/(upper-lower)
         end
     end

@@ -25,7 +25,7 @@ const PotassiumProduct{T} = @NamedTuple{
 function potassium_product(w, i, names, state, covariance, averaging_kernel, accepted)
     area = state[i]
     sigma = sqrt(max(zero(area),covariance[i,i]))
-    line = w.w.potassium
+    line = w.window.potassium
     factor = w.radiance_scale * (6.62607015e-34 * 299792458) / (line.center_nm*1e-9)
     width_id = findfirst(s -> s.kind isa PotassiumWidth,w.states)
     fitted = !isnothing(width_id)

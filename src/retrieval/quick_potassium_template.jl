@@ -51,8 +51,8 @@ quick_potassium_host_matrix(response::SparseMatrixCSC) = SparseMatrixCSC{Float64
 quick_potassium_host_matrix(response::AbstractMatrix) = Matrix{Float64}(response)
 
 function build_quick_potassium_template(w,center,radius,profiles)
-    rows = searchsortedfirst(w.d,center-radius):searchsortedlast(w.d,center+radius)
-    response = quick_potassium_response(w.R)[rows,:]
+    rows = searchsortedfirst(w.detector_offset_nm,center-radius):searchsortedlast(w.detector_offset_nm,center+radius)
+    response = quick_potassium_response(w.response)[rows,:]
     cols = support_columns(quick_potassium_row_support(response)...)
     return QuickPotassiumTemplate(rows,Float64.(w.λ[cols]),quick_potassium_host_matrix(response[:,cols]),profiles)
 end
@@ -61,7 +61,7 @@ end
     quick_potassium_template(cache, w, R, center, parameters)
 
 Template of window `w` for a line at detector wavelength `center` (nm relative
-to `w.ref`). With a run cache and a cached native response `R`, soundings of
+to `w.center_nm`). With a run cache and a cached native response `R`, soundings of
 one footprint share a wider template built around the nominal line position,
 with a profile bank, as long as their center stays within
 `QUICK_POTASSIUM_CACHE_MARGIN_NM` of it. Every other case builds the exact
@@ -70,7 +70,7 @@ template for this sounding.
 quick_potassium_template(cache,w,R,center,parameters) =
     build_quick_potassium_template(w,center,parameters.half_window_nm,nothing)
 function quick_potassium_template(cache::QuickPotassiumCache,w,R::CachedNativeResponse,center,parameters)
-    nominal = parameters.center_nm-w.ref
+    nominal = parameters.center_nm-w.center_nm
     radius = parameters.half_window_nm
     margin = QUICK_POTASSIUM_CACHE_MARGIN_NM
     abs(center-nominal) <= margin || return build_quick_potassium_template(w,center,radius,nothing)
@@ -88,8 +88,8 @@ screens_instrument(::Union{PreparedResponse,MeasuredResponse}) = true
 screens_instrument(instrument) = false
 
 function quick_potassium_covers(w,parameters=DEFAULT_POTASSIUM_SCREEN_PARAMETERS)
-    nominal = parameters.center_nm-w.ref
-    return screens_path(w.w.path) && screens_instrument(w.w.instrument) &&
-           length(w.d) >= parameters.min_detector_pixels &&
-           first(w.d) <= nominal <= last(w.d)
+    nominal = parameters.center_nm-w.center_nm
+    return screens_path(w.window.path) && screens_instrument(w.window.instrument) &&
+           length(w.detector_offset_nm) >= parameters.min_detector_pixels &&
+           first(w.detector_offset_nm) <= nominal <= last(w.detector_offset_nm)
 end

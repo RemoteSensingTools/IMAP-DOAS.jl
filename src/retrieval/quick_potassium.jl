@@ -263,7 +263,7 @@ the smallest weight a core pixel may have (`minimum_weight`). Unusable pixels
 keep zero weight.
 """
 function quick_potassium_data(template,w,fit,rows,k,center,parameters)
-    x = (view(w.d,template.rows) .- center) ./ parameters.half_window_nm
+    x = (view(w.detector_offset_nm,template.rows) .- center) ./ parameters.half_window_nm
     y = zeros(Float64,length(x))
     weights = zeros(Float64,length(x))
     left = right = 0
@@ -382,7 +382,7 @@ local baseline, conditional on the completed fit. The fitted state and scene's
 fire flag are unmodified.
 
 The line is placed at its observed detector wavelength
-`(center_nm − w.ref)·t − w.tel_offset[k]`, with `t = w.tel[k]` the telluric
+`(center_nm − w.center_nm)·t − w.telluric_offset_nm[k]`, with `t = w.telluric_doppler[k]` the telluric
 Doppler factor, and moved by the fitted wavelength calibration. The template's
 wavelength offset from the line in the terrestrial rest frame is
 `(λ + calibration(λ) − center_observed)/t`.
@@ -391,20 +391,20 @@ function detect_potassium_emission(w,fit,rows,k;parameters=DEFAULT_POTASSIUM_SCR
                                   acceptance=DEFAULT_FIT_ACCEPTANCE)
     # A strong unmodeled line can itself increase the science fit's chi-squared.
     accepted_fit(acceptance,fit.solver_status,fit.newton_decrement,nothing) &&
-        quick_potassium_covers(w,parameters) && !haskey(fit.potassium_products,w.w.id) ||
+        quick_potassium_covers(w,parameters) && !haskey(fit.potassium_products,w.window.id) ||
         return quick_potassium_insufficient()
     calibration = quick_potassium_calibration(w,fit)
-    half = (w.w.range_nm[2]-w.w.range_nm[1])/2
-    telluric = Float64(w.tel[k])
-    center_observed = (parameters.center_nm-w.ref)*telluric-w.tel_offset[k]
+    half = (w.window.range_nm[2]-w.window.range_nm[1])/2
+    telluric = Float64(w.telluric_doppler[k])
+    center_observed = (parameters.center_nm-w.center_nm)*telluric-w.telluric_offset_nm[k]
     offset(λ) = (λ+evalpoly(λ/half,calibration)-center_observed)/telluric
-    center = quick_potassium_center(center_observed,calibration,half,Float64(first(w.d)),Float64(last(w.d)))
-    first(w.d) <= center <= last(w.d) || return quick_potassium_insufficient()
+    center = quick_potassium_center(center_observed,calibration,half,Float64(first(w.detector_offset_nm)),Float64(last(w.detector_offset_nm)))
+    first(w.detector_offset_nm) <= center <= last(w.detector_offset_nm) || return quick_potassium_insufficient()
     cell = clamp(searchsortedlast(w.λ,center),1,length(w.λ)-1)
     spacing = offset(w.λ[cell+1])-offset(w.λ[cell])
     w.λ[cell] <= center <= w.λ[cell+1] && spacing > 0 ||
         return quick_potassium_insufficient()
-    template = quick_potassium_template(cache,w,w.R,center,parameters)
+    template = quick_potassium_template(cache,w,w.response,center,parameters)
     isempty(template.wavelength) && return quick_potassium_insufficient()
     data = quick_potassium_data(template,w,fit,rows,k,center,parameters)
     data.left >= parameters.min_flank_pixels && data.right >= parameters.min_flank_pixels ||

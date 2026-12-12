@@ -102,12 +102,12 @@ function fit_response(model,data,y=nothing;reference_continuum=nothing)
     fitted_data = isnothing(y) ? data : with_radiance(data,y)
     fit = only(only(IMAP.retrieve(model,fitted_data)).fits)
     w = only(only(data.groups))
-    name = w.w.id
+    name = w.window.id
     sif_index = only(findall(==("$name.sif"),fit.names))
     amp = fit.state[sif_index]
-    midpoint = sum(w.w.range_nm)/2
-    offset = (w.w.reference_nm-midpoint)/((last(w.w.range_nm)-first(w.w.range_nm))/2)
-    reflected = sum(IMAP.basis_value(w.w.polynomial.basis,k,offset)*fit.state[k+1] for k in 0:w.w.degree)
+    midpoint = sum(w.window.range_nm)/2
+    offset = (w.window.reference_nm-midpoint)/((last(w.window.range_nm)-first(w.window.range_nm))/2)
+    reflected = sum(IMAP.basis_value(w.window.polynomial.basis,k,offset)*fit.state[k+1] for k in 0:w.window.degree)
     continuum = isnothing(reference_continuum) ? reflected+amp : reference_continuum
     precision = continuum > 0 ? 100*sqrt(max(0,fit.covariance[sif_index,sif_index]))/continuum : NaN
     apparent = continuum > 0 ? 100*amp/continuum : NaN

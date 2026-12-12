@@ -262,33 +262,33 @@ The [`ContinuumModel`](@ref) of a prepared `window` (an element of
 """
 function continuum_model(fit,w)
     names = fit.names
-    id = w.w.id
-    polynomial = [only(findall(==(id*".P$k"),names)) for k in 0:w.w.degree]
+    id = w.window.id
+    polynomial = [only(findall(==(id*".P$k"),names)) for k in 0:w.window.degree]
     fluorescence, extra = fluorescence_term(w,names)
     indices = [polynomial; extra]
-    return ContinuumModel(w.w.polynomial.basis,w.w.fit_space,window_coordinate(w.w.polynomial.basis,w),fluorescence,
+    return ContinuumModel(w.window.polynomial.basis,w.window.fit_space,window_coordinate(w.window.polynomial.basis,w),fluorescence,
                           Float64.(fit.product_state[indices]),Float64.(fit.covariance[indices,indices]),
-                          scene_radiance_scale(w.radiance_scale),w.w.range_nm)
+                          scene_radiance_scale(w.radiance_scale),w.window.range_nm)
 end
 window_coordinate(::PolynomialBasis,w) =
-    WavelengthCoordinate(Float64(w.ref),(Float64(w.w.range_nm[2]) - Float64(w.w.range_nm[1]))/2)
+    WavelengthCoordinate(Float64(w.center_nm),(Float64(w.window.range_nm[2]) - Float64(w.window.range_nm[1]))/2)
 window_coordinate(::DetectorPolynomial,w) =
-    DetectorCoordinate(Float64(w.ref) .+ Float64.(w.d),w.detector_ids,middle_detector_id(w.detector_ids))
+    DetectorCoordinate(Float64(w.center_nm) .+ Float64.(w.detector_offset_nm),w.detector_ids,middle_detector_id(w.detector_ids))
 
 # The fitted fluorescence follows from the prepared window's emission plane and
 # fit space: a radiance-space window with emission fits a `.sif` coefficient, a
 # log-radiance window with apparent emission one relative SIF state.
-fluorescence_term(w,names) = fluorescence_term(w.w.fit_space,w.w.emission,w,names)
+fluorescence_term(w,names) = fluorescence_term(w.window.fit_space,w.window.emission,w,names)
 fluorescence_term(space,::NoEmission,w,names) = NoFluorescence(), Int[]
 function fluorescence_term(::RadianceSpace,::Union{ApparentSIF,SurfaceSIF},w,names)
-    return AdditiveFluorescence(window_sif_shape(w.w.sif_shape,w)), [only(findall(==(w.w.id*".sif"),names))]
+    return AdditiveFluorescence(window_sif_shape(w.window.sif_shape,w)), [only(findall(==(w.window.id*".sif"),names))]
 end
 # The same shape types a product records: flat, the recipe table, or the scene's
 # shape (flat when the scene supplies ones, as `write_fit_sif_shape` stores none).
 window_sif_shape(::FlatShape,w) = FlatFluorescenceShape()
 window_sif_shape(::TabulatedShape,w) = tabulated_window_shape(w)
 window_sif_shape(::Nothing,w) = all(isone,w.emission) ? FlatFluorescenceShape() : tabulated_window_shape(w)
-tabulated_window_shape(w) = TabulatedFluorescenceShape(w.emission_wl,w.emission,w.interpolant,Float64(w.ref))
+tabulated_window_shape(w) = TabulatedFluorescenceShape(w.emission_wl,w.emission,w.interpolant,Float64(w.center_nm))
 function fluorescence_term(::LogRadianceSpace,::Union{ApparentSIF,SurfaceSIF},w,names)
     ids = String[s.id for s in w.states if relative_fluorescence(s.kind)]
     return RelativeFluorescence(), [only(findall(==(only(ids)),names))]

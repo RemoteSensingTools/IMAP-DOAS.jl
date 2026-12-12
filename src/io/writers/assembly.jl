@@ -21,11 +21,11 @@ metadata and references to its per-detector arrays. The window's optics
 (cross sections, layer profiles) are not referenced, so pending batches hold
 little memory.
 """
-window_record(w) = (; id=w.w.id, pixel=w.pixel, flag=w.flag, y=w.y, noise=w.noise, spike=w.spike, channels=length(w.d),
+window_record(w) = (; id=w.window.id, pixel=w.pixel, flag=w.flag, y=w.y, noise=w.noise, spike=w.spike, channels=length(w.detector_offset_nm),
     native_band=w.native_band, radiance_scale=w.radiance_scale, surface_pressure_hpa=w.surface_pressure_hpa,
     water_anchor=w.water_anchor, surface_emission=!isnothing(w.surface_optical_depth), effective=effective_reflector(w),
-    detector_factor=detector_sample_factor(w.w.polynomial.basis), detector_ids=w.detector_ids, ref_nm=detector_wavelengths(Float64(w.ref), w.d),
-    scene_sif_shape=scene_sif_shape(w.w.emission, w.w.sif_shape, w))
+    detector_factor=detector_sample_factor(w.window.polynomial.basis), detector_ids=w.detector_ids, ref_nm=detector_wavelengths(Float64(w.center_nm), w.detector_offset_nm),
+    scene_sif_shape=scene_sif_shape(w.window.emission, w.window.sif_shape, w))
 # Whether the HDF5 product stores a scene SIF shape for this window (`write_fit_sif_shape`).
 scene_sif_shape(plane, shape, w) = SCENE_SIF_SHAPE_NONE
 scene_sif_shape(::Union{ApparentSIF,SurfaceSIF}, ::Nothing, w) = all(isone, w.emission) ? SCENE_SIF_SHAPE_NONE : SCENE_SIF_SHAPE_TABULATED

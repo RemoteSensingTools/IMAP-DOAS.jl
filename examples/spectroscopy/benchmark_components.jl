@@ -27,7 +27,7 @@ function benchmark(io, precision)
     design = I.window_design(window, [s.id for s in inputs.states], I.CPU(), 1:1)
     forward() = design(inputs.initial)
     forward()
-    project!() = I.convolve_response!(design.work.convolved_matrix, design.arrays.R, design.work.fine_matrix)
+    project!() = I.convolve_response!(design.work.convolved_matrix, design.arrays.response, design.work.fine_matrix)
     project!()
 
     # Each synthetic pixel integrates three fine samples with weights 1:2:1.

@@ -70,7 +70,7 @@ function screen_product(screen::PotassiumResidualScreen, scene, results, accepta
         length(group.fits) == 1 || continue
         offset = 0
         for window in windows
-            n = length(window.d)
+            n = length(window.detector_offset_nm)
             if size(window.y,2) == 1 && quick_potassium_covers(window, parameters)
                 outcome = detect_potassium_emission(window, only(group.fits), offset+1:offset+n, 1;parameters,cache,acceptance)
                 evaluated(outcome.status) && return outcome

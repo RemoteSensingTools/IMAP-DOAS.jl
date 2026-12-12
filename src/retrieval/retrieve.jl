@@ -8,7 +8,7 @@ screened_groups(recipe,groups) = !isempty(groups) &&
 function screened_groups(recipe,groups::PreparedWindowGroups{E,G,Screened}) where {E,G,Screened}
     if Screened || !isempty(recipe.detection)
         for group in groups.windows, w in group
-            hasproperty(w,:potassium_template) == haskey(recipe.detection,w.w.id) ||
+            hasproperty(w,:potassium_template) == haskey(recipe.detection,w.window.id) ||
                 throw(ArgumentError("potassium detection windows changed; prepare the scene again"))
         end
     end
@@ -32,7 +32,7 @@ function retrieve_groups(recipe,scene,backend,history,jacobian::NonlinearJacobia
         args = group_inputs(group,scene,history;recipe.acceptance,first_guess)
         fits = fit_group(group,args,recipe.algorithm,backend;jacobian)
         save_walk!(history,scene,group,args,first(fits))
-        (;windows=[w.w.id for w in group], frame=scene.frame,footprint=scene.footprint,
+        (;windows=[w.window.id for w in group], frame=scene.frame,footprint=scene.footprint,
           sounding_id=scene.sounding_id,fits)
     end
 end
@@ -90,7 +90,7 @@ function check_prepared_with(fingerprint::UInt,recipe,scene::SpectralScene)
 end
 @noinline function prepared_mismatch(recipe,scene)
     layout(ws) = join(("$(w.id)[$(join(w.states,","))]" for w in ws),", ")
-    prepared, current = layout(w.w for group in scene.groups for w in group), layout(recipe.windows)
+    prepared, current = layout(w.window for group in scene.groups for w in group), layout(recipe.windows)
     detail = prepared == current ? "the window layouts agree, so window settings, priors, bounds, detection, transport, " *
                                    "interpolation or source bindings differ" :
                                    "prepared windows $prepared; this recipe has $current"

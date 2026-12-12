@@ -80,9 +80,9 @@ function write_sounding(parent::Group, scene::SpectralScene, results; prior_sour
             write_result(g,fit)
             write_fit_continuum(g,windows)
             isnothing(prior_sources) || write_prior_trace(g,fit.prior_trace,prior_sources)
-            g["polynomial_basis"] = [basis_name(w.w.polynomial.basis) for w in windows]
-            g["polynomial_degree"] = [w.w.degree for w in windows]
-            g["fit_space"] = [fit_space_name(w.w.fit_space) for w in windows]
+            g["polynomial_basis"] = [basis_name(w.window.polynomial.basis) for w in windows]
+            g["polynomial_degree"] = [w.window.degree for w in windows]
+            g["fit_space"] = [fit_space_name(w.window.fit_space) for w in windows]
             if any(w -> any(s -> effective_oxygen_path(s.kind),w.states),windows)
                 write_effective_oxygen_pressure(g,windows,fit)
             end

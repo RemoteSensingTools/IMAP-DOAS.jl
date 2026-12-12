@@ -15,7 +15,7 @@ using Test, IMAPDOAS, LinearAlgebra, TOML
         Tuple(map(active_recipe.windows) do w
             priors = Dict("shift"=>module_ref.ResolvedPrior(w.id=="a" ? 0.1 : shift_mean,1.,shift_upper,"calibration", "specified"),
                           "water"=>module_ref.ResolvedPrior(0.,1.3,2.,"anchor/$(w.id)","specified"))
-            (;w,states=Tuple(active_recipe.states),y=ones(Float32,5,1),noise=ones(Float32,5,1),priors,
+            (;window=w,states=Tuple(active_recipe.states),y=ones(Float32,5,1),noise=ones(Float32,5,1),priors,
               water_anchor=w.id == "a" ? anchor : second_anchor)
         end)
     end
@@ -125,7 +125,7 @@ end
     window = only(recipe.windows)
     priors = Dict("shift"=>I.ResolvedPrior(0.,1.,3.,"base","specified"),
                   "stretch"=>I.ResolvedPrior(1.,1e-4,1.001,"base","specified"))
-    group = ((;w=window,states=Tuple(recipe.states),y=ones(Float32,5,1),noise=ones(Float32,5,1),priors,water_anchor=NaN),)
+    group = ((;window,states=Tuple(recipe.states),y=ones(Float32,5,1),noise=ones(Float32,5,1),priors,water_anchor=NaN),)
     context(frame) = (;frame,footprint=1,sounding_id=Int64(3000+frame),is_fire=false)
     history = I.walk_history(Float32)
     base = I.group_inputs(group,context(1),history;acceptance=I.DEFAULT_FIT_ACCEPTANCE)

@@ -35,8 +35,8 @@ function window_jacobian(design::WindowDesign,w,ids,backend)
     weights = similar(a.λ,sources,b)
     # Node derivatives of the optical depth, prepared like the depth itself.
     prepared(values) = prepare_interpolant(design.interpolant,a.abs_wl,a.abs_len,values)
-    kernel = (; out=fine, weights, terms, coeff=prepared(a.coeff), edges=a.edges, tot=prepared(a.tot), quad=prepared(a.quad),
-                layers=size(a.tot,2), mode)
+    kernel = (; out=fine, weights, terms, coefficients=prepared(a.coefficients), edges=a.edges, pressure_depth=prepared(a.pressure_depth), curvature=prepared(a.curvature),
+                layers=size(a.pressure_depth,2), mode)
     jwork = (; fine, convolved, fine_matrix=reshape(fine,nfine,columns*b), convolved_matrix=reshape(convolved,ndetector,columns*b),
                coefficients=similar(a.λ,p,b), continuum=similar(a.λ,ndetector,b), scale=similar(a.λ,ndetector,b))
     return WindowJacobian(design,kernel,jwork,mode,positions)
@@ -112,7 +112,7 @@ rows of the group Jacobian. Columns of states outside the window are untouched.
 function window_jacobian!(G,J::WindowJacobian,θ,c)
     fine_weights!(J.mode,J,c)
     block = window_basis!(J.design,θ,J.kernel)
-    convolve_response!(J.work.convolved_matrix,J.design.arrays.R,J.work.fine_matrix)
+    convolve_response!(J.work.convolved_matrix,J.design.arrays.response,J.work.fine_matrix)
     model_derivative!(G,J.mode,J,θ,c)
     return block
 end

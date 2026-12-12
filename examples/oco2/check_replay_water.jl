@@ -76,7 +76,7 @@ end
 
 function fit_metrics(row)
     (;fit,window) = row
-    sif,propagated = fluorescence(fit,window.w)
+    sif,propagated = fluorescence(fit,window.window)
     water = water_metrics(fit,window,propagated,sif.sif_center_relative_sigma)
     index = only(findall(==("shift758"),fit.names))
     prior_index = only(findall(s->s.id=="shift758",window.states))
@@ -97,7 +97,7 @@ end
 function verify_control(fitted, control)
     @assert (fitted.scene.frame,fitted.scene.footprint,fitted.scene.sounding_id) ==
             (control.scene.frame,control.scene.footprint,control.scene.sounding_id)
-    for field in (:y,:noise,:λ,:d,:R,:solar_wl,:solar,:abs_wl,:sun,:view,:tel,:sol,:pixel,:emission,:radiance_scale)
+    for field in (:y,:noise,:λ,:detector_offset_nm,:response,:solar_wl,:solar,:abs_wl,:incident_airmass,:viewing_airmass,:telluric_doppler,:solar_doppler,:pixel,:emission,:radiance_scale)
         @assert isequal(getproperty(fitted.window,field),getproperty(control.window,field))
     end
     @assert fitted.fit.mask == control.fit.mask

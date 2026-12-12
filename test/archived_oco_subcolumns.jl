@@ -149,7 +149,7 @@ end
     partial = State(:oxygen,GasScale();species=:O2,pressure_hpa=(600.,805.))
     function at_scale(state, x)
         w = Window(:oxygen;range_nm=(757.,758.),states=(state,))
-        data = (; dry,pressure,w,states=(state,))
+        data = (; dry_air_column=dry,pressure,window=w,states=(state,))
         return IMAPDOAS.gas_column_product(data,"O2",vmr,data.states,0,[x],ones(1,1),ones(1,1))
     end
     @test iszero(at_scale(full,0.).vertical_column)

@@ -23,13 +23,13 @@ function shared_prior_source(evidence,owners)
     return join((name * ": " * evidence(prior) for (name,prior) in owners)," | ")
 end
 
-owns_state(window,id) = id in window.w.states
+owns_state(window,id) = id in window.window.states
 owns_states(window,id,shift_id) = owns_state(window,id) && owns_state(window,shift_id)
 
 function prior_owners(group,id)
     owners = Pair{String,ResolvedPrior}[]
     for window in group
-        owns_state(window,id) && push!(owners,window.w.id => window.priors[id])
+        owns_state(window,id) && push!(owners,window.window.id => window.priors[id])
     end
     return owners
 end

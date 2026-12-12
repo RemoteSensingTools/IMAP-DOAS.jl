@@ -50,9 +50,9 @@ function write_profile_comparison(summary, spectra, comparison, scene)
     factor = window.radiance_scale .* (6.62607015e-34 * 299792458) ./ (window.detector_nm .* 1e-9)
     for row in comparison.summary
         fit = only(only(comparison.fits[row.model]).fits)
-        fit.detector_nm == window.ref .+ window.d && fit.mask == eligible ||
+        fit.detector_nm == window.center_nm .+ window.detector_offset_nm && fit.mask == eligible ||
             error("$(row.model) changed the eligible detector samples for sounding $(first(key))")
-        gas = get(fit.columns,window.w.id*".CO2",nothing)
+        gas = get(fit.columns,window.window.id*".CO2",nothing)
         xco2, sigma_xco2 = isnothing(gas) ? (NaN,NaN) : (1e6*gas.dry_mole_fraction,1e6*gas.sigma)
         co2_indices = findall(id->startswith(id,"co2_"),fit.names)
         co2_dofs = sum(fit.averaging_kernel[i,i] for i in co2_indices)

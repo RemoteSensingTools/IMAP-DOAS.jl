@@ -1,11 +1,11 @@
-backend_response(backend,w) = backend_response(backend,w.w.instrument,w.R,w.λ,w.d)
+backend_response(backend,w) = backend_response(backend,w.window.instrument,w.response,w.λ,w.detector_offset_nm)
 backend_response(backend,instrument,R,λ,d) = to_backend(backend,R)
 backend_response(::CPU,instrument,response::CachedNativeResponse,λ,d) = response.operator
 backend_response(backend,instrument,response::CachedNativeResponse,λ,d) =
     backend_response(backend,instrument,response.matrix,λ,d)
 
 # Every design of a run builds its response here, so the run counts what each one uses.
-design_response(backend,w) = counted_response!(backend,design_response(backend,w.w.instrument,w.R,w.λ,w.d))
+design_response(backend,w) = counted_response!(backend,design_response(backend,w.window.instrument,w.response,w.λ,w.detector_offset_nm))
 design_response(backend,instrument,R,λ,d) = backend_response(backend,instrument,R,λ,d)
 
 """

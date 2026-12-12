@@ -52,7 +52,7 @@ windows is an error.
 """
 use_analytic(::FiniteDifferenceJacobian,group) = false
 function use_analytic(::AnalyticJacobian,group)
-    analytic_group(group) || throw(ArgumentError("prepared windows $(join((w.w.id for w in group),"+")) have no analytic " *
+    analytic_group(group) || throw(ArgumentError("prepared windows $(join((w.window.id for w in group),"+")) have no analytic " *
                                                  "Jacobian although their recipe resolved to one"))
     return true
 end

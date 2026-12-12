@@ -71,27 +71,27 @@ comparison_groups(groups) = groups
 function comparison_rows(scenes,fits)
     reference = first(scenes)
     reference_windows = comparison_groups(reference.groups)
-    name(g) = sort!(String[w.w.id for w in g])
+    name(g) = sort!(String[w.window.id for w in g])
     reference_groups = Set{Vector{String}}(name(g) for g in reference_windows)
     for scene in scenes
         Set{Vector{String}}(name(g) for g in comparison_groups(scene.groups))==reference_groups ||
             throw(ArgumentError("comparison models must fit the same groups of windows"))
     end
     blocks = map(reference_windows) do rg
-        ids = map(w -> w.w.id,Tuple(rg))
+        ids = map(w -> w.window.id,Tuple(rg))
         sorted_ids = name(rg)
         variants = map(keys(scenes),values(scenes),values(fits)) do model,scene,results
             groups = comparison_groups(scene.groups)
             i = only(findall(g->name(g)==sorted_ids,groups))
             g = groups[i]
             # A Julia model may declare the same joint windows in any order.
-            starts = cumsum([1;[length(w.d) for w in g]])
+            starts = cumsum([1;[length(w.detector_offset_nm) for w in g]])
             order = Int[]
             for w in rg
-                k = only(findall(v->v.w.id==w.w.id,g))
+                k = only(findall(v->v.window.id==w.window.id,g))
                 v = g[k]
                 w.detector_ids==v.detector_ids && w.detector_nm==v.detector_nm &&
-                    isequal(w.y,v.y) || throw(ArgumentError("unmatched detector samples or radiances in $(w.w.id)"))
+                    isequal(w.y,v.y) || throw(ArgumentError("unmatched detector samples or radiances in $(w.window.id)"))
                 append!(order,starts[k]:starts[k+1]-1)
             end
             (; model, fits=results[i].fits, order)
@@ -119,7 +119,7 @@ function comparison_rows(scenes,fits)
     profile_inputs = map(scenes) do scene
         groups = comparison_groups(scene.groups)
         isempty(groups) && return Dict{String,NamedTuple}()
-        Dict(w.w.id=>(;w.w,w.pressure,w.vmr,w.states,w.dry,w.archived_layers) for g in groups for w in g)
+        Dict(w.window.id=>(;w.window,w.pressure,w.vmr,w.states,w.dry_air_column,w.archived_layers) for g in groups for w in g)
     end
     return ModelComparison(reference.sounding_id,reference.frame,reference.footprint,reference.status,fits,rows,profile_inputs)
 end

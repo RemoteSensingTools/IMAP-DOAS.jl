@@ -129,7 +129,7 @@ function batch_solve(design!,group,args,alg,backend,affine_offset;jacobian)
     T = eltype(args.y)
     b = size(args.y,2)
     p = length(args.linear)
-    linear_sigma = reduce(vcat,(fill(linear_prior_sigma(w.w.fit_space,T),nlinear(w.w)+length(w.w.detector_offsets),b) for w in group))
+    linear_sigma = reduce(vcat,(fill(linear_prior_sigma(w.window.fit_space,T),nlinear(w.window)+length(w.window.detector_offsets),b) for w in group))
     # Older batched solvers accept neither optional keyword. Supply each
     # only when the retrieval uses the corresponding extension.
     offset_options = affine_offset ? (;affine_offset=true) : (;)

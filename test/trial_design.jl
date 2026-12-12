@@ -24,7 +24,7 @@ end
 """The window design with its response operator replaced by `response`; every other field is kept by name."""
 function with_response(design::IJac.WindowDesign,response)
     fields = map(fieldnames(typeof(design))) do name
-        name === :arrays ? merge(design.arrays,(; R=response)) : getfield(design,name)
+        name === :arrays ? merge(design.arrays,(; response)) : getfield(design,name)
     end
     return IJac.WindowDesign(fields...)
 end
@@ -65,7 +65,7 @@ function check_trial_designs()
             # The trial reaches the response of each window, with the number of fine-grid
             # source columns per sounding; a forward evaluation passes no trial.
             trials, counts = Any[], Int[]
-            recording = map(d -> with_response(d,TrialRecordingResponse(d.arrays.R,trials,counts)),designs)
+            recording = map(d -> with_response(d,TrialRecordingResponse(d.arrays.response,trials,counts)),designs)
             recorded! = IJac.group_design(recording,group,CPU();affine_offset=affine)
             trial = line_search_trial((1:b) .== 1)
             @test isequal(OE.batch_trial_design!(recorded!,fill(T(NaN),n,p+affine,b),θ,trial),full)

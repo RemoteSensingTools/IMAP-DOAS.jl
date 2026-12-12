@@ -28,7 +28,7 @@ function continuum_test_window(basis,space,emission,::Type{T}) where T
     # A scene-supplied (`nothing`) SIF shape that is not flat.
     window = (; id="w",degree=2,polynomial=Polynomial(basis,2),fit_space=space,emission,range_nm=CONTINUUM_TEST_RANGE_NM,
               sif_shape=nothing)
-    return (; w=window,states,ref=continuum_center(),d=T.(CONTINUUM_TEST_OFFSETS_NM),detector_ids=CONTINUUM_TEST_IDS,
+    return (; window,states,center_nm=continuum_center(),detector_offset_nm=T.(CONTINUUM_TEST_OFFSETS_NM),detector_ids=CONTINUUM_TEST_IDS,
               radiance_scale=CONTINUUM_TEST_SCALE,emission_wl=T.(CONTINUUM_TEST_SHAPE_OFFSETS_NM),
               emission=T.(CONTINUUM_TEST_SHAPE),interpolant=CatmullRomInterpolant())
 end
@@ -42,15 +42,15 @@ end
 # The forward model's own continuum term at the detector samples: the post-ILS
 # basis matrix the design uses, and for wavelength families the fine-grid
 # kernel recurrence at the same coordinates.
-forward_continuum(w) = IMAPDOAS.continuum_basis(w.w.polynomial,w.d,w.detector_ids,eltype(w.d)(diff(collect(w.w.range_nm))[1]/2)) *
-                       eltype(w.d).(CONTINUUM_TEST_COEFFICIENTS)
+forward_continuum(w) = IMAPDOAS.continuum_basis(w.window.polynomial,w.detector_offset_nm,w.detector_ids,eltype(w.detector_offset_nm)(diff(collect(w.window.range_nm))[1]/2)) *
+                       eltype(w.detector_offset_nm).(CONTINUUM_TEST_COEFFICIENTS)
 function kernel_continuum(basis,w)
-    half = eltype(w.d)(diff(collect(w.w.range_nm))[1]/2)
-    map(w.d) do d
+    half = eltype(w.detector_offset_nm)(diff(collect(w.window.range_nm))[1]/2)
+    map(w.detector_offset_nm) do d
         x = d/half
-        previous, current, value = one(x), x, eltype(w.d)(CONTINUUM_TEST_COEFFICIENTS[1])
+        previous, current, value = one(x), x, eltype(w.detector_offset_nm)(CONTINUUM_TEST_COEFFICIENTS[1])
         for n in 1:2
-            value += eltype(w.d)(CONTINUUM_TEST_COEFFICIENTS[n+1])*current
+            value += eltype(w.detector_offset_nm)(CONTINUUM_TEST_COEFFICIENTS[n+1])*current
             previous, current = current, IMAPDOAS.next_term(basis,n,x,previous,current)
         end
         value
@@ -71,10 +71,10 @@ function check_continuum_model()
         w = continuum_test_window(basis,space,emission,T)
         fit = continuum_test_fit(space,emission)
         model = continuum_model(fit,w)
-        λ = w.ref .+ Float64.(w.d)
+        λ = w.center_nm .+ Float64.(w.detector_offset_nm)
         # Working precision plus the Float64 cancellation of an absolute
         # wavelength (≈760 nm) against the window centre (half-width 0.5 nm).
-        tol = CONTINUUM_TEST_ULPS*(eps(T) + eps(Float64)*w.ref/(diff(collect(CONTINUUM_TEST_RANGE_NM))[1]/2))
+        tol = CONTINUUM_TEST_ULPS*(eps(T) + eps(Float64)*w.center_nm/(diff(collect(CONTINUUM_TEST_RANGE_NM))[1]/2))
         @test fitted_continuum(model,λ) ≈ CONTINUUM_TEST_SCALE .* Float64.(level(space,forward_continuum(w))) rtol=tol
         if !(basis isa DetectorPolynomial)
             @test fitted_continuum(model,λ) ≈ CONTINUUM_TEST_SCALE .* Float64.(level(space,kernel_continuum(basis,w))) rtol=tol
@@ -82,7 +82,7 @@ function check_continuum_model()
         # The stored reference level is the model at its reference wavelength.
         reference = IMAPDOAS.reference_level(model,ContinuumOnly())
         @test fitted_continuum(model,reference.wavelength_nm) == reference.radiance
-        @test reference.wavelength_nm ≈ (basis isa DetectorPolynomial ? w.ref + w.d[IMAPDOAS.middle_index(w.d)] : w.ref)
+        @test reference.wavelength_nm ≈ (basis isa DetectorPolynomial ? w.center_nm + w.detector_offset_nm[IMAPDOAS.middle_index(w.detector_offset_nm)] : w.center_nm)
         # σ: the delta method against the spread of sampled coefficients.
         check_continuum_sigma(model,λ[2],ContinuumOnly())
         check_continuum_sigma(model,λ[end-1],WithFluorescence())
@@ -99,7 +99,7 @@ function check_continuum_model()
     w = continuum_test_window(Legendre(),RadianceSpace(),NoEmission(),Float64)
     model = continuum_model((;names=["w.P0","w.P1","w.P2"],product_state=CONTINUUM_TEST_COEFFICIENTS,
                               covariance=CONTINUUM_TEST_COVARIANCE[1:3,1:3]),w)
-    @test fitted_continuum(model,w.ref,WithFluorescence()) == fitted_continuum(model,w.ref)
+    @test fitted_continuum(model,w.center_nm,WithFluorescence()) == fitted_continuum(model,w.center_nm)
     # Hand values at the reference: P₂(0) is −½ for Legendre and −1 for Chebyshev.
     for (basis,value,variance) in ((Legendre(),0.1+0.5*0.03,(4.0-0.5+0.5)*1e-6),(Chebyshev(),0.1+0.03,(4.0-1.0+2.0)*1e-6),
                                    (Monomial(),0.1,4.0e-6),(DetectorPolynomial(),0.1,4.0e-6))
@@ -116,7 +116,7 @@ function check_continuum_model()
 end
 with_fluorescence(::RadianceSpace,P,w,λ) =
     P + CONTINUUM_TEST_SIF*IMAPDOAS.shape_value(IMAPDOAS.TabulatedFluorescenceShape(Float64.(w.emission_wl),Float64.(w.emission),
-                                                                                    w.interpolant,w.ref),λ)
+                                                                                    w.interpolant,w.center_nm),λ)
 with_fluorescence(::LogRadianceSpace,P,w,λ) = exp(P)*(1 + CONTINUUM_TEST_SIF)
 
 function check_continuum_sigma(model,λ,terms)

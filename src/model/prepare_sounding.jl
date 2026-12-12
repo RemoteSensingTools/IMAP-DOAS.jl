@@ -30,14 +30,14 @@ function select_potassium_model(data,window,emission,line,::Val{FitWidth}) where
     keep_state(s) = emission_state_enabled(s,emission,FitWidth)
     states = filter(keep_state,data.states)
     same_states = length(states) == length(data.states)
-    if same_states && data.w.emission === emission && data.w.potassium === line
+    if same_states && data.window.emission === emission && data.window.potassium === line
         return data
     end
     ids = same_states ? window.states : String[s.id for s in states]
     active = with_fields(window;emission,states=ids,potassium=line)
     coefficients = same_states ? data.coefficients : select_state_columns(data.coefficients,findall(keep_state,data.states))
     fixed = selected_fixed(data.fixed,coefficients)
-    return (; data..., w=active, states, fixed, coefficients)
+    return (; data..., window=active, states, fixed, coefficients)
 end
 function read_sounding_windows(windows,r,T,frame,footprint,sources; sounding_id, is_fire, quality_flag)
     data = map(r.windows,windows) do w, input
@@ -52,7 +52,7 @@ function read_sounding_windows(windows,r,T,frame,footprint,sources; sounding_id,
         normal = select_potassium_model(full,w,active.emission,active.potassium)
         screened ? (; normal..., potassium_template=full) : normal
     end
-    groups = map(connected_windows([d.w for d in data])) do ix
+    groups = map(connected_windows([d.window for d in data])) do ix
         Tuple(data[i] for i in ix)
     end
     SpectralScene(PreparedWindowGroups(groups,T),frame,footprint,Int64(sounding_id),UInt64(quality_flag),:ready,is_fire)

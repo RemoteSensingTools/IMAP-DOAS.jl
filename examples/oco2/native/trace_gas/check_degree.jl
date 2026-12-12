@@ -4,7 +4,7 @@ using TOML
 
 """Fit a prepared spectrum with the specified continuum and measurement uncertainties."""
 function fit_window(recipe, scene, window, noise, backend)
-    data = merge(window, (; w=only(recipe.windows), noise))
+    data = merge(window, (; window=only(recipe.windows), noise))
     observation = SpectralScene([(data,)], scene.frame, scene.footprint, scene.sounding_id,
                                scene.quality_flag, scene.status)
     only(only(retrieve(recipe, observation; backend)).fits)
@@ -33,7 +33,7 @@ end
 function scan_sounding(run, scene, directory)
     window = only(only(scene.groups))
     size(window.y, 2) == 1 || error("select one sounding")
-    id = window.w.id
+    id = window.window.id
     spec = TOML.parsefile(run.recipe_path)
     pixel = window.pixel
     isempty(pixel) && error("this study requires native detector pixel numbers")

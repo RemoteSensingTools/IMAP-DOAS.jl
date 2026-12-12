@@ -43,9 +43,9 @@
     line["fire_only"] = false
     always = Recipe(table)
     probe = only(w for group in prepare(always,Dict("red"=>red,"other"=>red)).groups
-                 for w in group if w.w.id == "red")
-    @test !isnothing(probe.w.potassium)
-    @test !isnothing(IMAPDOAS.screened_window(probe,1,Dict("red"=>[(detected=false,)]),false,false).w.potassium)
+                 for w in group if w.window.id == "red")
+    @test !isnothing(probe.window.potassium)
+    @test !isnothing(IMAPDOAS.screened_window(probe,1,Dict("red"=>[(detected=false,)]),false,false).window.potassium)
     delete!(line,"fire_only")
     @test only(w for w in Recipe(table).windows if w.id == "red").potassium.fire_only
     # An externally labeled observation still receives a fit if the spectrum gives no detection.

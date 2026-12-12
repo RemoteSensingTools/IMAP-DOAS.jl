@@ -10,7 +10,7 @@
 
 # One device copy of each read-only footprint response serves every batch.
 # Editable scene responses are uploaded with the batch that uses them.
-shared_response!(cache,backend,w) = shared_response!(cache,backend,w,w.R)
+shared_response!(cache,backend,w) = shared_response!(cache,backend,w,w.response)
 shared_response!(cache,backend,w,R) = design_response(backend,w)
 shared_response!(cache,backend,w,R::CachedNativeResponse) = get!(() -> design_response(backend,w),cache,(backend,R))
 
@@ -21,9 +21,9 @@ same_response(a::CachedNativeResponse,b::CachedNativeResponse) = a === b
 
 # Detector sampling that a stacked design takes from its first sounding.
 function shares_sampling(a,b)
-    a.ref == b.ref && a.λ == b.λ && a.d == b.d && a.detector_ids == b.detector_ids &&
+    a.center_nm == b.center_nm && a.λ == b.λ && a.detector_offset_nm == b.detector_offset_nm && a.detector_ids == b.detector_ids &&
         a.detector_nm == b.detector_nm && a.emission == b.emission && a.emission_wl == b.emission_wl &&
-        same_response(a.R,b.R)
+        same_response(a.response,b.response)
 end
 shares_sampling(a::Tuple,b::Tuple) = all(map(shares_sampling,a,b))
 
@@ -42,7 +42,7 @@ stackable_scene(recipe,scene::SpectralScene{<:PreparedWindowGroups}) =
 
 # Group types fix the physical model choices; dimensions fix the array shapes.
 stack_key(group,args) = (typeof(group),args.linear,String[s.id for s in args.states],
-    map(w -> (w.w.id,length(w.λ),length(w.d),length(w.states),length(w.edges)),group))
+    map(w -> (w.window.id,length(w.λ),length(w.detector_offset_nm),length(w.states),length(w.edges)),group))
 
 """
 Concatenate per-sounding solver inputs. Priors, bounds, initial values and
@@ -204,7 +204,7 @@ function retrieve_chunk(recipe,scenes::AbstractVector,backend;responses=IdDict{A
     for (s,scene) in pairs(scenes)
         results[s] = if stacked[s]
             map_indexed_groups(scene.groups) do group,g
-                (;windows=[w.w.id for w in group], frame=scene.frame,footprint=scene.footprint,
+                (;windows=[w.window.id for w in group], frame=scene.frame,footprint=scene.footprint,
                   sounding_id=scene.sounding_id,fits=fits[(s,g)])
             end
         else

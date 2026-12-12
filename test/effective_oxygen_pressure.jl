@@ -64,7 +64,7 @@ import OptimalEstimationRetrievals as OE
     scene = prepare(recipe,Dict("test"=>input))
     prepared = only(only(scene.groups))
     @test prepared.pressure == layer_p
-    @test prepared.dry == dry
+    @test prepared.dry_air_column == dry
     @test prepared.edges == [200.,600.,surface,upper]
     @test prepared.surface_pressure_hpa == surface
     @test prepared.priors["pressure"].mean == surface

@@ -26,11 +26,11 @@ line_terms(::PotassiumLine,id) = ((name="$id.potassium_area",kind="potassium_are
 function linear_terms(group)
     terms = @NamedTuple{name::String,kind::String,window::String}[]
     for w in group
-        id = w.w.id
-        append!(terms,[(name="$id.P$k",kind="continuum_polynomial",window=id) for k in 0:w.w.degree])
-        append!(terms,emission_terms(linear_emission_plane(w.w),id))
-        append!(terms,line_terms(w.w.potassium,id))
-        append!(terms,((name="$id.$(offset.id)",kind="detector_offset",window=id) for offset in w.w.detector_offsets))
+        id = w.window.id
+        append!(terms,[(name="$id.P$k",kind="continuum_polynomial",window=id) for k in 0:w.window.degree])
+        append!(terms,emission_terms(linear_emission_plane(w.window),id))
+        append!(terms,line_terms(w.window.potassium,id))
+        append!(terms,((name="$id.$(offset.id)",kind="detector_offset",window=id) for offset in w.window.detector_offsets))
     end
     return terms
 end
@@ -50,8 +50,8 @@ group_design(group,states,backend,cols;affine_offset=false) =
 
 # Detector offsets depend only on the shared detector wavelengths of `group`.
 detector_offset_shapes(group,backend) = map(group) do w
-    isempty(w.w.detector_offsets) && return nothing
-    to_backend(backend,eltype(w.d)[shape_at(o.shape,d) for d in w.detector_nm, o in w.w.detector_offsets])
+    isempty(w.window.detector_offsets) && return nothing
+    to_backend(backend,eltype(w.detector_offset_nm)[shape_at(o.shape,d) for d in w.detector_nm, o in w.window.detector_offsets])
 end
 
 # Write a window's detector offset columns after column `c`; return their number.
@@ -107,15 +107,15 @@ function simulate(scene::SpectralScene,coefficients,state;group=1,sounding=1)
     length(coefficients)==length(linear) && length(state)==length(states) || throw(DimensionMismatch("state layout"))
     T = eltype(first(windows).y)
     p = length(linear)
-    D = zeros(T,sum(w->length(w.d),windows),p+1,1)
+    D = zeros(T,sum(w->length(w.detector_offset_nm),windows),p+1,1)
     # Subtract the fitted origins in Float64 before rounding to the working precision.
     fitted = T.(fitted_state(states,Float64.(state)))
     group_design(windows,states,CPU(),sounding:sounding;affine_offset=true)(D,reshape(fitted,:,1))
     modeled = @views D[:,1:p,1]*coefficients + D[:,end,1]
     r = 0
     for window in windows
-        n = length(window.d)
-        @views modeled[r+1:r+n] .= detector_radiance(window.w.fit_space,modeled[r+1:r+n])
+        n = length(window.detector_offset_nm)
+        @views modeled[r+1:r+n] .= detector_radiance(window.window.fit_space,modeled[r+1:r+n])
         r += n
     end
     modeled

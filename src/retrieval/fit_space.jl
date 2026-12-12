@@ -18,11 +18,11 @@ function physical_fit(fit,group,k,noise)
     units = copy(fit.units)
     modeled = similar(fit.modeled)
     for w in group
-        rows = first_row:first_row+length(w.d)-1
-        modeled[rows] .= detector_radiance(w.w.fit_space,view(fit.modeled,rows))
-        if w.w.fit_space isa LogRadianceSpace
-            for degree in 0:w.w.degree
-                units[only(findall(==(w.w.id*".P$degree"),fit.names))] = "log_continuum_coefficient"
+        rows = first_row:first_row+length(w.detector_offset_nm)-1
+        modeled[rows] .= detector_radiance(w.window.fit_space,view(fit.modeled,rows))
+        if w.window.fit_space isa LogRadianceSpace
+            for degree in 0:w.window.degree
+                units[only(findall(==(w.window.id*".P$degree"),fit.names))] = "log_continuum_coefficient"
             end
         end
         first_row += length(rows)
@@ -49,16 +49,16 @@ unaccepted_reason(status) = status == OE.BatchConverged ? :not_accepted : batch_
 # `accepted` is the recipe's fit-acceptance decision (`accepted_fit`).
 function sif_quality(w,status,accepted)
     requested = w.sif_requested
-    fitted = !(w.w.emission isa NoEmission)
+    fitted = !(w.window.emission isa NoEmission)
     usable = fitted && accepted
     reason = !requested ? :not_requested : !fitted ? :fire : usable ? :usable : unaccepted_reason(status)
-    return (;window=w.w.id,requested,usable,reason)
+    return (;window=w.window.id,requested,usable,reason)
 end
 
 function sif_product(::RadianceSpace,w,names,x,covariance,status,accepted)
     quality = sif_quality(w,status,accepted)
     missing_value = eltype(x)(NaN)
-    i = findfirst(==(w.w.id * ".sif"),names)
+    i = findfirst(==(w.window.id * ".sif"),names)
     amplitude = quality.usable && !isnothing(i) ? x[i] : missing_value
     sigma = quality.usable && !isnothing(i) ? sqrt(max(0,covariance[i,i])) : missing_value
     return (;quality...,amplitude,sigma)
@@ -76,12 +76,12 @@ function sif_product(::LogRadianceSpace,w,names,x,covariance,status,accepted)
     j = only(findall(==(f.id),names))
     # Evaluate the continuum at the reported detector. Even-order Legendre
     # and Chebyshev terms can contribute there, including to its uncertainty.
-    mid = middle_index(w.d)
-    family = w.w.polynomial.basis
-    half = eltype(w.d)((w.w.range_nm[2]-w.w.range_nm[1])/2)
+    mid = middle_index(w.detector_offset_nm)
+    family = w.window.polynomial.basis
+    half = eltype(w.detector_offset_nm)((w.window.range_nm[2]-w.window.range_nm[1])/2)
     u = continuum_coordinate(family,w,mid,half)
-    indices = [only(findall(==(w.w.id*".P$k"),names)) for k in 0:w.w.degree]
-    terms = [basis_value(family,k,u) for k in 0:w.w.degree]
+    indices = [only(findall(==(w.window.id*".P$k"),names)) for k in 0:w.window.degree]
+    terms = [basis_value(family,k,u) for k in 0:w.window.degree]
     continuum = exp(dot(terms,view(x,indices)))
     relative_amplitude = x[j]
     amplitude = continuum*relative_amplitude

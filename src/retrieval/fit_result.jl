@@ -38,8 +38,8 @@ function result(group, args, k, x, covariance, A, modeled, outcome)
     terms = linear_terms(group)
     nonlinear_prior_mean = reported_state(Float64,args.states,0,args.μ[:, k])
     # Maps over the window tuple keep these homogeneous and inferable.
-    window_ids = map(w -> w.w.id,group)
-    window_linear_sigma = map(w -> reported_linear_prior_sigma(w.w.fit_space),group)
+    window_ids = map(w -> w.window.id,group)
+    window_linear_sigma = map(w -> reported_linear_prior_sigma(w.window.fit_space),group)
     reported_linear_sigma = Float64[window_linear_sigma[findfirst(==(t.window),window_ids)] for t in terms]
     owners(id) = join([w for (w,owns) in zip(window_ids,map(w -> any(t -> t.id == id,w.states),group)) if owns],",")
     full_state = (;
@@ -58,24 +58,24 @@ function result(group, args, k, x, covariance, A, modeled, outcome)
         if !iszero(w.native_band) && !any(s -> s.species == gas && s.kind isa GasProfileState,w.states)
             continue
         end
-        columns[w.w.id * "." * gas] = gas_column_product(w,gas,profile,args.states,p,x,covariance,A)
+        columns[w.window.id * "." * gas] = gas_column_product(w,gas,profile,args.states,p,x,covariance,A)
     end
     # √d²: the remaining nonlinear Gauss–Newton step in posterior standard deviations.
     newton_decrement = sqrt(T(outcome.decrement))
     accepted = accepted_fit(args.acceptance,status,newton_decrement,chi2)
-    sif_products = map(w -> sif_product(w.w.fit_space,w,names,x,covariance,status,accepted),group)
+    sif_products = map(w -> sif_product(w.window.fit_space,w,names,x,covariance,status,accepted),group)
     potassium_products = Dict{String,PotassiumProduct{T}}(
-        w.w.id => potassium_product(w,only(findall(==(w.w.id*".potassium_area"),names)),names,x,covariance,A,accepted)
-        for w in group if !isnothing(w.w.potassium))
+        w.window.id => potassium_product(w,only(findall(==(w.window.id*".potassium_area"),names)),names,x,covariance,A,accepted)
+        for w in group if !isnothing(w.window.potassium))
     counter = @NamedTuple{iterations::Union{Int32,Int}}((iterations,))
     fit = (; names, units, sif_products, potassium_products, state=x, product_state, covariance, averaging_kernel=A, modeled, residual, mask,
               chi2, dof, status=batch_status(status), solver_status=status, accepted, stop_criterion=batch_criterion(outcome.criterion),
               newton_decrement, counter..., columns, used_previous=args.used_previous,
-              detector_nm=reduce(vcat,map(w -> w.ref .+ w.d,group)),
-              window_channel_count=[length(w.d) for w in group],
+              detector_nm=reduce(vcat,map(w -> w.center_nm .+ w.detector_offset_nm,group)),
+              window_channel_count=[length(w.detector_offset_nm) for w in group],
               full_state..., nonlinear_prior_mean, nonlinear_prior_sigma=args.σ[:, k],
               nonlinear_initial=reported_state(Float64,args.states,0,args.initial[:, k]),prior_trace=args.prior_trace,
               nonlinear_at_bound=nonlinear_at_bound(args,k,product_state))
-    any(w -> w.w.fit_space isa LogRadianceSpace,group) || return fit
+    any(w -> w.window.fit_space isa LogRadianceSpace,group) || return fit
     return physical_fit(fit,group,k,noise)
 end

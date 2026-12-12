@@ -379,9 +379,10 @@ function read_window(g,w,states,::Type{T},sources; frame=0, footprint=0, soundin
     spike = spike_weights!(noise,y,g,w,d,sel,pixel,flag,footprint,is_fire)
     native_band = Int(quantity(g,:native_band,0))::Int
     radiance_scale = Float64(quantity(g,:radiance_scale_photons,NaN))::Float64
-    (;w,states,transport,interpolant=sources.interpolant,ref,pixel,detector_ids,detector_nm=d[sel],flag,spike,native_band,radiance_scale,λ=centered(λ),d=centered(d[sel]),solar_wl=centered_solar_wl,abs_wl=interpolation_grid(abs_wl,"$(w.id) absorption wavelength grid"),
-      solar,emission,emission_wl=interpolation_grid(emission_wl,"$(w.id) emission shape grid"),R,y,noise,pressure,dry,vmr,priors,archived_layers,water_anchor=Float64(quantity(g,:h2o_anchor_kg_m2,1)),
+    (;window=w,states,transport,interpolant=sources.interpolant,center_nm=ref,pixel,detector_ids,detector_nm=d[sel],flag,spike,native_band,radiance_scale,λ=centered(λ),detector_offset_nm=centered(d[sel]),solar_wl=centered_solar_wl,abs_wl=interpolation_grid(abs_wl,"$(w.id) absorption wavelength grid"),
+      solar,emission,emission_wl=interpolation_grid(emission_wl,"$(w.id) emission shape grid"),response=R,y,noise,pressure,dry_air_column=dry,vmr,priors,archived_layers,water_anchor=Float64(quantity(g,:h2o_anchor_kg_m2,1)),
       surface_pressure_hpa=surface_pressure,surface_optical_depth,
-      fixed,coefficients,pressure_depth,curvature,edges,sun,view,tel=T.(tel),sol=T.(sol),
-      tel_offset=T.(ref .* (1 .- tel)),sol_offset=T.(ref .* (1 .- sol)))
+      fixed,coefficients,pressure_depth,curvature,edges,incident_airmass=sun,viewing_airmass=view,
+      telluric_doppler=T.(tel),solar_doppler=T.(sol),
+      telluric_offset_nm=T.(ref .* (1 .- tel)),solar_offset_nm=T.(ref .* (1 .- sol)))
 end

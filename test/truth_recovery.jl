@@ -198,7 +198,7 @@ position.
 """
 function check_product_round_trip(recipe,scene,fits;spectral_interpolant=nothing)
     group = only(scene.groups)
-    windows = [w.w.id for w in group]
+    windows = [w.window.id for w in group]
     mktempdir() do dir
         path = joinpath(dir,"fit.h5")
         h5open(path,"w") do f
@@ -222,7 +222,7 @@ function check_product_round_trip(recipe,scene,fits;spectral_interpolant=nothing
                     @test isequal(read(g["continuum_$(label)_$(key)"]),[getproperty(getproperty(c,terms),key) for c in fit.continuum])
                 end
                 for (i,window) in enumerate(group)
-                    id = window.w.id
+                    id = window.window.id
                     stored = continuum_model(g,id;spectral_interpolant)
                     memory = continuum_model(fit,window)
                     @test typeof(stored) == typeof(memory)
@@ -232,7 +232,7 @@ function check_product_round_trip(recipe,scene,fits;spectral_interpolant=nothing
                     @test isequal(fitted_continuum_sigma(stored,λ),read(g["continuum_no_sif_radiance_sigma"])[i])
                     @test isequal(fitted_continuum_sigma(stored,λ,WithFluorescence()),read(g["continuum_with_sif_radiance_sigma"])[i])
                     all(isfinite,fit.product_state) || continue
-                    detector = window.ref .+ Float64.(window.d)
+                    detector = window.center_nm .+ Float64.(window.detector_offset_nm)
                     for terms in (ContinuumOnly(),WithFluorescence())
                         @test fitted_continuum(stored,detector,terms) ≈ fitted_continuum(memory,detector,terms) rtol=PRODUCT_ROUND_TRIP_RTOL
                         @test fitted_continuum_sigma(stored,detector,terms) ≈ fitted_continuum_sigma(memory,detector,terms) rtol=PRODUCT_ROUND_TRIP_RTOL

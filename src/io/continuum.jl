@@ -71,16 +71,16 @@ families need no per-fit coordinate data.
 function write_fit_continuum(g,windows)
     g["continuum_radiance_scale"] = [scene_radiance_scale(w.radiance_scale) for w in windows]
     for w in windows
-        write_fit_coordinate(g,w.w.polynomial.basis,w)
-        write_fit_sif_shape(g,w.w.emission,w.w.sif_shape,w)
+        write_fit_coordinate(g,w.window.polynomial.basis,w)
+        write_fit_sif_shape(g,w.window.emission,w.window.sif_shape,w)
     end
     return nothing
 end
 write_fit_coordinate(g,::PolynomialBasis,w) = nothing
 function write_fit_coordinate(g,::DetectorPolynomial,w)
     c = window_coordinate(DetectorPolynomial(),w)
-    path = "continuum_detector/$(w.w.id)/"
-    g[path * "detector_nm"] = Float64(w.ref) .+ Float64.(w.d)
+    path = "continuum_detector/$(w.window.id)/"
+    g[path * "detector_nm"] = Float64(w.center_nm) .+ Float64.(w.detector_offset_nm)
     g[path * "detector_id"] = Float64.(w.detector_ids)
     g[path * "reference_id"] = c.reference_id
     return nothing
@@ -88,7 +88,7 @@ end
 write_fit_sif_shape(g,plane,shape,w) = nothing
 function write_fit_sif_shape(g,plane::Union{ApparentSIF,SurfaceSIF},::Nothing,w)
     all(isone,w.emission) && return nothing
-    path = "continuum_sif_shape/$(w.w.id)/"
+    path = "continuum_sif_shape/$(w.window.id)/"
     g[path * "offset_nm"] = Float64.(w.emission_wl)
     g[path * "values"] = Float64.(w.emission)
     return nothing

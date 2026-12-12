@@ -19,14 +19,14 @@ const GasColumnProduct{T,V} = @NamedTuple{dry_mole_fraction::Float64,
 
 # The gradient is in the full retrieval coordinates, including zero entries for continuum.
 function gas_column_product(window, species, profile, states, nlinear, x, covariance, A)
-    dry_air = sum(window.dry)
-    contribution = window.dry .* profile ./ dry_air
+    dry_air = sum(window.dry_air_column)
+    contribution = window.dry_air_column .* profile ./ dry_air
     archived = any(s -> s.species==species && s.kind isa ArchivedOCOSubcolumn,window.states)
     reference_mole_fraction = archived ? 0.0 : sum(contribution)
     layer_factors = fill(archived ? 0.0 : 1.0,length(profile))
     gradient = zeros(eltype(x), length(x))
     for (i, state) in pairs(states)
-        state.id in window.w.states && state.species == species || continue
+        state.id in window.window.states && state.species == species || continue
         j = nlinear + i
         weights = profile_weights(state,window)
         weight = dot(contribution,weights)
@@ -61,12 +61,12 @@ function profile_diagnostics(fit, window, species::Union{AbstractString,Symbol,G
     gas = gas_id(species)
     reference = get(window.vmr,gas,nothing)
     isnothing(reference) &&
-        throw(ArgumentError("window $(window.w.id) has no prepared VMR profile for $gas"))
+        throw(ArgumentError("window $(window.window.id) has no prepared VMR profile for $gas"))
     states = filter(s->s.kind isa GasProfileState && s.species==gas,window.states)
     coordinate_names = String[s.id for s in states]
     fit_indices = map(coordinate_names) do id
         index = findfirst(==(id),fit.names)
-        isnothing(index) && throw(ArgumentError("fit has no profile coordinate $id for $(window.w.id)"))
+        isnothing(index) && throw(ArgumentError("fit has no profile coordinate $id for $(window.window.id)"))
         index
     end
     archived = any(s -> s.kind isa ArchivedOCOSubcolumn,states)
@@ -83,10 +83,10 @@ function profile_diagnostics(fit, window, species::Union{AbstractString,Symbol,G
     diagnostic = (; pressure_hpa=copy(window.pressure), reference_vmr=copy(reference), posterior_vmr=posterior,
                    covariance, coordinate_names, jacobian, response_coordinate_names=copy(fit.names), coordinate_response)
     archived || return diagnostic
-    reference_column_cm2 = jacobian' * window.dry
+    reference_column_cm2 = jacobian' * window.dry_air_column
     to_amount = Diagonal(reference_column_cm2)
     archive_dry_air_subvcd_cm2 = gas == "H2O" ? reference_column_cm2 :
-        [sum(window.dry[profile_weights(state,window)]) for state in states]
+        [sum(window.dry_air_column[profile_weights(state,window)]) for state in states]
     subcolumns = (; reference_column_cm2, archive_dry_air_subvcd_cm2,
                    retrieved_column_cm2=to_amount * fit.state[fit_indices],
                    covariance=to_amount * view(fit.covariance,fit_indices,fit_indices) * to_amount)

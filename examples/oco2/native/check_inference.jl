@@ -64,9 +64,9 @@ function check_inference(path)
             for window in group
                 ids = [state.id for state in args.states]
                 cols = axes(args.y,2)
-                check("$(window.w.id) forward model construction",IMAPDOAS.window_design,window,ids,CPU(),cols)
+                check("$(window.window.id) forward model construction",IMAPDOAS.window_design,window,ids,CPU(),cols)
                 design = IMAPDOAS.window_design(window,ids,CPU(),cols)
-                check("$(window.w.id) forward model",design,args.initial)
+                check("$(window.window.id) forward model",design,args.initial)
             end
         end
     end

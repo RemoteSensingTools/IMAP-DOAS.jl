@@ -259,7 +259,7 @@ end
 # The maximal state of a group (every term any of its soundings can fit),
 # in solver order: each window's linear terms, then the nonlinear states.
 function group_states(recipe, ws)
-    terms = linear_terms([(; w) for w in ws])
+    terms = linear_terms([(; window=w) for w in ws])
     states = ordered_states([(; states=window_states(recipe, w)) for w in ws])
     any(s -> s.id in (t.name for t in terms), states) &&
         throw(ArgumentError("a state ID collides with a generated continuum or emission coefficient"))
