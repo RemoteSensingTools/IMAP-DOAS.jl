@@ -163,7 +163,7 @@ function fit_stack_bucket!(fits,entries::AbstractVector{E},alg,backend,responses
 end
 
 """
-    retrieve_chunk(recipe, scenes, backend; responses=IdDict(), measure, batch_size, precision)
+    retrieve_chunk(recipe, scenes, backend; responses=Base.Lockable(IdDict()), measure, batch_size, precision)
 
 Retrieve independently prepared scenes and return their results in input
 order, as `retrieve_scene` would. Window groups with the same state
@@ -175,7 +175,7 @@ Windows that deferred their layer spectroscopy (`BatchedLayerOptics`) evaluate
 it in the stacked design, or for one sounding before a scene-by-scene fit.
 Walking priors require acquisition order and are rejected here. One solve holds
 at most `batch_size` soundings. `responses` keeps device copies of read-only
-native responses between chunks. `precision` types the history passed to
+native responses between chunks, locked for concurrent fitting tasks. `precision` types the history passed to
 scene-by-scene fits. `first_guess` carries the initial values of
 [`PreviousFootprintMedian`](@ref) states: every scene of the chunk starts
 from the values of earlier chunks, which this chunk's accepted fits then
@@ -183,7 +183,7 @@ replace. Stage timers: `:batch_inputs`, `:batch_design`,
 `:batch_solve` and `:batch_results` for stacked fits, `:retrieval` for each
 scene fitted alone. They do not nest.
 """
-function retrieve_chunk(recipe,scenes::AbstractVector,backend;responses=IdDict{Any,Any}(),measure=unmeasured,
+function retrieve_chunk(recipe,scenes::AbstractVector,backend;responses=Base.Lockable(IdDict{Any,Any}()),measure=unmeasured,
                         batch_size::Int=max(1,length(scenes)),precision::Type{<:AbstractFloat}=Float64,
                         first_guess::Union{Nothing,FirstGuessMemory}=nothing)
     has_walking_states(recipe) &&
@@ -240,6 +240,9 @@ task fits a chunk.
 """
 const CHUNK_FITTERS = 2
 
+"""Fitting tasks of a chunk stream whose chunks depend on earlier chunks, or that names none: one, in chunk order."""
+const SEQUENTIAL_CHUNK_FITTERS = 1
+
 """
     chunk_fitters(first_guess)
 
@@ -248,7 +251,7 @@ independent, one when a [`FirstGuessMemory`](@ref) carries values from each
 chunk to the next.
 """
 chunk_fitters(::Nothing) = CHUNK_FITTERS
-chunk_fitters(::FirstGuessMemory) = 1
+chunk_fitters(::FirstGuessMemory) = SEQUENTIAL_CHUNK_FITTERS
 
 """
 Scenes likely to share detector sampling and therefore one batched solve. An
@@ -290,7 +293,7 @@ function ChunkStream(deliver,chunk)
     completed = Dict{Int,Any}()
     guard = ReentrantLock()
     cancelled = Threads.Atomic{Bool}(false)
-    fitters = [Threads.@spawn fit_jobs!($completed,$guard,$cancelled,$jobs,$(chunk.fit)) for _ in 1:get(chunk,:fitters,1)]
+    fitters = [Threads.@spawn fit_jobs!($completed,$guard,$cancelled,$jobs,$(chunk.fit)) for _ in 1:get(chunk,:fitters,SEQUENTIAL_CHUNK_FITTERS)]
     foreach(fitter -> bind(jobs,fitter),fitters)
     return ChunkStream(deliver,chunk,Dict{Int,SequencedScenes}(),jobs,fitters,completed,guard,cancelled,0,0)
 end

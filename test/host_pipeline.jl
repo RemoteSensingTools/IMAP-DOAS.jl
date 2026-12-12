@@ -51,6 +51,7 @@ end
     for matrices in batches
         @test same_bits(I.stacked_layers(Float32,matrices,rows,I.CPU()),I.stack_layers(Float32,matrices,rows))
     end
+    @test_throws DimensionMismatch I.stacked_layers(Float32,[zeros(Float32,2,3),ones(Float32,2,2)],4,I.CPU())
     @test I.positive_zeros(zeros(3)) && !I.positive_zeros([0.0,-0.0]) && !I.positive_zeros([0.0,1e-300])
 end
 end

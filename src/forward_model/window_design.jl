@@ -84,6 +84,7 @@ end
 
 # Pad per-sounding spectra to a common length. Kernels read only each
 # sounding's own samples; padded grid entries are never bracketed.
+# `stack_layers` is the host reference of `stacked_layers`.
 function stack_columns(::Type{T},columns) where T
     out = zeros(T,maximum(length,columns),length(columns))
     for (b,column) in pairs(columns)
@@ -110,6 +111,7 @@ zero fill and is not transferred.
 """
 function stacked_layers(::Type{T},matrices,rows,backend) where T
     layers = size(first(matrices),2)
+    all(m -> size(m,2) == layers,matrices) || throw(DimensionMismatch("stacked soundings need one layer count"))
     out = KA.zeros(model_backend(to_backend(backend,T[])),T,rows,layers,length(matrices))
     all(positive_zeros,matrices) && return out
     staged = Matrix{T}(undef,rows,layers)

@@ -303,6 +303,7 @@ function read_window(g,w,states,::Type{T},sources; frame=0, footprint=0, soundin
     pstate = findfirst(s->s.kind isa ReflectorPressure,states)
     !isnothing(pstate) && is_archived_oco_atmosphere(g) &&
         throw(ArgumentError("oco_v42_4 atmosphere is incompatible with a fitted reflecting boundary"))
+    virtual_layers = isnothing(pstate) ? 0 : virtual_reflector_layers(states[pstate].kind)
     fixed,coefficients,reflector_layer_depth,reflector_layer_curvature,reflector_edges_hpa = if deferred
         sums = measure(() -> deferred_layer_sums(T,w,states,gases,inputs,archived_layers,archived_gases,pressure,abs_wl,
                                                  sources.absco_interpolation;sounding_id,frame,footprint,
@@ -310,12 +311,13 @@ function read_window(g,w,states,::Type{T},sources; frame=0, footprint=0, soundin
         sums,sums,zeros(T,length(abs_wl),0),zeros(T,length(abs_wl),0),T[]
     else
         assemble_layer_depth(T,g,w,states,gases,τ,subcolumns,archived_layers,archived_gases,pressure,abs_wl,pstate;
-                             virtual_layers=isnothing(pstate) ? 0 : virtual_reflector_layers(states[pstate].kind))
+                             virtual_layers)
     end
     surface_pressure = Float64(quantity(g,:surface_pressure_hpa,NaN))
     surface_optical_depth = nothing
     if !isnothing(pstate) && effective_oxygen_path(states[pstate].kind)
         state = states[pstate]
+        met_layers = 1:size(reflector_layer_depth,2)-virtual_layers
         # The virtual O₂ layer reaches from the Met surface down to the
         # state's upper bound, the largest pressure the fit may reach.
         slab_bottom_hpa = quantity(g,"prior_upper/$(state.id)",NaN)
@@ -335,13 +337,13 @@ function read_window(g,w,states,::Type{T},sources; frame=0, footprint=0, soundin
         if w.emission isa SurfaceSIF || surface_line
             # A source at ground level sees the full physical Met column on
             # the viewing path, even when the fitted O₂ reflector is elsewhere.
-            surface_optical_depth = fixed .+ vec(sum(Base.view(reflector_layer_depth,:,1:length(pressure));dims=2))
+            surface_optical_depth = fixed .+ vec(sum(Base.view(reflector_layer_depth,:,met_layers);dims=2))
         end
         # The extra layer extends only the O₂ path. Any fixed H₂O stays in
         # the physical layers assembled above. Its column was left zero
         # there, and its curvature stays zero.
         reflector_edges_hpa = [reflector_edges_hpa; T(slab_bottom_hpa)]
-        Base.view(reflector_layer_depth,:,lastindex(reflector_layer_depth,2)) .= T.(slab)
+        Base.view(reflector_layer_depth,:,last(met_layers)+1:size(reflector_layer_depth,2)) .= T.(slab)
     end
     ref = window_center_nm(w)
     centered(x) = T.(x .- ref)
