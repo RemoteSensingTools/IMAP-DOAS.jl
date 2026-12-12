@@ -3,7 +3,8 @@
 #
 # Units: a scene's radiance is in fit units, physical radiance = fit value ×
 # `radiance_scale_photons` (1 when the scene has none). The SIF `amplitude` and
-# `sigma` below are in those fit units at the window's `reference_nm`;
+# `sigma` below are in those fit units, at the window's `reference_nm` in
+# radiance space and at the reported detector pixel in log radiance;
 # `relative_amplitude` and `relative_sigma` are dimensionless (SIF over the
 # continuum at the reference detector); `continuum` and `sigma_legacy` are in fit
 # units; `reference_pixel` is a 1-based detector index.
@@ -50,14 +51,20 @@ scene_radiance_scale(scale) = isfinite(scale) ? Float64(scale) : 1.0
 """
     sif_mw_m2_sr_nm(amplitude, radiance_scale_photons, reference_nm)
 
-SIF in mW m⁻² sr⁻¹ nm⁻¹ from a product's `sif_amplitude` (fit radiance units,
-at the window's SIF reference wavelength), the sounding's
-`radiance_scale_photons` and that reference wavelength `reference_nm`:
+SIF in mW m⁻² sr⁻¹ nm⁻¹ from a product's `sif_amplitude` (fit radiance units),
+the sounding's `radiance_scale_photons` and the window's `sif_reference_nm`:
 `amplitude × radiance_scale_photons × h c / λ` with the W → mW and
 µm⁻¹ → nm⁻¹ factors (`photon_to_mw_m2_sr_nm`). It holds where the scale
 converts fit radiance to photons s⁻¹ m⁻² sr⁻¹ µm⁻¹, as for native OCO input;
-the columnar product stores the per-window factor as the `sif_amplitude`
-attribute `to_mw_m2_sr_nm_per_photon_radiance`.
+the columnar product stores the per-window factor h c / λ as the table
+`<group>__sif_to_mw_m2_sr_nm_per_photon_radiance`.
+
+The result is in the polarization the scene radiance represents (OCO L1B: one
+linear polarization; the total intensity of unpolarized SIF is twice this).
+In a radiance-space window the amplitude is the SIF at `reference_nm` under
+the window's SIF shape. In a log-radiance window it is the continuum times the
+relative SIF at the reported detector pixel, and `reference_nm` only labels it
+and sets the photon energy (heritage label convention).
 """
 sif_mw_m2_sr_nm(amplitude, radiance_scale_photons, reference_nm) =
     amplitude * radiance_scale_photons * photon_to_mw_m2_sr_nm(reference_nm)

@@ -172,12 +172,13 @@ function fit_columns(g::GroupDescription, recipe, ws, storage::CovarianceStorage
                path="sif_products/{window}/reason"),
         column(n("sif_amplitude"), Float32, OnWindows(), v -> lazymap(p -> p.amplitude, v.fit.sif_products);
                units=FIT_RADIANCE_UNITS,
-               long_name="SIF at the window reference in fit radiance units; physical SIF = this x radiance_scale_photons " *
+               long_name="SIF in fit radiance units, at sif_reference_nm (radiance windows) or at the reported " *
+                         "detector pixel (log_radiance windows); physical SIF = this x radiance_scale_photons " *
                          "(native OCO, photons s-1 m-2 sr-1 um-1)", path="sif_products/{window}/amplitude",
                comment="SIF in mW m-2 sr-1 nm-1 = sif_amplitude x radiance_scale_photons x " *
                        "sif_to_mw_m2_sr_nm_per_photon_radiance (h c / sif_reference_nm, both per window of this group), " *
                        "where radiance_scale_photons converts to photons s-1 m-2 sr-1 um-1 (native OCO); " *
-                       "IMAPDOAS.sif_mw_m2_sr_nm"),
+                       "IMAPDOAS.sif_mw_m2_sr_nm. " * POLARIZATION_NOTE),
         column(n("sif_sigma"), Float32, OnWindows(), v -> lazymap(p -> p.sigma, v.fit.sif_products);
                units="as sif_amplitude", long_name="SIF uncertainty", path="sif_products/{window}/sigma")]
     append!(cols, continuum_columns(g, ws))
@@ -359,7 +360,9 @@ function potassium_product_columns(g)
     return AbstractColumn[
         k(:area, Float32, "fit radiance units x nm", "potassium emission line area in fit units"),
         k(:sigma, Float32, "fit radiance units x nm", "uncertainty of the line area"),
-        k(:area_mw_m2_sr, Float32, "mW m-2 sr-1", "potassium emission line radiance"),
+        k(:area_mw_m2_sr, Float32, "mW m-2 sr-1", "potassium emission line radiance (photon line area x h c / " *
+            "line center), in the polarization the scene radiance represents (OCO L1B: one linear polarization; " *
+            "the total intensity of unpolarized K I emission is twice this)"),
         k(:sigma_mw_m2_sr, Float32, "mW m-2 sr-1", "uncertainty of the line radiance"),
         k(:intrinsic_fwhm_nm, Float32, "nm", "intrinsic line full width at half maximum"),
         k(:intrinsic_fwhm_sigma_nm, Float32, "nm", "uncertainty of the intrinsic width"),

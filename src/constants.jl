@@ -87,6 +87,10 @@ Factor from photon spectral radiance in photons s⁻¹ m⁻² sr⁻¹ µm⁻¹ (
 OCO L1B unit) to energy spectral radiance in mW m⁻² sr⁻¹ nm⁻¹ at vacuum
 wavelength `λ_nm`: the photon energy h c / λ in J, times 10³ mW per W, divided
 by 10³ nm per µm. The two powers of ten cancel.
+
+It converts units only. The result is in the polarization the scene radiance
+represents (OCO L1B: one linear polarization; the total intensity of
+unpolarized SIF is twice this).
 """
 photon_to_mw_m2_sr_nm(λ_nm) = photon_energy_j(λ_nm) * (MILLIWATTS_PER_WATT / NANOMETERS_PER_MICROMETER)
 

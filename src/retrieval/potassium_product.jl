@@ -25,6 +25,13 @@ const PotassiumProduct{T} = @NamedTuple{
 
 # The state coefficient integrates the line in nm. OCO's radiance scale is photons
 # per µm; conversion to photons per nm cancels W → mW in the energy product.
+# `area_mw_m2_sr` (and the other `_mw_` fields) are in the polarization the scene
+# radiance represents (OCO L1B: one linear polarization; the total intensity of
+# unpolarized K I emission is twice this), and NaN when the scene has no photon
+# radiance scale. `factor` is `radiance_scale × photon_to_mw_m2_sr_nm(center_nm)`
+# up to rounding; it keeps this order of operations, which reproduces earlier
+# products bit for bit (the library function associates the product differently
+# and changes the last bit of many values).
 function potassium_product(w, i, names, state, covariance, averaging_kernel, accepted)
     area = state[i]
     sigma = sqrt(max(zero(area),covariance[i,i]))

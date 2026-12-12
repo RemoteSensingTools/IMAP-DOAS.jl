@@ -85,6 +85,19 @@ the exact schema and `schema_version` its layout version.
   `comment` states the formula. These are tables, not attributes: a classic
   netCDF attribute with one value reads back as a scalar, so a per-window
   attribute of a one-window group would not round-trip.
+* **Polarization.** SIF in mW m⁻² sr⁻¹ nm⁻¹ and the K I line radiance
+  (`potassium_area_mw_m2_sr`) are in the polarization the scene radiance
+  represents (OCO L1B: one linear polarization; the total intensity of
+  unpolarized SIF is twice this). Double them before comparing with a
+  total-intensity product. The `sif_amplitude` comment, the conversion
+  table's `long_name` and the K I `long_name` say so.
+* **SIF reference wavelength.** In a radiance-space window SIF is at
+  `sif_reference_nm` under the window's SIF shape. In a `log_radiance` window
+  the amplitude is the continuum times the relative SIF at the reported
+  detector pixel (`sif_reference_pixel`), and `sif_reference_nm` only labels
+  it and sets the photon energy h c / λ of the conversion (heritage label
+  convention; 757.0 and 771.0 nm in the heritage recipes lie outside their
+  windows, whose centres differ in photon energy by 0.2 % and 0.1 %).
 * **Names.** `<group>__<field>` for fit fields (`fluorescence_771nm__state`,
   `weak_co2_band+strong_co2_band__chi2` for a joint group),
   `column_ratios__<id>__<field>` and `cloud_screen__<field>` for sounding

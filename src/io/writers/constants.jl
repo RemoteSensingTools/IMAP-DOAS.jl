@@ -4,6 +4,13 @@
 """Version of the columnar product layout (names, axes, types, encodings). Raise it with every
 change of the declared description that a reader can notice; `schema_sha256` identifies the exact schema."""
 const COLUMNAR_SCHEMA_VERSION = "1.2.0"
+"""
+Polarization of SIF in mW m-2 sr-1 nm-1 in a product: the unit conversion keeps
+the polarization of the scene radiance, and OCO L1B measures one linear
+polarization. The K I line radiance (`potassium_area_mw_m2_sr`) states the same.
+"""
+const POLARIZATION_NOTE = "In the polarization the scene radiance represents (OCO L1B: one linear polarization; " *
+                          "the total intensity of unpolarized SIF is twice this)."
 """Product version written as `product_version` (ACDD)."""
 const COLUMNAR_PRODUCT_VERSION = "IMAP-DOAS columnar 1"
 """Metadata conventions the product follows (global `Conventions`)."""

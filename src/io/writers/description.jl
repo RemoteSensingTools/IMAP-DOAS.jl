@@ -387,11 +387,15 @@ function group_statics(g::GroupDescription, pixels::Bool)
         text_static(group_column(g, "fit_space"), g.fit_space, [window]; long_name="space the window is fitted in",
                     hdf5_path="fit_space", units="1"),
         RetrievalIO.StaticVariable(group_column(g, "sif_reference_nm"), g.sif_reference_nm, [window];
-            attributes=Dict{String,Any}("long_name" => "wavelength the SIF of each window refers to", "units" => "nm")),
+            attributes=Dict{String,Any}("long_name" => "SIF label and photon-energy wavelength. Radiance-space windows: " *
+                "SIF is at this wavelength under the window's SIF shape. log_radiance windows: the amplitude is " *
+                "continuum x relative SIF at the reported detector pixel, converted with h c / this wavelength " *
+                "(heritage label convention).", "units" => "nm")),
         RetrievalIO.StaticVariable(group_column(g, "sif_to_mw_m2_sr_nm_per_photon_radiance"),
             photon_to_mw_m2_sr_nm.(g.sif_reference_nm), [window];
             attributes=Dict{String,Any}("long_name" => "h c / sif_reference_nm: converts SIF in photons s-1 m-2 sr-1 um-1 " *
-                                                       "to mW m-2 sr-1 nm-1 (the W to mW and um-1 to nm-1 factors cancel)",
+                                                       "to mW m-2 sr-1 nm-1 (the W to mW and um-1 to nm-1 factors cancel). " *
+                                                       POLARIZATION_NOTE,
                                         "units" => "mW m-2 sr-1 nm-1 per (photons s-1 m-2 sr-1 um-1)"))]
     isempty(g.nonlinear) || push!(statics, text_static(dimension(g, NONLINEAR_SUFFIX), g.nonlinear,
         [dimension(g, NONLINEAR_SUFFIX)]; long_name="nonlinear state names of fit group $(g.name)", units="1"))
