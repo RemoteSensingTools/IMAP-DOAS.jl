@@ -101,7 +101,6 @@ fit_status_enumeration() = Enumeration(solver_labels(batch_status_names))
 stop_criterion_enumeration() = Enumeration(solver_labels(batch_criterion_names))
 sif_reason_enumeration() = Enumeration(vcat(collect(SIF_REASON_MEANINGS), solver_labels(batch_status_names)))
 operand_enumeration() = Enumeration(vcat(collect(RATIO_OPERAND_MEANINGS), solver_labels(batch_status_names)))
-flag_enumeration() = Enumeration(BOOLEAN_FLAG_MEANINGS)
 
 #### Columns
 
@@ -460,8 +459,6 @@ function spectra_table_description(groups)
     return table_description(SPECTRA_ROW_DIMENSION, ids, groups, keep; leading)
 end
 
-#### Lookups used by readers and tests
+#### Lookups used by tests
 
-"""The columns of the main table, by name."""
-columns_by_name(d::ProductDescription) = Dict(c.name => c for c in Iterators.flatten((d.sounding, (c for g in d.groups for c in g.fields))))
 group_description(d::ProductDescription, name) = d.groups[findfirst(g -> g.name == name, d.groups)]
