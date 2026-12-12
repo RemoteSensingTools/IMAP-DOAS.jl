@@ -311,7 +311,7 @@ function native_band(orbit::NativeOCOOrbit, band::Integer, footprint, frame)
         throw(I.InvalidSounding(:invalid_continuum))
     # OCO L1B ATBD §3.7.1, Eq. 3-8 uses Metadata/MaxMS to normalize
     # the radiance. InstrumentHeader separately gives detector saturation.
-    percent = max_signal / 100
+    percent = max_signal / I.OCO_NOISE_PERCENT_SCALE
     noise = map(eachindex(radiance)) do pixel
         r, photon, background = radiance[pixel], snr[1, pixel], snr[2, pixel]
         if isfinite(r) && r < saturation && 0 <= photon < Inf && 0 <= background < Inf

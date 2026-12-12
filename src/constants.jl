@@ -99,6 +99,13 @@ photon_to_mw_m2_sr_nm(λ_nm) = photon_energy_j(λ_nm) * (MILLIWATTS_PER_WATT / N
 
 ## Instrument
 
+"""
+Percent scale of the OCO L1B noise model (L1B ATBD §3.7.1, Eq. 3-8), which
+expresses radiance in percent of `Metadata/MaxMS`:
+σ = (MaxMS/100) · √(100 · L/MaxMS · C_ph² + C_bkg²), with the photon and
+background coefficients C_ph, C_bkg of `InstrumentHeader/snr_coef`.
+"""
+const OCO_NOISE_PERCENT_SCALE = 100
 """Cross-track footprints of an OCO frame, numbered 1 through 8 (0 selects every footprint)."""
 const OCO_FOOTPRINTS = 8
 """Largest accepted magnitude of an OCO sounding's spacecraft line-of-sight velocity in m/s."""
