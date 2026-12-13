@@ -1,17 +1,21 @@
 # Defaults of the residual atmospheric (telluric) line-of-sight velocity state,
 # recipe kind "residual_atmospheric_velocity" (`ResidualAtmosphericVelocity`),
-# documented by `VelocityStateDefaults` in src/model/state_kinds.jl. A recipe
+# documented by `AtmosphericVelocityDefaults` in src/model/state_kinds.jl. A recipe
 # state that gives no prior uses this Gaussian; one that gives `mean`, `sigma`
 # or a `[states.<id>.prior]` table replaces it.
 
 # Prior center (m/s): the telluric Doppler factor of the geometry is unbiased.
 center_m_s = 0.0
-# Prior standard deviation (m/s). The residual stands for what the geometric
-# factor leaves out: the line-of-sight projection of the wind along the two
-# atmospheric legs (a few m/s for typical winds at moderate zenith angles) and
-# an error of the supplied spacecraft-to-target velocity. 10 m/s moves a line
-# at 757 nm by 0.025 pm, 1/600 of an OCO-2 A-band pixel. A nominal choice, not
-# calibrated on real data.
+# Prior standard deviation (m/s). The state is the displacement of the gas
+# lines relative to the solar lines and the detector, in velocity units, and
+# not a wind measurement. It collects the line-of-sight projection of the wind
+# along the two atmospheric legs (a few m/s at moderate zenith angles, up to
+# about 15 m/s in glint geometry), errors of the line positions and air-pressure
+# shifts of the absorption tables (a few m/s for O2, possibly more for H2O),
+# and, without a fitted solar velocity, errors of the solar line positions. An
+# error of the spacecraft-to-target velocity moves the solar lines too and is
+# a detector shift instead. 10 m/s moves a line at 757 nm by 0.025 pm, 1/600
+# of an OCO-2 A-band pixel. A nominal choice, not calibrated on real data.
 sigma_m_s = 10.0
 # Finite-difference step (m/s) of the state: the velocity that moves a line at
 # 760 nm by the 0.05 pm default step of a detector shift (λ v/c). Fits with

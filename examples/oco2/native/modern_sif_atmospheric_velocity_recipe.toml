@@ -2,8 +2,10 @@
 # line-of-sight velocity in each SIF window, for comparison with it. Both SIF
 # windows also fit a detector shift and a solar velocity, so the velocity adds
 # almost no information: the three states move the solar and gas lines in two
-# independent ways only (docs/src/retrieval.md, "Identifiability"), and its
-# prior decides the split. Everything else equals modern_sif_recipe.toml.
+# independent ways only (docs/src/retrieval.md, "Identifiability"), and the
+# priors decide the split: the solar velocity of this recipe is no longer the
+# solar-only displacement of modern_sif_recipe.toml. Everything else equals
+# modern_sif_recipe.toml.
 # Three independent OCO-2 SIF windows. Wavelengths are vacuum nm.
 recipe_version = 1
 spectral_interpolation = "catmull_rom"

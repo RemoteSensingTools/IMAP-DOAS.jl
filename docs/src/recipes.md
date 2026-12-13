@@ -350,13 +350,13 @@ step = 29.9792458
 The [Doppler guide](retrieval.md#Detector-calibration-and-Doppler) gives the
 sign, parameter conversion and covariance transform.
 
-Use `kind = "residual_atmospheric_velocity"` to fit a residual line-of-sight
-velocity of the absorbing atmosphere in m/s, which moves only the gas
-optical depths relative to the instrument. Specify finite lower and upper
-bounds; the gas grid of a native OCO window is widened by them. Without
-`mean` and `sigma` or a `prior` table the state receives the Gaussian prior
-of [atmospheric_velocity.toml](../../src/parameters/atmospheric_velocity.toml),
-0 ± 10 m/s. A window accepts one such state.
+Use `kind = "residual_atmospheric_velocity"` to fit the displacement of the
+gas lines relative to the solar lines and the detector, as a velocity in m/s
+of the absorbing air; it moves only the gas optical depths. Specify finite
+lower and upper bounds; the gas grid of a native OCO window is widened by
+them. Without `mean` and `sigma` or a `prior` table the state receives the
+Gaussian prior of `src/parameters/atmospheric_velocity.toml`, 0 ± 10 m/s.
+A window accepts one such state and needs a fixed or fitted gas.
 
 ```toml
 [states.atmospheric_velocity_757]
@@ -369,8 +369,8 @@ upper = 100.0
 A window that already fits a `shift` and a `residual_solar_velocity` gains
 almost no information from it: the three move the gas and solar lines in only
 two independent ways (see [identifiability](retrieval.md#Detector-calibration-and-Doppler)).
-[modern\_sif\_atmospheric\_velocity\_recipe.toml](../../examples/oco2/native/modern_sif_atmospheric_velocity_recipe.toml)
-is the modern SIF recipe with the state added to both SIF windows, for that comparison.
+`examples/oco2/native/modern_sif_atmospheric_velocity_recipe.toml` is the
+modern SIF recipe with the state added to both SIF windows, for that comparison.
 
 ## Compare gas columns across windows
 
