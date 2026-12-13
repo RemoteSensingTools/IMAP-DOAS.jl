@@ -3,6 +3,57 @@
 using CUDA: CUDA
 using IMAPDOAS, LinearAlgebra, Test
 
+# Double-precision PTX lines of the kernels compiled in `dir`.
+f64_lines(dir) = sum(f -> count(l -> occursin(r"\.f64\b",l),eachline(f)),filter(endswith(".asm"),readdir(dir;join=true));init=0)
+"""Kernel name of a dumped PTX file: `gpu_radiance_basis!_12.asm` → `gpu_radiance_basis!`."""
+kernel_name(file) = replace(file, r"_\d+\.asm$" => "")
+
+"""
+IMAPDOAS kernels a native run must launch: optical depths from the ABSCO
+tables, layer columns, the radiance basis and the footprint convolution. Their
+absence would mean the run took another path than the one checked.
+"""
+const NATIVE_KERNELS = ("gpu__weighted_absco_nodes!", "gpu_accumulate_layer_columns!", "gpu_optical_layers!",
+                        "gpu_radiance_basis!", "footprint_convolution_kernel!")
+
+"""
+Every kernel that a Float32 `cuda_footprint` run of a native OCO recipe
+compiles has no double-precision PTX: the recipes and orbit of the regression
+benchmarks (benchmarks/regression/config.toml, or the file named by
+IMAPDOAS_BENCHMARK_CONFIG) run on the warm-up frames, each in a fresh process
+(test/tools/native_device_code.jl). Without the orbit data the check is
+skipped with a message.
+"""
+function check_native_device_code()
+    B = RegressionBenchmarks
+    path = get(ENV, "IMAPDOAS_BENCHMARK_CONFIG", B.DEFAULT_CONFIG)
+    config = B.read_config(path)
+    o = config.orbit
+    absent = filter(!ispath, [o.l1b; o.met; collect(values(config.spectroscopy))])
+    if !isempty(absent)
+        @info "Skipping the device code of the native recipes: their inputs are missing; set the paths in $path" absent
+        @test_skip isempty(absent)
+        return nothing
+    end
+    dump = joinpath(@__DIR__, "tools", "native_device_code.jl")
+    @testset "$name" for name in o.recipes
+        dir = mktempdir()
+        @test success(pipeline(`$(Base.julia_cmd()) --project=$(Base.active_project()) $dump $path $name $dir`;
+                               stdout, stderr))
+        kernels = filter(endswith(".asm"), readdir(dir))
+        names = sort!(unique(kernel_name.(kernels)))
+        f64 = f64_lines(dir)
+        @info "device code of a native run" recipe=name kernels=length(kernels) f64 names
+        @test issubset(NATIVE_KERNELS, names)
+        @test f64 == 0
+    end
+end
+
+# Data paths of the regression benchmarks, for the native runs above.
+module RegressionBenchmarks
+include(joinpath(@__DIR__, "..", "benchmarks", "regression", "common.jl"))
+end
+
 if abspath(PROGRAM_FILE) == @__FILE__
     CUDA.functional() || error("a CUDA device is required")
     CUDA.allowscalar(false)
@@ -54,9 +105,6 @@ function check_device_code(backend; architecture)
     check_jacobian_device_code(backend)
 end
 
-# Double-precision PTX lines of the kernels compiled in `dir`.
-f64_lines(dir) = sum(f -> count(l -> occursin(r"\.f64\b",l),eachline(f)),filter(endswith(".asm"),readdir(dir;join=true));init=0)
-
 # The design and analytic Jacobian kernels of every fixture state kind, with
 # each interpolation scheme, are pure Float32. Kernels already compiled for an
 # earlier case are not dumped again, so a case lists only its new kernels.
@@ -75,6 +123,8 @@ end
 
 @testset "Float32 CUDA retrievals of known spectra" begin
     gpu = NVIDIA()
+    # Each native recipe in a process of its own.
+    @testset "Native recipes compile to Float32 device code" check_native_device_code()
     # Compile the production layer-sum kernels first, so their code is dumped.
     check_device_code(gpu; architecture=IMAPDOAS.AA.GPU())
     check_profile_modes_physics(gpu; precision=Float32)
