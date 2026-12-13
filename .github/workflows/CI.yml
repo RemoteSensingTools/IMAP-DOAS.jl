@@ -27,9 +27,19 @@ env:
 
 jobs:
   test:
-    name: CPU tests (Julia 1.12)
+    name: CPU tests, ${{ matrix.group }} (Julia 1.12)
     runs-on: ubuntu-latest
     timeout-minutes: 180
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          # Every push and pull request: the default group, with workers compiling at -O1.
+          - group: default
+            test_args: '[]'
+          # Pushes to main: the default and extended groups at Julia's default -O2.
+          - group: extended
+            test_args: '["extended", "--optimize=2"]'
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -54,12 +64,14 @@ jobs:
           version: '1.12'
       - uses: julia-actions/cache@9353db09a0f2bbbdec6f41791918c75d37391b36 # v3.5.0
       - name: Test IMAPDOAS
+        if: matrix.group == 'default' || github.event_name == 'push'
         working-directory: IMAP-DOAS.jl
         # Measured inputs that are not distributed (the OCO granule, the ABSCO
         # table) are reported as skipped (broken) tests. The test files run in
-        # parallel, one worker per core of the runner.
-        run: julia --color=yes --project=. -e 'using Pkg; Pkg.test(test_args=["--jobs=$(Sys.CPU_THREADS)"])'
+        # parallel, one worker per core of the runner that fits in its memory.
+        run: julia --color=yes --project=. -e 'using Pkg; Pkg.test(test_args=String${{ matrix.test_args }})'
       - name: Test RetrievalIO
+        if: matrix.group == 'default'
         working-directory: IMAP-DOAS.jl
         run: julia --color=yes --project=lib/RetrievalIO -e 'using Pkg; Pkg.test()'
 

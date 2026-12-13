@@ -13,6 +13,7 @@ julia --project=. -e 'using Pkg; Pkg.test()'                                  # 
 julia --project=. -e 'using Pkg; Pkg.test(test_args=["--jobs=1"])'            # serially, in one worker
 julia --project=. -e 'using Pkg; Pkg.test(test_args=["priors.jl"])'           # one file (or several)
 julia --project=. -e 'using Pkg; Pkg.test(test_args=["extended"])'            # add the remaining precision repeats
+julia --project=. -e 'using Pkg; Pkg.test(test_args=["--optimize=2"])'        # workers compile at -O2
 ```
 
 [runtests.jl](runtests.jl) runs each file in a module of its own, so files
@@ -21,13 +22,22 @@ any order; quality.jl runs first, before other files add methods for their
 test types to IMAPDOAS functions. The runner runs the files in worker
 processes (stdlib `Distributed`), by default one per CPU thread that fits in
 memory and at most one per file, and prints each file's output whole when it
-finishes, then a table of files, outcomes and times. `--jobs=N` sets the
-number of workers; `--jobs=1` runs the files one after another in one worker.
-Every worker uses one BLAS thread, so a file computes the same serially and
-in parallel, inherits the test process's Julia threads and bounds checks, and
-compiles with `-O1`: nearly all of the suite's time is compilation, and the
-tests check results, not speed. A new test file must be added to
-`TEST_FILES` in runtests.jl, which refuses to run while a file is unlisted.
+finishes, then a table of files, outcomes and times. Named files run in the
+order of `TEST_FILES`. `--jobs=N` sets the number of workers; `--jobs=1` runs
+the files one after another in one worker. Every worker uses one BLAS thread,
+so a file computes the same serially and in parallel, and inherits the test
+process's Julia threads and bounds checks. Workers compile with `-O1` unless
+`--optimize=N` says otherwise: nearly all of the suite's time is compilation,
+and the tests check results, not speed. A file without a result after
+`FILE_DEADLINE_SECONDS` fails by name. A worker runs several files, and the
+methods a file adds to IMAPDOAS functions (a test state kind, a `Val` label)
+stay defined for the files that follow it on that worker; a file must not
+depend on them being absent. A new test file must be added to `TEST_FILES` in
+runtests.jl, which refuses to run while a file is unlisted.
+
+CI runs the default group at `-O1` on every push and pull request, and on
+pushes to `main` also the extended group at Julia's default `-O2`, so that
+both optimization levels are tested.
 
 Shared scenes, recipes and checks are plain functions in the module
 `TestFixtures` ([fixtures.jl](fixtures.jl)), which each process loads once; a

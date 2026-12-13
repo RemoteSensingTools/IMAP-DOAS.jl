@@ -7,6 +7,7 @@
 #     Pkg.test(test_args=["--jobs=1"])            # serially, in one worker
 #     Pkg.test(test_args=["priors.jl"])           # one or more files
 #     Pkg.test(test_args=["extended"])            # a group of test_groups.jl
+#     Pkg.test(test_args=["--optimize=2"])        # workers compile with -O2 (default -O1)
 #
 # README.md in this directory maps each principle the suite checks to its file.
 using Distributed: WorkerPool, addprocs, remotecall_fetch, remotecall_wait, rmprocs
@@ -85,34 +86,57 @@ isempty(unlisted) || error("add $(unlisted) to TEST_FILES or HELPER_FILES in run
 
 """Memory of one worker: the largest peak resident set of a test file (3.1 GiB), with margin."""
 const MEMORY_PER_JOB_BYTES = round(Int, 3.5 * 2^30)
+"""Memory kept for this process and `Pkg.test`'s, which only hand out files and print."""
+const MAIN_PROCESS_MEMORY_BYTES = 2^30
+"""
+A file without a result after this long fails by name, and the others go on.
+The slowest file takes about 5 minutes on one core at -O1, 15 in the extended group at -O2.
+"""
+const FILE_DEADLINE_SECONDS = 60 * 60
+"""Workers compile with basic optimizations unless `--optimize=N` asks otherwise (see `run_files`)."""
+const DEFAULT_OPTIMIZATION = 1
 
 const JOBS_ARGUMENT = r"^--jobs=(\d+)$"
+const OPTIMIZE_ARGUMENT = r"^--optimize=([0-3])$"
 
-"""Files named in `args`, or every test file. Other arguments must name a test group or the job count."""
+"""
+Files named in `args`, in the order of `TEST_FILES`, or every test file. Other
+arguments must name a test group, the job count or the optimization level.
+"""
 function selected_files(args)
-    named = filter(endswith(".jl"), args)
-    unknown = filter(a -> !(a in TEST_FILES || haskey(TEST_GROUPS, a) || occursin(JOBS_ARGUMENT, a)), args)
+    option(a) = haskey(TEST_GROUPS, a) || occursin(JOBS_ARGUMENT, a) || occursin(OPTIMIZE_ARGUMENT, a)
+    unknown = filter(a -> !(a in TEST_FILES || option(a)), args)
     isempty(unknown) || throw(ArgumentError("unknown test arguments $(unknown); the test files are $(TEST_FILES)"))
+    named = filter(in(args), TEST_FILES)
     return isempty(named) ? TEST_FILES : named
+end
+
+"""The number of the last argument matching `pattern`, or `default`."""
+function number_argument(args, pattern, default)
+    given = [parse(Int, m[1]) for m in match.(pattern, args) if m !== nothing]
+    return isempty(given) ? default : last(given)
 end
 
 """Jobs requested with `--jobs=N`, else one per CPU thread that fits in memory; at most one per file."""
 function job_count(args, files)
-    requested = [parse(Int, m[1]) for m in match.(JOBS_ARGUMENT, args) if m !== nothing]
-    jobs = isempty(requested) ? min(Sys.CPU_THREADS, Int(Sys.total_memory() ÷ MEMORY_PER_JOB_BYTES)) : last(requested)
-    return clamp(jobs, 1, length(files))
+    fit = Int((Sys.total_memory() - MAIN_PROCESS_MEMORY_BYTES) ÷ MEMORY_PER_JOB_BYTES)
+    return clamp(number_argument(args, JOBS_ARGUMENT, min(Sys.CPU_THREADS, fit)), 1, length(files))
 end
 
-"""Run `files` with `jobs` processes; return each file's name, outcome and seconds."""
-function run_files(files, jobs)
+"""
+Run `files` with `jobs` processes that compile at the `-O` level `optimization`; return
+each file's name, outcome and seconds.
+"""
+function run_files(files, jobs, optimization)
     paths = joinpath.(@__DIR__, files)
     # Workers run with this process's threads, one BLAS thread and its arguments.
     # Nearly all of the suite's time is compiling the type combinations of its
-    # recipes, and the tests check results, not speed, so workers compile with
-    # basic optimizations (-O1): about half the compile time of the default -O2.
-    # JET's package analysis (quality.jl) uses Revise, which initializes on a
-    # worker only when asked to.
-    workers = addprocs(jobs; exeflags=`--threads=$(Threads.nthreads()) -O1`, env=["JULIA_REVISE_WORKER_ONLY" => "1"])
+    # recipes, and the tests check results, not speed, so by default workers
+    # compile with basic optimizations (-O1): about half the compile time of
+    # Julia's default -O2. JET's package analysis (quality.jl) uses Revise,
+    # which initializes on a worker only when asked to.
+    workers = addprocs(jobs; exeflags=`--threads=$(Threads.nthreads()) -O$optimization`,
+                       env=["JULIA_REVISE_WORKER_ONLY" => "1"])
     pool = WorkerPool(workers)
     setup = quote
         include($(joinpath(@__DIR__, "run_file.jl")))
@@ -126,7 +150,11 @@ function run_files(files, jobs)
         return asyncmap(files, paths; ntasks=jobs) do file, path
             log = joinpath(logs, file * ".log")
             seconds = @elapsed passed = try
-                remotecall_fetch(run_test_file, pool, path, log)
+                # A worker past the deadline stays busy and leaves the pool;
+                # `rmprocs` stops it at the end.
+                result = @async remotecall_fetch(run_test_file, pool, path, log)
+                timedwait(() -> istaskdone(result), FILE_DEADLINE_SECONDS) === :ok ? fetch(result) :
+                    (open(io -> println(io, "no result after $FILE_DEADLINE_SECONDS s"), log, "a"); false)
             catch err   # the worker died (out of memory, say)
                 open(io -> (showerror(io, err); println(io)), log, "a")
                 false
@@ -143,7 +171,7 @@ end
 # One BLAS thread everywhere, so a file computes the same serially and in parallel.
 BLAS.set_num_threads(1)
 files = selected_files(ARGS)
-results = run_files(files, job_count(ARGS, files))
+results = run_files(files, job_count(ARGS, files), number_argument(ARGS, OPTIMIZE_ARGUMENT, DEFAULT_OPTIMIZATION))
 for r in results
     @printf("%-36s %-6s %8.1f s\n", r.file, r.passed ? "passed" : "FAILED", r.seconds)
 end
