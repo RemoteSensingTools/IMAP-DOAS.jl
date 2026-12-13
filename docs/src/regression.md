@@ -18,18 +18,22 @@ a merge that may change device results or speed.
 
 `test/frozen_numbers.jl` evaluates the forward design and the analytic
 Jacobian of every fixture case of `analytic_jacobian_cases` (each state kind,
-emission, reflector, fit space and continuum basis once) in Float64 and
-Float32, the stacked designs of the stacked-retrieval fixtures, and the fits
-of two cases: the rich window and the atmospheric velocity with a separate
-surface column (`frozen_fit_cases`; each fitted case compiles the solver for
-its own types, about 10 s). The extended group fits every case and adds the
-remaining continuum-basis and emission pairs of the rich window and linear
-interpolation.
+emission, reflector, fit space and continuum basis once) in the production
+precision Float32, with the recipes' Catmull–Rom scheme and, on the two cases
+that run its slope code, linear interpolation; the stacked designs of the
+stacked-retrieval fixtures; and the fits of the rich window in Float64 and
+Float32 (`frozen_fit_cases`; each fitted case compiles the solver for its
+own types). The suite runs it on one worker after `test/float32_purity.jl`,
+which compiles the same Float32 designs. A fit's modeled spectrum is frozen
+with its state, so the Float64 fits freeze Float64 arithmetic. The extended
+group adds three fits, one for each further way a fit can move: offset
+coordinates of two columns, the log-radiance fit space and log-scaled
+profile states.
 
 - **Bitwise.** The SHA-256 digest of every array must equal the recorded one.
   Rounding depends on the Julia version, the CPU's vector width, the
   optimization level and bounds checking: on one machine, `-O1` and `-O2`
-  differ in the last bits of 96 of the 104 entries, and so do AVX-512 and AVX2
+  differ in the last bits of 21 of the 25 entries, and so do AVX-512 and AVX2
   code. The reference therefore holds one digest table per platform
   (`Julia 1.12.6, x86_64 sapphirerapids, -O1, check-bounds 1`, where 1 means
   on, as in `Pkg.test`). On a platform without a table, such as a GitHub

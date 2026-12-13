@@ -72,34 +72,39 @@ const FROZEN_COEFFICIENT_SPAN = 0.84
 const FROZEN_COEFFICIENT_STEP = 0.01
 
 """
-The fixture cases: name => precision -> (recipe, scene[, state]). Every case
+The fixture cases: name => precision -> (recipe, scene[, state]), every case
 of `analytic_jacobian_cases` (each state kind, emission, placement, fit space
-and continuum basis once); `extended` adds the remaining pairs of continuum
-basis and emission of the rich window.
+and continuum basis once).
 """
-frozen_cases(::DefaultTests) = analytic_jacobian_cases()
-frozen_cases(::ExtendedTests) =
-    [analytic_jacobian_cases();
-     ["BeforeILS $(nameof(typeof(basis))) $(nameof(typeof(emission)))" => (T -> rich_window_scene(; precision=T, basis, emission))
-      for (basis, emission) in ((Legendre(), ApparentSIF()), (Chebyshev(), ApparentSIF()), (Monomial(), SurfaceSIF()))]]
-frozen_cases() = frozen_cases(TEST_GROUP)
+frozen_cases() = analytic_jacobian_cases()
+"""
+Precisions of the frozen designs: the production precision Float32, whose
+compilation the suite shares with float32_purity.jl (runtests.jl runs both
+files on one worker). The Float64 fits, whose modeled spectra are frozen
+too, freeze Float64 arithmetic.
+"""
+const FROZEN_DESIGN_PRECISIONS = (Float32,)
+"""
+Interpolation schemes of the designs: each case with the recipes' Catmull–Rom
+scheme, the linear interpolant on the cases that run its slope code
+(`checked_with`, `LINEAR_SLOPE_CASES`).
+"""
+const FROZEN_SCHEMES = (CatmullRomInterpolant(), LinearInterpolant())
 """Stacked fixtures and the soundings they stack."""
 const FROZEN_STACKED_FIXTURES = ((stacked_scenes, (1, 2, 3, 6)), (effective_surface_scenes, (1, 2, 3)))
-"""Interpolation schemes of the designs: the default one, and in `extended` also linear."""
-frozen_schemes(::DefaultTests) = (CatmullRomInterpolant(),)
-frozen_schemes(::ExtendedTests) = (CatmullRomInterpolant(), LinearInterpolant())
-frozen_schemes() = frozen_schemes(TEST_GROUP)
+"""Interpolation scheme of the stacked designs: the recipes' one."""
+const FROZEN_STACKED_SCHEME = CatmullRomInterpolant()
 """
-Cases whose fits are frozen. Each case's fit compiles the solver for its own
-recipe types, about 10 s at -O1, so the default group fits two: the rich
-window (linear radiance, the case the Float32 fit check had covered) and the
-atmospheric velocity with a separate surface column (offset coordinates, two
-columns, and the one Float32 fit that may stop at its resolution). The
-extended group fits every case.
+Cases whose fits are frozen, in Float64 and Float32. Each fitted case
+compiles the solver for its own recipe types, so the default group fits the
+rich window (linear radiance, with shift, calibration and stretch). The
+extended group adds one case for each further way a fit can move: offset
+coordinates of two columns (the one Float32 fit that may stop at its
+resolution), the log-radiance fit space, and log-scaled profile states.
 """
-frozen_fit_cases(::DefaultTests) = ("BeforeILS Legendre SurfaceSIF", "atmospheric velocity with a separate surface column")
-frozen_fit_cases(::ExtendedTests) = first.(frozen_cases(ExtendedTests()))
-frozen_fit_cases() = frozen_fit_cases(TEST_GROUP)
+frozen_fit_cases(::DefaultTests) = (RICH_CASE,)
+frozen_fit_cases(::ExtendedTests) = (RICH_CASE, "atmospheric velocity with a separate surface column",
+                                     "log radiance with relative SIF", "profile modes and log scale")
 
 """Linear coefficients of `b` soundings with `p` terms, distinct per sounding by `step`."""
 frozen_coefficients(T, p, b, step) =
@@ -114,51 +119,70 @@ evaluation_state(e, ::Type{T}, given) where T = T.(given)
 evaluation_state(e, ::Type{T}) where T =
     T.(clamp.(e.args.initial .+ STATE_OFFSET_FRACTION .* e.args.steps, e.args.lo, e.args.hi))
 
+"""Add the design and Jacobian of every group of `scene` in precision `T`, with each scheme of the case, to `designs`."""
+function freeze_designs!(designs, name, scene, ::Type{T}, given...) where T
+    for scheme in FROZEN_SCHEMES, (gi, prepared) in enumerate(scene.groups)
+        checked_with(scheme, name) || continue
+        e = group_evaluation(with_interpolant(prepared, scheme), scene, T)
+        θ = evaluation_state(e, T, given...)
+        D = copy(e.design!(zeros(T, e.n, e.p + e.affine, e.b), θ))
+        Dj, G = zeros(T, e.n, e.p + e.affine, e.b), zeros(T, e.n, e.q, e.b)
+        e.jacobian!(Dj, G, θ, frozen_coefficients(T, e.p, e.b, 0))
+        designs["$name|$T|$(nameof(typeof(scheme)))|$gi"] = (D, Dj, G)
+    end
+    return designs
+end
+
+"""Every fit of `recipe` on `scene` as (; names, state, product_state, modeled, covariance, status, accepted)."""
+frozen_fits(recipe, scene) = [(; names=String.(f.names), f.state, f.product_state, f.modeled, f.covariance, f.status, f.accepted)
+                              for g in retrieve(recipe, scene) for f in g.fits]
+
 """
-The frozen entries of `cases` with `schemes`, fitting the cases named in `fitted`:
+The coefficient and state columns of a stacked Jacobian in precision `T`: the
+soundings `keep` of the fixture `make`, with padded grids and a separately
+prepared surface column.
+"""
+function stacked_jacobian(make, keep, ::Type{T}) where T
+    recipe, scenes = make(; precision=T)
+    groups = [with_interpolant(only(scenes[k].groups), FROZEN_STACKED_SCHEME) for k in keep]
+    each = [group_evaluation(g, scenes[k], T) for (g, k) in zip(groups, keep)]
+    (; n, p, q, ids, affine) = first(each)
+    b = length(keep)
+    θ = reduce(hcat, [evaluation_state(e, T) for e in each])
+    response = IMAPDOAS.design_response(CPU(), only(first(groups)))
+    window = (IMAPDOAS.stacked_window_design([only(g) for g in groups], ids, CPU(), response),)
+    D, G = zeros(T, n, p + affine, b), zeros(T, n, q, b)
+    IMAPDOAS.group_jacobian(window, first(groups), ids, CPU(); affine_offset=affine)(D, G, θ,
+                            frozen_coefficients(T, p, b, FROZEN_COEFFICIENT_STEP))
+    return (D, G)
+end
+
+"""
+The frozen entries of `cases`: designs in `precisions`, fits of the cases
+named in `fitted` in both precisions.
 
 - `designs`: "case|precision|scheme|group" => (design, Jacobian coefficient
   columns, Jacobian state columns) at the evaluation state;
-- `fits`: (fitted case, precision) => every fit as (; names, state, product_state,
-  modeled, covariance, status, accepted);
-- `stacked`: "fixture|precision|scheme" => (coefficient, state columns) of a
-  stacked Jacobian;
+- `fits`: (fitted case, precision) => `frozen_fits`;
+- `stacked`: "fixture|precision|scheme" => `stacked_jacobian`;
 - `fitted`: the names of the fitted cases, in order.
 """
-function frozen_entries(cases=frozen_cases(), schemes=frozen_schemes(), fitted=frozen_fit_cases())
+function frozen_entries(cases, precisions, fitted)
     designs, stacked = Dict{String,Tuple}(), Dict{String,Tuple}()
     fits = Dict{Tuple{String,DataType},Vector}()
     for (name, make) in cases, T in (Float64, Float32)
+        T in precisions || name in fitted || continue
         recipe, scene, given... = make(T)
-        for scheme in schemes, (gi, prepared) in enumerate(scene.groups)
-            e = group_evaluation(with_interpolant(prepared, scheme), scene, T)
-            θ = evaluation_state(e, T, given...)
-            D = copy(e.design!(zeros(T, e.n, e.p + e.affine, e.b), θ))
-            Dj, G = zeros(T, e.n, e.p + e.affine, e.b), zeros(T, e.n, e.q, e.b)
-            e.jacobian!(Dj, G, θ, frozen_coefficients(T, e.p, e.b, 0))
-            designs["$name|$T|$(nameof(typeof(scheme)))|$gi"] = (D, Dj, G)
-        end
-        name in fitted || continue
-        fits[(name, T)] = [(; names=String.(f.names), f.state, f.product_state, f.modeled, f.covariance, f.status, f.accepted)
-                           for g in retrieve(recipe, scene) for f in g.fits]
+        T in precisions && freeze_designs!(designs, name, scene, T, given...)
+        name in fitted && (fits[(name, T)] = frozen_fits(recipe, scene))
     end
-    # Stacked designs with padded grids and a separately prepared surface column.
-    for (make, keep) in FROZEN_STACKED_FIXTURES, T in (Float64, Float32), scheme in schemes
-        recipe, scenes = make(; precision=T)
-        groups = [with_interpolant(only(scenes[k].groups), scheme) for k in keep]
-        each = [group_evaluation(g, scenes[k], T) for (g, k) in zip(groups, keep)]
-        (; n, p, q, ids, affine) = first(each)
-        b = length(keep)
-        θ = reduce(hcat, [evaluation_state(e, T) for e in each])
-        response = IMAPDOAS.design_response(CPU(), only(first(groups)))
-        window = (IMAPDOAS.stacked_window_design([only(g) for g in groups], ids, CPU(), response),)
-        D, G = zeros(T, n, p + affine, b), zeros(T, n, q, b)
-        IMAPDOAS.group_jacobian(window, first(groups), ids, CPU(); affine_offset=affine)(D, G, θ,
-                                frozen_coefficients(T, p, b, FROZEN_COEFFICIENT_STEP))
-        stacked["$(nameof(make))|$T|$(nameof(typeof(scheme)))"] = (D, G)
+    for (make, keep) in FROZEN_STACKED_FIXTURES, T in precisions
+        stacked["$(nameof(make))|$T|$(nameof(typeof(FROZEN_STACKED_SCHEME)))"] = stacked_jacobian(make, keep, T)
     end
     return (; designs, fits, stacked, fitted=filter(in(fitted), first.(cases)))
 end
+"""The frozen entries of a test group."""
+frozen_entries(group=TEST_GROUP) = frozen_entries(frozen_cases(), FROZEN_DESIGN_PRECISIONS, frozen_fit_cases(group))
 
 #### Digests and fingerprints
 

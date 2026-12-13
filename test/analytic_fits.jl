@@ -41,7 +41,7 @@ end
 
 # A Float32 analytic fit reaches the Float64 one with the safeguarded solver.
 # test/cuda.jl runs this check on the device; on the CPU, frozen_numbers.jl
-# compares the Float32 and Float64 fits of every fixture. Float32 resolves a
+# compares the Float32 and Float64 fits of the rich window. Float32 resolves a
 # solar stretch near one only to about 6e-8 (see the performance guide). The
 # plain Gauss-Newton fit follows that rounding without a safeguard and may
 # wander to the iteration limit, as Float32 finite differences do, so only
