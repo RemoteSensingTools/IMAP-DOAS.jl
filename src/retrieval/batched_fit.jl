@@ -234,11 +234,12 @@ const CHUNK_QUEUE_DEPTH = 8
 
 """
 Fitting tasks of a chunk stream whose chunks are independent. While one task
-assembles a design on the host, another keeps the device busy. Results are
+assembles a design on the host, the others keep the device busy. Results are
 stored by sequence number, so the delivery order does not depend on which
-task fits a chunk.
+task fits a chunk. Three fit an OCO-2 orbit faster than two on one L40S
+(docs/src/performance.md).
 """
-const CHUNK_FITTERS = 2
+const CHUNK_FITTERS = 3
 
 """Fitting tasks of a chunk stream whose chunks depend on earlier chunks, or that names none: one, in chunk order."""
 const SEQUENTIAL_CHUNK_FITTERS = 1
