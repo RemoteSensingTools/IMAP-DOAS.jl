@@ -883,7 +883,7 @@ end
 
 export ANALYTIC_JACOBIAN_RTOL, FLOAT32_JACOBIAN_RTOL, BoxSmoothedLinear, slope_reference, with_interpolant,
        wavelength_state, reference_jacobian, analytic_jacobian_errors, extension_window_scene, analytic_jacobian_cases,
-       FLOAT32_FIT_TOLERANCE, group_evaluation
+       FLOAT32_FIT_TOLERANCE, group_evaluation, RICH_CASE, LINEAR_SLOPE_CASES, checked_with
 export ATMOSPHERE_TRUTH, ATMOSPHERE_C_M_S, atmosphere_data, atmosphere_recipe, large_atmospheric_velocity_scene
 
 # The speed of light written out, so the synthesis below does not use IMAPDOAS.
@@ -1011,6 +1011,21 @@ function analytic_jacobian_cases()
     push!(cases,"archived OCO subcolumns" => (T -> ((;model,scene) = archived_subcolumn_problem(;precision=T); (model,scene))))
     return cases
 end
+
+"""The rich window: the case with shift, calibration and stretch columns."""
+const RICH_CASE = "BeforeILS Legendre SurfaceSIF"
+"""
+Cases of the linear interpolant. Each case runs with the recipes'
+Catmull–Rom scheme. The linear interpolant's wavelength columns use slopes
+smoothed over one node spacing: they run on the rich window and on the shift
+case, whose samples sit on gas nodes, where the smoothed slope is the mean of
+both brackets. The test spline, defined outside IMAPDOAS, runs on the rich window.
+"""
+const LINEAR_SLOPE_CASES = (RICH_CASE,"AfterILS shift and log water")
+"""Whether the case `name` runs with an interpolation scheme, the linear one on `linear_cases`."""
+checked_with(::CatmullRomInterpolant,name,linear_cases=LINEAR_SLOPE_CASES) = true
+checked_with(::LinearInterpolant,name,linear_cases=LINEAR_SLOPE_CASES) = name in linear_cases
+checked_with(::NaturalCubicSpline,name,linear_cases=LINEAR_SLOPE_CASES) = name == RICH_CASE
 
 """
 Largest state difference, in posterior σ of the Float64 fit, between a

@@ -19,17 +19,9 @@ const SMOOTHED_SLOPE_ULPS = 8
 # node, and the effective O₂ path prior sits on the Met surface edge. The
 # analytic slope there is the symmetric one that central differences see.
 const KINK_CASES = ("AfterILS shift and log water","reflector, potassium width, solar velocity")
-# Each case is checked with the recipes' Catmull–Rom scheme. The linear
-# interpolant's wavelength columns use slopes smoothed over one node spacing:
-# they are checked on the rich window, with shift, calibration and stretch
-# columns, and on the shift case, whose samples sit on gas nodes, where the
-# smoothed slope is the mean of both brackets. The test spline, defined
-# outside IMAPDOAS, is checked on the rich window.
-const RICH_CASE = "BeforeILS Legendre SurfaceSIF"
-const LINEAR_SLOPE_CASES = (RICH_CASE,"AfterILS shift and log water")
-checked_with(::CatmullRomInterpolant,name,linear_cases) = true
-checked_with(::LinearInterpolant,name,linear_cases) = name in linear_cases
-checked_with(::NaturalCubicSpline,name,linear_cases) = name == RICH_CASE
+# Each case is checked with the recipes' Catmull–Rom scheme, the linear
+# interpolant on `LINEAR_SLOPE_CASES` and the test spline on the rich window
+# (`checked_with` in fixtures.jl).
 
 function check_analytic_jacobians(backend=CPU(); precision=Float64, rtol=ANALYTIC_JACOBIAN_RTOL,
                                   linear_cases=LINEAR_SLOPE_CASES)
