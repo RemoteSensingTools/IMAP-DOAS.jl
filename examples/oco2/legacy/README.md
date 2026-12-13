@@ -211,7 +211,7 @@ With Julia 1.12.6 on an Intel Xeon Platinum 8462Y+, the native ABSCO v5.2
 757 nm run took 14.44 s on one CPU thread and 6.65 s on eight for the same
 512 soundings (35.5 and 77.0 soundings/s). Timings start after compilation
 and include input hashing, L1B/Met reads, solar and gas preparation, fitting
-and the HDF5 product write. All 512 fits converged. Before parallelizing the
+and the product write. All 512 fits converged. Before parallelizing the
 fits across footprints, the eight-thread run took 9.20 s and produced
 bitwise-identical science datasets.
 
@@ -237,7 +237,8 @@ wavelength shift otherwise mapped to the neighboring pixel.
 
 Across 64 measured Float64 fits, CPU and NVIDIA L40S converged with identical
 iterations and masks. The largest CPU/GPU SIF difference was 4.34 × 10⁻⁸
-mW m⁻² sr⁻¹ nm⁻¹. The [native benchmark](../native/README.md#Measure-native-processing-speed)
+mW m⁻² sr⁻¹ nm⁻¹ (measured on Float64 products of an earlier version; the
+columnar product stores SIF in Float32, about 10⁻⁷ at 1 mW m⁻² sr⁻¹ nm⁻¹). The [native benchmark](../native/README.md#Measure-native-processing-speed)
 can be used with either backend.
 
 ## Native 771 nm log-radiance example
@@ -345,7 +346,7 @@ L1B noise. These are single warmed timings with concurrent jobs on the host.
 
 On eight threads of an Intel Xeon Platinum 8462Y+, the warmed Toon/ABSCO
 run took 305.73 s end to end (175.4 input soundings/s), including L1B/Met
-reads, spectroscopy, fitting and HDF5 writing. Of 53,616 slots, 53,141
+reads, spectroscopy, fitting and product writing. Of 53,616 slots, 53,141
 fits converged, 11 reached the iteration limit, and 12 found no descent
 step. Native L1B quality excluded 373 soundings and invalid Met excluded
 79. Each input slot is recorded in acquisition order.

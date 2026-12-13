@@ -100,6 +100,8 @@ def floats(a, b, field, location, metrics, atol, rtol):
     row = metrics.setdefault(field, [0, 0.0, 0])
     row[0] += d.size
     row[1] = max(row[1], float(d.max(initial=0)))
+    # A value stored in Float32 is resolved to one rounding step, whatever the requested tolerance.
+    rtol = max(rtol, float(np.finfo(b.dtype).eps)) if b.dtype.kind == "f" else rtol
     row[2] += int(np.count_nonzero(d > atol + rtol * np.abs(b[valid])))
 
 

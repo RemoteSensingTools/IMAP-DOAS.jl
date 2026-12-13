@@ -88,7 +88,7 @@ With Float64 on a Xeon Platinum 8462Y+ and one BLAS thread, 512 evenly
 spaced sounding slots gave the following warm medians of three complete
 runs with the original sparse instrument response. The GPU used one NVIDIA L40S, 16 Julia threads and eight concurrent
 soundings. The CPU used 16 threads and 16 concurrent soundings. Both paths
-wrote spectra, covariances and all attempted sounding IDs to HDF5.
+wrote spectra, covariances and all attempted sounding IDs to the product.
 
 | Integration spacing (O₂ / CO₂) | CPU | GPU |
 |---|---:|---:|
@@ -98,7 +98,7 @@ wrote spectra, covariances and all attempted sounding IDs to HDF5.
 At the refined spacing, cumulative CPU worker time on the instrumented
 run was 427 s fitting and 297 s preparing scenes. Preparation included
 164 s in layer spectroscopy and 72 s in solar synthesis. Native input
-and HDF5 writing took 10 and 16 s. On the GPU, timing includes transfer
+and product writing took 10 and 16 s. On the GPU, timing includes transfer
 and synchronization. Shared host load and output storage affect wall time.
 
 Julia profiling on 64 soundings attributed about 54% of the samples inside

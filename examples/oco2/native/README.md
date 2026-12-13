@@ -299,7 +299,7 @@ On orbit 37333a, 192 measured land, water and mixed slots were fitted at
 AtmosphericAbsorption.jl cut the warm median on one L40S with eight workers
 from 24.90 to 12.33 s. The cumulative worker time in layer spectroscopy fell
 from 173.49 to 13.27 s, and fitting took 42.80 s in the batched run. The
-eight-worker CPU medians were 27.91 and 28.24 s. These timings include HDF5
+eight-worker CPU medians were 27.91 and 28.24 s. These timings include product
 output on a shared host. All 384 window statuses matched. Across 381 paired
 converged fits, the largest GPU model RMS change was 2.39 × 10⁻¹¹ detector
 noise standard deviations. Each layer retains its own pressure, temperature
@@ -307,7 +307,7 @@ and water broadening.
 
 The full 37333a replay on one warmed L40S with eight workers took **239.50 s**
 for all 9,432 slots (39.4 slots/s), including 7,540 usable input scenes
-and a 366 MB raw HDF5 product. Fitting took 899 cumulative worker-seconds,
+and a 366 MB raw product. Fitting took 899 cumulative worker-seconds,
 scene preparation 520 (including 461 for spectroscopy), and writing 87.
 The original eight-worker CPU run took 1,051 s including first-call work.
 All 15,080 window statuses, detector masks and SIF usability decisions matched

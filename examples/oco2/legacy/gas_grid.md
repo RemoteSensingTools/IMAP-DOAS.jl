@@ -152,7 +152,7 @@ fluorescence_771nm = 0.000125
 
 The sweep takes gas spacings in pm. It warms the retrieval in the same process
 and records one elapsed wall time for each trial, including input loading,
-preparation, retrieval and HDF5 writing. The comparison uses h5py (archive inputs), netCDF4 and NumPy.
+preparation, retrieval and product writing. The comparison uses h5py (archive inputs), netCDF4 and NumPy.
 For Python versions earlier than 3.11, it also uses tomli.
 
 ```sh

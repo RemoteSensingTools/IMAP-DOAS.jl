@@ -136,7 +136,7 @@ use the same 16 CPU workers and one BLAS thread.
 
 The 512-slot public and both-fine runs took 397 and 381 seconds inside the
 cold retrieval entry point, including compilation, input preparation and
-HDF5 writing. These jobs overlapped on a shared host, so the elapsed times
+product writing. These jobs overlapped on a shared host, so the elapsed times
 reflect the execution schedule as well as retrieval cost.
 
 ## Clear-water holdout

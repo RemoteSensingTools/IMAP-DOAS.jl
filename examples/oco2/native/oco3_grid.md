@@ -100,5 +100,5 @@ python "$work/score.py"
 ```
 
 The scorer writes `summary.csv` and the matched sounding-level `pairs.csv`.
-The original replay stores 30537a HDF5 products and settings in the main
+The original replay stores 30537a products and settings in the main
 working directory and 30538a products and settings in its `parallel` subdirectory.

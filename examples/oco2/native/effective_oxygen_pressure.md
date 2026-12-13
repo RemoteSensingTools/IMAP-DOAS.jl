@@ -114,7 +114,7 @@ reflector estimates exceeded the physical Met pressure. The native
 effective pressure was 11.70 hPa lower at the median.
 
 Reading the same native orbit through the Level 2H writer took 42 min 50 s
-before HDF5 dataset and attribute handles were closed at each read. The
+before dataset and attribute handles were closed at each read. The
 updated writer took 88.89 s, including startup and product validation.
 Peak process memory fell from 2.87 to 1.50 GiB. All 44 output datasets and
 their missing-value masks were identical.

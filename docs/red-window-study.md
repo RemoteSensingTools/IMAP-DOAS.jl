@@ -242,7 +242,7 @@ Widening 771.08–771.73 nm to 771.08–772.30 nm reduced the median paired form
 
 ## Integration spacing for the wider window
 
-A paired replay used 16 soundings each on OCO-2 58704a and OCO-3 30537a and 30538a. Each case sampled four frames and footprints 1, 3, 6 and 8, with fixed detector IDs and the same saved solar and ABSCO tables. Every fit converged at all four spacings. The uncertainty below is the posterior SIF standard deviation at 0.0625 pm. The two native timing passes ran in opposite spacing order on three CPU workers and included source loading and output (then the HDF5 product of earlier versions).
+A paired replay used 16 soundings each on OCO-2 58704a and OCO-3 30537a and 30538a. Each case sampled four frames and footprints 1, 3, 6 and 8, with fixed detector IDs and the same saved solar and ABSCO tables. Every fit converged at all four spacings. The uncertainty below is the posterior SIF standard deviation at 0.0625 pm. The two native timing passes ran in opposite spacing order on three CPU workers and included source loading and product output.
 
 | Grid spacing (pm) | OCO-2 wall time for 16 slots (s) | OCO-3 wall time for 16 slots (s), two tracks | Largest of the three p95 SIF differences from 0.0625 pm (σ) |
 |---:|---:|---:|---:|

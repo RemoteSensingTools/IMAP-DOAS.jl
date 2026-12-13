@@ -34,8 +34,8 @@ assert(abs(state(gas, row) - 1.04) < 1e-6);
 fprintf("CO2 scale %.5f +/- %.5f\n", state(gas, row), sigma(gas, row));
 
 wavelength = readVar("co2__detector_nm");
-measured = readVar("co2__radiance");
 modeled = readVar("co2__modeled");
+measured = modeled + readVar("co2__residual");  % co2__radiance is stored for native detector windows only
 mask = readVar("co2__mask");
 use = mask(:, row) == 1;
 

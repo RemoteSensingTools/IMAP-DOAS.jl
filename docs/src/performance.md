@@ -138,7 +138,7 @@ The GPU used Float32 O₂ and H₂O tables, and the CPU used their Float64 sourc
 
 The CPU Float32 layer-depth calculation reuses the cross-section matrix returned by a built-in Float32 provider. It applies the molecular column and archive sign before storing the optical depth. A wider-precision lookup still multiplies in the promoted precision and converts the result to Float32.
 
-On 1,024 slots of orbit 58704a with all three SIF windows, eight pinned Xeon Platinum 8462Y+ cores and the hierarchical HDF5 product of earlier versions, median cumulative Julia heap allocations fell from 38.45 GB to 26.17 GB. The median of three warmed runs was 21.49 s before buffer reuse and 21.69 s with it. All datasets matched bit for bit. The package source hash in the file metadata records the changed implementation.
+On 1,024 slots of orbit 58704a with all three SIF windows, eight pinned Xeon Platinum 8462Y+ cores and the per-sounding product of earlier versions, median cumulative Julia heap allocations fell from 38.45 GB to 26.17 GB. The median of three warmed runs was 21.49 s before buffer reuse and 21.69 s with it. All datasets matched bit for bit. The package source hash in the file metadata records the changed implementation.
 
 ### Writing the three SIF windows
 
@@ -146,13 +146,13 @@ The same Float32 recipe fitted relative SIF near 757 and 771 nm and apparent SIF
 
 | Output | CPU, 512 slots | CPU size | L40S, 1,024 slots | L40S size |
 |:--|--:|--:|--:|--:|
-| HDF5 sounding groups (earlier versions) | 11.61 s | 57.65 MB | 12.73 s | 115.28 MB |
+| Per-sounding product (earlier versions) | 11.61 s | 57.65 MB | 12.73 s | 115.28 MB |
 | CDF-5, all spectra | 8.48 s | 8.31 MB | 4.90 s | 15.45 MB |
 | CDF-5, scalar product | 8.51 s | 2.67 MB | 4.53 s | 4.18 MB |
 
 Set `[product]` with `format = "netcdf"` and `spectra = "all"` to write every retained detector spectrum in the columnar layout. Use `spectra = "none"` to omit per-pixel fields while retaining states and their uncertainties. See the [product schema](products.md) for the differences in encoded fields and the [MATLAB walkthrough](matlab.md) for reading a CDF-5 product.
 
-On a separate 32-slot CPU replay, the HDF5 and CDF-5 writers agreed on sounding IDs, detector wavelengths, masks, modeled spectra, residuals, states and posterior uncertainties at the CDF-5 storage precision.
+On a separate 32-slot CPU replay, the earlier per-sounding writer and the CDF-5 writer agreed on sounding IDs, detector wavelengths, masks, modeled spectra, residuals, states and posterior uncertainties at the CDF-5 storage precision.
 
 ### Measured CO₂ throughput and convergence
 
@@ -176,7 +176,7 @@ On CPU Float64 the batched and one-at-a-time fits of the wider SIF, historical 7
 
 With a `measure` callback, a chunked run reports `:batch_inputs`, `:batch_design`, `:batch_solve` and `:batch_results` for stacked solves and `:retrieval` only for scenes fitted alone. These stages do not nest, so their totals add up to the fitting time.
 
-The full wider-SIF orbit took 5.80 min on one L40S with eight host threads, compared with 7.83 min for one-at-a-time fits measured the same day. Summed fitting time fell from 1,215 worker-seconds to 120 s. In the batched run the single caller task that reads L1B/Met and wrote the HDF5 product of that version then spent 218 s, and preparation workers spent 1,389 thread-seconds, mostly in layer spectroscopy. Fitting took 120 s on a separate task and overlapped with preparation. Further speedup requires cheaper host preparation, product writing and allocation rather than a faster solver.
+The full wider-SIF orbit took 5.80 min on one L40S with eight host threads, compared with 7.83 min for one-at-a-time fits measured the same day. Summed fitting time fell from 1,215 worker-seconds to 120 s. In the batched run the single caller task that reads L1B/Met and wrote the product of that version then spent 218 s, and preparation workers spent 1,389 thread-seconds, mostly in layer spectroscopy. Fitting took 120 s on a separate task and overlapped with preparation. Further speedup requires cheaper host preparation, product writing and allocation rather than a faster solver.
 
 ### Batched layer sums
 
@@ -184,7 +184,7 @@ The full wider-SIF orbit took 5.80 min on one L40S with eight host threads, comp
 
 On 999 ready wider-SIF soundings of orbit 58704a, the device sums matched a Float64 CPU lookup of the same stored table values to 1.8 × 10⁻⁷ (maximum relative error) and 3.1 × 10⁻⁸ (τ-weighted). The previous CUDA host lookup rounded each sounding's query wavenumbers to Float32. Its errors were 3.3 × 10⁻² (maximum) and 2.0 × 10⁻³ (H₂O) or 5.7 × 10⁻³ (O₂) τ-weighted. Against the batched host-lookup product, all IDs, masks and statuses agreed except one marginal sounding (χ² = 310), which converged instead of reaching the iteration limit. The O₂ scale differed by −5.6 × 10⁻⁴ σ on average, with a spread of 8.3 × 10⁻³ σ and a maximum of 0.036 σ. Two repeated host-lookup runs differed with a spread of 6.3 × 10⁻³ σ and a maximum of 0.036 σ.
 
-With eight host threads on the L40S, 4,096 slots took 15.5–16.8 s instead of 29.6–31.0 s, and the full orbit took 162 s instead of 317 s. Host allocation fell from 168 to 12 GB per 4,096 slots, and preparation fell from 24 to 3.7 ms per sounding. The single caller task that reads L1B/Met and wrote the HDF5 product of that version limited the orbit. It spent 24 s reading and 105 s writing, while the batched solves took 45 s on the device.
+With eight host threads on the L40S, 4,096 slots took 15.5–16.8 s instead of 29.6–31.0 s, and the full orbit took 162 s instead of 317 s. Host allocation fell from 168 to 12 GB per 4,096 slots, and preparation fell from 24 to 3.7 ms per sounding. The single caller task that reads L1B/Met and wrote the product of that version limited the orbit. It spent 24 s reading and 105 s writing, while the batched solves took 45 s on the device.
 
 The analytic Jacobian replaces the 2q design evaluations of each finite-difference Jacobian by one pass that differentiates every state in the radiance kernel and convolves the contracted derivatives once. On the L40S, per batched solve, the wider SIF, the pair and the CO₂ bands needed 71–73, 138–146 and 314–325 design evaluations with finite differences, and 32–33, 36–38 and 42–51 design evaluations plus 8, 7 and 9 Jacobian evaluations analytically; each range spans linear and Catmull–Rom interpolation. In an earlier measurement with linear interpolation, the analytic Jacobian shortened the batched solves of the wider-SIF orbit from 41 to 32 s, but host preparation and writing limit that run: 4,096 slots took 17.0–17.5 s instead of 17.6–18.5 s. For 128 CO₂ slots, with ten states per band, batched solves took 137 instead of 289 ms each and the run 13.8–14.1 s instead of 16.1–16.5 s.
 
