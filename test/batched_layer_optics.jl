@@ -641,7 +641,7 @@ end
     check_layer_sum_fits(cpu; tol=1e-8)
     extended_tests(() -> check_layer_sum_fits(cpu; archived=true, tol=1e-8))
     check_layer_sum_failures(cpu)
-    check_device_precision(cpu; opt=isdefined(@__MODULE__,:JET) ? device_precision_opt : nothing)
+    # test/float32_purity.jl checks the device precision of a stacked design.
     check_scene_resolution(cpu)
     # A fitted reflecting boundary: an effective O₂ path seen by surface
     # emission, and a physical reflector with apparent emission. The first

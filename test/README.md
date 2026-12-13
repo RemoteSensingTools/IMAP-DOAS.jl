@@ -102,6 +102,7 @@ files' own test sets, and run those checks on the device.
 | Products hold every fit the run delivers, at the stored precision; prepared scenes fitted in chunks equal one-by-one fits | [writers.jl](writers.jl), [writers_native.jl](writers_native.jl), [writers_continuum.jl](writers_continuum.jl) |
 | Real OCO-2 soundings reproduce the recorded reference fits (golden tests, below) | [golden_oco2.jl](golden_oco2.jl) |
 | Refactors keep the numbers: CPU designs, Jacobians and fits keep their recorded bits on a recorded platform, and anywhere their recorded fingerprints and values in posterior σ; every Float32 fit ends within 0.05 σ of its Float64 fit (tier 1 of the [regression benchmarks](../docs/src/regression.md)) | [frozen_numbers.jl](frozen_numbers.jl) |
+| Float32 on the device: IMAPDOAS's kernels and the host code that launches them compute in Float32 alone, and a stacked design uploads only Float32 values and integer indices (on a GPU, [cuda_fp32.jl](cuda_fp32.jl) checks the PTX of every kernel of the native recipes) | [float32_purity.jl](float32_purity.jl) |
 
 ## Golden tests
 

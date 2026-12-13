@@ -31,6 +31,7 @@ const TEST_FILES = [
     "writers.jl",
     "potassium_detection.jl",
     "frozen_numbers.jl",
+    "float32_purity.jl",
     "golden_oco2.jl",
     "model.jl",
     "historical_sif.jl",
