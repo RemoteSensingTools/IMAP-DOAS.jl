@@ -96,6 +96,34 @@ function add_layer_column!(destination,depth,weights::AbstractVector{<:Real},s)
     return destination
 end
 
+"""
+    reflector_edges(T, g, pressure) -> Vector{T}
+
+Pressure edges (hPa) of the Met layers that a fitted reflecting boundary cuts:
+the scene's `pressure_edges_hpa`, one more than the layer pressures `pressure`
+and strictly increasing, in precision `T`.
+"""
+function reflector_edges(::Type{T},g,pressure) where T
+    raw_edges = scene_vector(T,sample(g,:pressure_edges_hpa))
+    length(raw_edges)==length(pressure)+1 && all(diff(raw_edges).>0) ||
+        throw(ArgumentError("pressure_edges_hpa must bracket each layer in increasing order"))
+    return raw_edges
+end
+
+"""
+    add_layer_curvature!(curvature, g, gas, layers)
+
+Add the scene's `optical_depth_quadratic/<gas>` (absorption grid × Met layer),
+when present, to the columns `layers` of the reflecting-layer curvature `c_k`
+(see `add_optical_depth` for `PressureTerm`).
+"""
+function add_layer_curvature!(curvature,g,gas,layers)
+    if haskey(g,"optical_depth_quadratic/$gas")
+        view(curvature,:,layers) .+= sample(g,"optical_depth_quadratic/$gas")
+    end
+    return curvature
+end
+
 # Fixed, per-state and reflecting-boundary optical depths from host layer optics.
 # The reflecting-boundary arrays hold `virtual_layers` zero columns after the
 # Met layers, which the caller fills (`virtual_reflector_layers`).
@@ -117,9 +145,7 @@ function assemble_layer_depth(::Type{T},g,w,states,gases,τ,subcolumns,archived_
             add_layer_column!(Base.view(coefficients,:,j),τ[gas],weights,states[j])
         end
         if !isnothing(pstate) && gas in w.fixed_gases
-            raw_edges = scene_vector(T,sample(g,:pressure_edges_hpa))
-            length(raw_edges)==length(pressure)+1 && all(diff(raw_edges).>0) ||
-                throw(ArgumentError("pressure_edges_hpa must bracket each layer in increasing order"))
+            raw_edges = reflector_edges(T,g,pressure)
             if isempty(reflector_edges_hpa)
                 reflector_edges_hpa = raw_edges
                 reflector_layer_depth = zeros(T,size(τ[gas],1),size(τ[gas],2)+virtual_layers)
@@ -128,9 +154,7 @@ function assemble_layer_depth(::Type{T},g,w,states,gases,τ,subcolumns,archived_
             # Every fixed gas must have the Met layers of the first.
             met_layers = 1:size(reflector_layer_depth,2)-virtual_layers
             view(reflector_layer_depth,:,met_layers) .+= τ[gas]
-            if haskey(g,"optical_depth_quadratic/$gas")
-                view(reflector_layer_curvature,:,met_layers) .+= sample(g,"optical_depth_quadratic/$gas")
-            end
+            add_layer_curvature!(reflector_layer_curvature,g,gas,met_layers)
         elseif !(gas in archived_gases)
             fixed .+= sum_layer_depth!(similar(fixed),τ[gas],.!assigned)
         end

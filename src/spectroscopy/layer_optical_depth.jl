@@ -146,19 +146,42 @@ dry_molecular_column(moist_mass,q) =
     (AVOGADRO_PER_MOL / (SQUARE_CM_PER_SQUARE_M * DRY_AIR_MOLAR_MASS_KG_MOL)) * (1-q) * moist_mass
 
 """
-    effective_oxygen_slab(model, λ, surface_hpa, bottom_hpa, temperature, humidity, oxygen_vmr; absco_interpolation, nodes)
-
-Vertical O₂ optical depth on the absorption grid `λ` (nm) of the virtual layer
-of an effective O₂ path (`EffectiveOxygenPath`): a hydrostatic slab from the
-Met surface pressure `surface_hpa` down to `bottom_hpa`, the largest pressure
-the fitted reflector may reach (its upper bound, at most
-`maximum_pressure_factor` times the surface pressure). Its dry O₂ column uses
-the near-surface specific humidity `humidity` and dry mole fraction
-`oxygen_vmr`; its cross sections are the dry ABSCO lookup at the surface
-pressure and the temperature of the lowest Met layer `temperature` (K).
+The virtual layer of an effective O₂ path (`EffectiveOxygenPath`) below the
+Met surface, as one more layer of the gas `gas` (O₂): its dry column
+`column_molec_cm2` (molecules cm⁻²) is looked up at the spectroscopic
+pressure `pressure_hpa` (the Met surface pressure), the temperature
+`temperature_k` of the lowest Met layer and zero foreign broadener; its lower
+edge `bottom_hpa` is the fitted reflector's upper bound. Built and
+validated by `effective_oxygen_layer`; the host evaluates it with
+`effective_oxygen_slab`, deferred device layer sums as an extra layer row of
+the gas (`deferred_layer_sums`).
 """
-function effective_oxygen_slab(model::AA.AbscoLUT,λ,surface_hpa,bottom_hpa,temperature,humidity,oxygen_vmr;
-                               absco_interpolation,nodes=nothing)
+struct EffectiveOxygenLayer
+    gas::String
+    pressure_hpa::Float64
+    bottom_hpa::Float64
+    temperature_k::Float64
+    column_molec_cm2::Float64
+end
+
+"""
+    effective_oxygen_layer(model, surface_hpa, bottom_hpa, temperature, humidity, oxygen_vmr) -> EffectiveOxygenLayer
+
+The virtual O₂ layer of an effective O₂ path: a hydrostatic slab from the Met
+surface pressure `surface_hpa` down to `bottom_hpa`, the largest pressure the
+fitted reflector may reach (its upper bound, at most `maximum_pressure_factor`
+times the surface pressure). Its dry O₂ column is
+
+    N = N_A / (A · M_d) · (1 − q) · (Δp / g) · x_O₂
+
+(molecules cm⁻²) with `Δp = bottom_hpa − surface_hpa` in Pa, the
+near-surface specific humidity `q = humidity` and the dry mole fraction
+`x_O₂ = oxygen_vmr`; `A` converts m² to cm². The ABSCO table `model` must
+hold a zero-broadener node, and the surface pressure and the lowest Met
+temperature `temperature` (K) must lie inside its axes: otherwise the
+sounding is rejected (`InvalidSounding`).
+"""
+function effective_oxygen_layer(model::AA.AbscoLUT,surface_hpa,bottom_hpa,temperature,humidity,oxygen_vmr)
     any(iszero,model.vmr) ||
         throw(ArgumentError("effective O₂ path pressure requires an ABSCO node at zero foreign broadener"))
     0 < surface_hpa < bottom_hpa < Inf && 0 <= humidity < 1 && first(MET_TEMPERATURE_LIMITS_K) < temperature < last(MET_TEMPERATURE_LIMITS_K) ||
@@ -172,18 +195,42 @@ function effective_oxygen_slab(model::AA.AbscoLUT,λ,surface_hpa,bottom_hpa,temp
     all(i -> model.T[1,i] <= t <= model.T[end,i], (left,right)) ||
         throw(InvalidSounding(:effective_oxygen_spectroscopy_outside_table))
     column = dry_molecular_column(hydrostatic_moist_mass(bottom_hpa-surface_hpa),humidity) * oxygen_vmr
+    return EffectiveOxygenLayer("O2",surface_hpa,bottom_hpa,temperature,column)
+end
+
+"""
+    effective_oxygen_slab(model, λ, layer::EffectiveOxygenLayer; absco_interpolation, nodes)
+    effective_oxygen_slab(model, λ, surface_hpa, bottom_hpa, temperature, humidity, oxygen_vmr; absco_interpolation, nodes)
+
+Vertical O₂ optical depth `τ(λ) = σ(λ; p_s, T, 0) · N` of the virtual layer
+of an effective O₂ path on the absorption grid `λ` (nm), evaluated on the
+host from the dry ABSCO cross section `σ` (cm² per molecule) and the column
+`N` of `effective_oxygen_layer`. A negative or nonfinite slab is rejected by
+`checked_oxygen_slab`.
+"""
+function effective_oxygen_slab(model::AA.AbscoLUT,λ,layer::EffectiveOxygenLayer;absco_interpolation,nodes=nothing)
     # The virtual layer uses dry O₂ spectroscopy even when the physical
     # layers interpolate O₂ at their measured wet broadener fractions.
     broadener_vmr = length(model.vmr)==1 ? nothing : [0.0]
-    slab = vec(optical_depth(model,λ,[surface_hpa],[temperature],[column];broadener_vmr,absco_interpolation,nodes))
+    slab = vec(optical_depth(model,λ,[layer.pressure_hpa],[layer.temperature_k],[layer.column_molec_cm2];
+                             broadener_vmr,absco_interpolation,nodes))
     return checked_oxygen_slab(slab)
 end
+effective_oxygen_slab(model::AA.AbscoLUT,λ,surface_hpa,bottom_hpa,temperature,humidity,oxygen_vmr;
+                      absco_interpolation,nodes=nothing) =
+    effective_oxygen_slab(model,λ,effective_oxygen_layer(model,surface_hpa,bottom_hpa,temperature,humidity,oxygen_vmr);
+                          absco_interpolation,nodes)
+
+"""The rejection of a sounding whose effective O₂ slab is negative somewhere (`checked_oxygen_slab`)."""
+const NEGATIVE_EFFECTIVE_OXYGEN = InvalidSounding(:negative_effective_oxygen_optical_depth)
 
 # A higher-order ABSCO lookup can overshoot below zero next to a strong line
 # (see the recipe guide). The single effective slab has no other layers to
 # absorb that, so its sounding is rejected rather than fitted or aborted.
+# Deferred device sums apply the same rule when their batch is formed
+# (`screen_deferred_scenes`).
 function checked_oxygen_slab(slab)
     all(isfinite,slab) || throw(ArgumentError("invalid effective O₂ path optical depth"))
-    all(>=(0),slab) || throw(InvalidSounding(:negative_effective_oxygen_optical_depth))
+    all(>=(0),slab) || throw(NEGATIVE_EFFECTIVE_OXYGEN)
     return slab
 end
