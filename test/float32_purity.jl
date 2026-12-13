@@ -99,7 +99,7 @@ cannot follow it. (KernelAbstractions launches a kernel through one such call
 on the host; the kernel bodies are checked separately.) Each is (call,
 statement, type).
 """
-function float64_statements(types, found=Any[], seen=Set{Any}())
+function float64_statements(types, found=Any[], seen=WALKED)
     types in seen && return found
     push!(seen, types)
     package = in_package(Base.which(types).module)
@@ -116,6 +116,13 @@ function float64_statements(types, found=Any[], seen=Set{Any}())
     return found
 end
 
+"""
+Calls already walked in this file. Fixtures and kernels share most of their
+callees; each is inferred and checked once, and a statement it holds is
+reported under the first entry that reaches it.
+"""
+const WALKED = Set{Any}()
+
 """Number of offending statements a failure prints."""
 const REPORTED_STATEMENTS = 5
 
@@ -130,27 +137,32 @@ end
 
 """
 Evaluate the Float32 design and analytic Jacobian of every group of every
-fixture case with each interpolant on the CPU, which compiles the kernels for
-them, and check the host code of each evaluation.
+fixture case on the CPU, which compiles the kernels for them: each case with
+the recipes' Catmull–Rom scheme, and the linear interpolant on the cases whose
+wavelength columns run its own slope code (`LINEAR_SLOPE_CASES`). Return the
+host calls of these evaluations by label, each distinct call once.
 """
-function check_float32_designs()
-    T = Float32
-    for (name, make) in analytic_jacobian_cases(), scheme in (CatmullRomInterpolant(), LinearInterpolant())
+function float32_design_calls()
+    T, calls = Float32, Dict{Any,String}()
+    for (name, make) in analytic_jacobian_cases()
         _, scene = make(T)
-        for group in scene.groups
+        for scheme in (CatmullRomInterpolant(), LinearInterpolant()), group in scene.groups
+            checked_with(scheme, name) || continue
             e = group_evaluation(with_interpolant(group, scheme), scene, T)
             θ, D, G, c = T.(e.args.initial), zeros(T, e.n, e.p + e.affine, e.b), zeros(T, e.n, e.q, e.b), ones(T, e.p, e.b)
             e.design!(D, θ)
             e.jacobian!(D, G, θ, c)
             label = "$name with $(nameof(typeof(scheme)))"
-            check_no_float64("the design of $label", Tuple{typeof(e.design!), typeof(D), typeof(θ)})
-            check_no_float64("the Jacobian of $label", Tuple{typeof(e.jacobian!), typeof(D), typeof(G), typeof(θ), typeof(c)})
+            get!(calls, Tuple{typeof(e.design!), typeof(D), typeof(θ)}, "the design of $label")
+            get!(calls, Tuple{typeof(e.jacobian!), typeof(D), typeof(G), typeof(θ), typeof(c)}, "the Jacobian of $label")
         end
     end
+    return calls
 end
 
 @testset "Device code computes in Float32" begin
-    check_float32_designs()
+    calls = float32_design_calls()
+    @testset "host code of the designs and Jacobians" foreach(((types, label),) -> check_no_float64(label, types), calls)
     # A stacked design of deferred layer sums: only Float32 values and integer indices reach the device.
     check_device_precision(CPU(); opt=isdefined(@__MODULE__, :JET) ? device_precision_opt : nothing)
     # Every kernel was compiled for Float32 here, and no specialization computes in Float64.

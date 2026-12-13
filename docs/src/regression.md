@@ -185,7 +185,8 @@ the upload.
   code. KernelAbstractions compiles one body for CPU and GPU, so the walk
   through Julia's optimized inferred code of each IMAPDOAS kernel's Float32
   specializations, of the host code that launches the design and Jacobian
-  of every fixture with both interpolants, and of every call they make must
+  of every fixture (with linear interpolation on the cases that run its
+  slope code), and of every call they make, each walked once, must
   find no value of a Float64 type and no run-time dispatch in IMAPDOAS code.
   It does not enter calls that never return (error paths) or the libm
   functions that CUDA replaces by Float32 intrinsics for exactly the
