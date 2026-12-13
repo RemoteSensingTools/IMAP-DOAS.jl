@@ -7,7 +7,7 @@ This guide is for changing the code. To run a retrieval, start with the [executa
 1. `read_run` parses the run and science TOMLs. Each state declares its coordinate, bounds, prior and sequence policy.
 2. `prepare` obtains the detector response, physical backgrounds and base priors. For example, the CO₂ scale multiplies a layer profile in dry-air mole fraction. Each prepared window records the recipe's `prepared_fingerprint`.
 3. `retrieve` fits one scene and groups windows that share a state. `retrieve_batch` carries accepted shift posteriors between adjacent frames on the same footprint. It starts from an empty history. `retrieve_batch(run, scenes)` continues the run's `continue_from` checkpoint. Every entry first checks the fingerprint, because the scene owns its windows and priors while the recipe supplies the solver. Each fit returns its own modeled spectrum, residual, state and covariance.
-4. `run_retrieval` performs these steps and writes HDF5. `explain_prior` reads the finished product by native sounding ID or one-based output index.
+4. `run_retrieval` performs these steps, writes the columnar product (netCDF CDF-5 by default) and returns its path. `explain_prior(format, path, …)` reads the finished product by native sounding ID or one-based output index.
 
 ## Set up a development checkout
 
@@ -24,7 +24,7 @@ Run the [quickstart](docs/src/index.md) before changing code. It should report a
 
 The [source map](docs/source-map.md) is the one location table: it lists every source file in the step of a sounding's path (TOML → typed model → preparation → solver → forward model → Jacobian → products → writers) where it works, a table of where to start for common changes, and where each model choice is dispatched.
 
-For a change to priors, run the bundled case first. Check the state’s units, base center, effective center and initial value before investigating the numerical solver. Run the focused checks from the package root. They exercise physical inputs, sequence history and the HDF5 audit.
+For a change to priors, run the bundled case first. Check the state’s units, base center, effective center and initial value before investigating the numerical solver. Run the focused checks from the package root. They exercise physical inputs, sequence history and the prior audit read back from the product.
 
 ```sh
 julia --project=. -e 'using Pkg; Pkg.test(test_args=["priors.jl", "physical_priors.jl", "sequence_priors.jl", "recipe_snapshot.jl"])'

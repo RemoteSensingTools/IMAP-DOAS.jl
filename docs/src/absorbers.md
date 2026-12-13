@@ -78,5 +78,6 @@ for HITRAN self broadening. Supply the parent's dry-air VMR too when native
 OCO has no default for it. Declaring this background is independent of
 including the parent's opacity in the window.
 
-An HDF5 retrieval records each isotope's HITRAN molecule and local ID, and
-for a HITRAN line source it records the reference abundance and file hash.
+A retrieval product records each isotope's HITRAN molecule and local ID as
+global attributes, and for a HITRAN line source it records the reference
+abundance and file hash.

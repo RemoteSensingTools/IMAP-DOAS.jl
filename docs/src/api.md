@@ -32,7 +32,7 @@ validate
 
 ## Prepare, fit and simulate
 
-Use `prepare_retrieval` and `retrieve` to inspect a fit in memory. Use `run_retrieval` to write a result file with provenance. `simulate` accepts coefficients in the order printed by `inspect`. Every retrieval entry checks that its recipe prepared the scenes, using the fingerprint that each prepared window records.
+Use `prepare_retrieval` and `retrieve` to inspect a fit in memory. Use `run_retrieval` to write a product with provenance; it returns the product path. `simulate` accepts coefficients in the order printed by `inspect`. Every retrieval entry checks that its recipe prepared the scenes, using the fingerprint that each prepared window records.
 
 ```@docs
 prepare_retrieval
@@ -135,7 +135,7 @@ IMAPDOAS.FirstGuessMemory
 ## Fitted continuum
 
 The fitted continuum of a window at any wavelength, in scene radiance units,
-from an in-memory fit and its prepared window or from a product fit group (see
+from an in-memory fit and its prepared window or from a row of a product (see
 the [retrieval guide](retrieval.md#Fitted-continuum) for the product layout
 and the formulas). The polynomial family, the fit space, the coordinate and
 the fluorescence term are types, read once from the product's recorded names.
@@ -160,7 +160,7 @@ readers of columnar products and their catalog.
 
 ```@docs
 ProductOutput
-SoundingGroupsHDF5
+IMAPDOAS.default_product
 ColumnarOutput
 SpectraPolicy
 NoSpectra
@@ -171,6 +171,7 @@ FullCovariance
 ProductSchemaViolation
 read_averaging_kernel
 read_covariance
+read_fit
 catalog_entry
 write_catalog
 ```

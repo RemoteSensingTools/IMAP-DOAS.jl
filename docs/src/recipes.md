@@ -117,13 +117,13 @@ The [scene format](scene.md) lists the input arrays, units, and instrument respo
 
 ## Run file
 
-Set `run_version = 1`, `recipe`, `output`, and exactly one of `scene` or `[oco]`. `backend` is `"cpu"` (default) or `"cuda"` for NVIDIA. `"cuda_footprint"` enables the measured-footprint convolution for eligible native FP32 batches (see the [performance guide](performance.md#Detector-convolution-on-CUDA)). `precision` is `"Float64"` (default) or `"Float32"`. `sounding_batch_size` is the largest number of independent soundings fitted by one batched solve. It defaults to 256 on CUDA and 1 on CPU, where one keeps the per-sounding solver. Soundings in one batch share a window layout and detector sampling, for example one OCO footprint. Each keeps its own atmosphere, geometry, priors, bounds, detector mask and products, and the output keeps acquisition order. Recipes with `previous_accepted` states always fit one sounding at a time in acquisition order. Screened potassium windows, prepared radiative-transfer models and CPU groups that use the dense per-sounding solver are also fitted scene by scene, so the solver choice never depends on the batch size. `layer_optics` is `"full_layers"` (default), `"archived_absco_subcolumns"` or `"batched_layer_sums"`. The last one evaluates the ABSCO layer optical depths of eligible CUDA windows for a whole batch on the device (see the [spectroscopy guide](operational-spectra.md)); everything else keeps full host layers. Only Float32 runs with Float32 ABSCO tables on the CUDA architecture are eligible. `float32_table_nodes` is `"warn"` (default), `"error"` or `"allow"`. It decides what happens when a Float64 run, or a run with batched device layer sums, reads ABSCO tables whose node wavenumbers are stored as Float32. Rounded nodes bias the layer optical depths (see the [performance guide](performance.md)).
+Set `run_version = 1`, `recipe`, `output`, and exactly one of `scene` or `[oco]`. `backend` is `"cpu"` (default) or `"cuda"` for NVIDIA. `"cuda_footprint"` enables the measured-footprint convolution for eligible native FP32 batches (see the [performance guide](performance.md#Detector-convolution-on-CUDA)). `precision` is `"Float64"` (default) or `"Float32"`. `sounding_batch_size` is the largest number of independent soundings fitted by one batched solve. It defaults to 256 on CUDA and 1 on CPU, where one keeps the per-sounding solver. Soundings in one batch share a window layout and detector sampling, for example one OCO footprint. Each keeps its own atmosphere, geometry, priors, bounds, detector mask and products, and the output keeps acquisition order. Recipes with `previous_accepted` states always fit one sounding at a time in acquisition order. Screened potassium windows, prepared radiative-transfer models and CPU groups that use the dense per-sounding solver are also fitted scene by scene, so the solver choice never depends on the batch size. `layer_optics` is `"full_layers"` (default), `"archived_absco_subcolumns"` or `"batched_layer_sums"`. The last one evaluates the ABSCO layer optical depths of eligible CUDA windows for a whole batch on the device (see the [spectroscopy guide](operational-spectra.md)); everything else keeps full host layers. Only Float32 runs with Float32 ABSCO tables on the CUDA architecture are eligible. `float32_table_nodes` is `"warn"` (default), `"error"` or `"allow"`. It decides what happens when a Float64 run, or a run with batched device layer sums, reads ABSCO tables whose node wavenumbers are stored as Float32. Rounded nodes bias the layer optical depths (see the [performance guide](performance.md)). The optional `[product]` table chooses the product format and content; without it the run writes an uncompressed netCDF (CDF-5) file without spectra or prior trace (see [products](products.md)).
 
 ```toml
 run_version = 1
 recipe = "recipe.toml"
 scene = "scene.h5"
-output = "result.h5"
+output = "result.nc"
 ```
 
 For native OCO, use `[oco]` in place of `scene`. The recipe needs reflected-sun windows within the available detector bands, a Toon, tabulated or solar spline source, and file-backed spectroscopy for every fitted or fixed gas.
@@ -131,7 +131,7 @@ For native OCO, use `[oco]` in place of `scene`. The recipe needs reflected-sun 
 ```toml
 run_version = 1
 recipe = "oco_recipe.toml"
-output = "oco_result.h5"
+output = "oco_result.nc"
 
 [oco]
 l1b = "oco_l1b.h5"
@@ -226,8 +226,8 @@ per day (about 6.6 × 10⁵ soundings in 14.6 orbits); a single template exceeds
 the weak threshold of 2.5 with probability 6.2 × 10⁻³. Real residuals are not
 Gaussian, and the actual rate has not been measured. A run overrides single values in a `[potassium_quick]` table; the
 table needs `detect_potassium_emission = true`, and unknown keys are errors.
-Its results are the `potassium_quick` fields; the HDF5 group
-`potassium_screen/<window>` belongs to the recipe's fitted potassium detection instead.
+Its results are the `potassium_quick_*` columns; the `<group>__potassium_screen_*`
+variables belong to the recipe's fitted potassium detection instead.
 The product records the values used.
 
 ```toml
@@ -371,8 +371,13 @@ A negative numerator, nonpositive denominator or unavailable fit yields a status
 
 The four-window OCO recipe in `examples/oco2/legacy/four_window_recipe.toml` combines O₂/reference
 at 771 nm with weak/strong CO₂ and H₂O in the archived IDP cloud decision.
-Per-sounding HDF5 datasets under `column_ratios/<id>/` and `cloud_screen/` have
-one entry per measurement column. Cloud categories run from 0 (clearly
+The product stores each ratio per sounding as `column_ratios__<id>__value`,
+`column_ratios__<id>__sigma` and `column_ratios__<id>__status`, with the operand
+columns and their statuses, and the cloud decision as `cloud_screen__category`
+and `cloud_screen__status`, all for the first measurement column of the scene.
+`cloud_screen__category` stores one code per class (`flag_meanings`); its
+attribute `idp_category_values` gives the IDP category of each code. IDP
+categories run from 0 (clearly
 cloudy) to 3 (very clear), with −1 for a failed fit, −2 for the archived solar-zenith exclusion or an unassigned threshold
 boundary, and −127 for unavailable physical ratios or rejected inputs. See the ratio and cloud status fields when inspecting exclusions.
 

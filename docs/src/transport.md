@@ -11,7 +11,7 @@ model = "non_scattering"
 In Julia, pass `radiative_transfer=NonScattering()` to `RetrievalModel`.
 One transport model serves all windows. Select the execution device through
 `prepare`, `retrieve` or `Run`. The selected transport appears in `inspect`
-and in the HDF5 `radiative_transfer` attribute.
+and in the product's global `radiative_transfer` attribute.
 
 ## Add a transport model
 

@@ -34,12 +34,14 @@ i = only(findall(==("co2_scale"), fit.names))
 (; windows=group.windows, parameter=fit.names[i], scale=round(fit.state[i]; digits=5), status=fit.status)
 ```
 
-The spectrum was generated with a CO₂ profile 4% above its reference. The model also fits a continuum level and slope. `prepare_retrieval` reads the spectra and binds them to the model that prepared them. A prepared scene owns its windows, priors and bounds. `retrieve(prepared; algorithm, acceptance)` can change only the solver and the fit-acceptance policy. The two-argument forms `retrieve(model, scene)` and `retrieve_batch(model, scenes)` check that `model` prepared the scenes. They throw an error for any other model. A `Run` binds the model to observations and selects the compute backend. This example writes and reads a temporary HDF5 product.
+The spectrum was generated with a CO₂ profile 4% above its reference. The model also fits a continuum level and slope. `prepare_retrieval` reads the spectra and binds them to the model that prepared them. A prepared scene owns its windows, priors and bounds. `retrieve(prepared; algorithm, acceptance)` can change only the solver and the fit-acceptance policy. The two-argument forms `retrieve(model, scene)` and `retrieve_batch(model, scenes)` check that `model` prepared the scenes. They throw an error for any other model. A `Run` binds the model to observations and selects the compute backend. This example writes a temporary netCDF (CDF-5) product and reads the prior of `co2_scale` back from it. `explain_prior` needs the per-row prior trace, which the default product leaves out, so the run keeps it with `omit=()`.
 
 ```@example first_fit
 mktempdir() do out
-    job = Run(model; scene=joinpath(dir,"two_layers.h5"), output=joinpath(out,"co2.h5"), backend=CPU())
-    audit = explain_prior(run_retrieval(job), "co2_scale")
+    format = IMAPDOAS.RetrievalIO.CDF5()
+    job = Run(model; scene=joinpath(dir,"two_layers.h5"), output=joinpath(out,"co2.nc"), backend=CPU(),
+              product=ColumnarOutput(format; omit=()))
+    audit = explain_prior(format, run_retrieval(job), "co2_scale")
     (; source=audit.base_center_source, center=audit.center, fitted=round(audit.fitted; digits=5))
 end
 ```
@@ -52,7 +54,7 @@ The bundled TOML version runs from the shell.
 julia --project=. bin/imap-doas run examples/spectroscopy/run.toml
 ```
 
-The command writes `examples/spectroscopy/result.h5`. To keep multiple runs, give each run file its own `output` path. The [scene and result format](scene.md) describes the fitted state, uncertainties, residuals and convergence status.
+The command writes `examples/spectroscopy/result.nc`. To keep multiple runs, give each run file its own `output` path. The [products page](products.md) describes the variables of the product, and the [scene and result format](scene.md) describes the fitted state, uncertainties, residuals and convergence status.
 
 ## Extend the model
 

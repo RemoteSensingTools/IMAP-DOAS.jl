@@ -87,7 +87,7 @@ windows with archived gas subcolumn and optional gasless shift states, and
 continuous banded ABSCO tables with Float64 host wavenumbers and Float32 device
 cross sections. Windows with fixed gases and incompatible tables use full layer
 optics. Runs with previous-accepted priors use full layer optics for the entire
-sequence. The HDF5 root attribute `layer_optics_requested` records the requested
+sequence. The product global attribute `layer_optics_requested` records the requested
 mode. The direct sum changes Float32 rounding, so fits near a convergence or
 science threshold can differ between modes.
 

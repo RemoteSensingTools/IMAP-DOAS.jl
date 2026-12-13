@@ -1,14 +1,16 @@
 # Products
 
-A run writes one product per output path. The run TOML `[product]` table
-chooses its format; without it the run writes today's HDF5 product with one
-group per sounding.
+A run writes one columnar product per output path: one variable per
+quantity, one row per acquisition slot. `run_retrieval` returns its path. The
+run TOML `[product]` table chooses its format and content; without it the run
+writes an uncompressed netCDF classic file in the CDF-5 variant, without
+spectra or per-row prior trace (`IMAPDOAS.default_product()`).
 
 ```toml
 [product]
-format = "netcdf"            # hdf5_soundings (default), netcdf (CDF-5), netcdf4, zarr
+format = "netcdf"            # netcdf (CDF-5, default) | netcdf4 | zarr
 compression = "none"         # none | deflate1 | deflate1_shuffle (netcdf4); zstd1 | zstd1_noshuffle | lz4 | lz4_bitshuffle (zarr)
-spectra = "none"             # none (default for columnar) | sampled | all
+spectra = "none"             # none (default) | sampled | all
 spectra_every_nth_frame = 100
 spectra_chi2_threshold = 2.0 # reduced chi2
 spectra_triggered_cap = 1000 # sampled: failed / high-chi2 spectra kept per product
@@ -21,25 +23,29 @@ violation_soundings = false  # debugging: also record the rows and sounding IDs 
 # red = 120
 ```
 
-The choices are parsed once into types (`SoundingGroupsHDF5`,
-`ColumnarOutput{F,P}` with a `RetrievalIO` format `F` and a spectra policy
-`P`). An unsupported combination fails when the run file is read: CDF-5 has
-no compression, netCDF-4 needs NCDatasets loaded and cannot store Blosc
+The choices are parsed once into types (`ColumnarOutput{F,P}` with a
+`RetrievalIO` format `F` and a spectra policy `P`). In Julia, pass one to
+`Run`: `Run(model; scene, output, product=ColumnarOutput(IMAPDOAS.RetrievalIO.CDF5(); omit=()))`
+writes CDF-5 and keeps the prior trace. An unsupported combination fails when
+the run file is read: CDF-5 has no compression, netCDF-4 needs NCDatasets loaded and cannot store Blosc
 codecs, and the zstd filter is used only if netCDF-C has the HDF5 plugin.
 
-## The HDF5 sounding product
+## Products of earlier versions
 
-`format = "hdf5_soundings"` is unchanged: `soundings/<row>/<group>/<fit>/…`,
-written by `write_sounding` and `write_result`. It is still required for
-continuing a native walking-prior sequence (`oco.continue_from` reads the
-checkpoint from an HDF5 product) and for `explain_prior`.
+Earlier versions wrote a per-sounding HDF5 product (`format = "hdf5_soundings"`);
+it has been removed, and the columnar product, CDF-5 by default, is the only
+product. `explain_prior`, `oco.continue_from` and `continuum_model` take a
+format and read the columnar product, whose layout has schema version 2.0.0.
+IMAP-DOAS no longer reads the earlier HDF5 products.
 
 ## Columnar products
 
 A columnar product has one variable per quantity with a `sounding` dimension
 (the slowest axis: last in Julia, first in C/NumPy). Row `i` (0-based
-`i - 1` in NumPy) is the `i`-th acquisition slot of the run in delivery order,
-the same numbering as `soundings/<i>` in the HDF5 product. The number of rows
+`i - 1` in NumPy) is the `i`-th acquisition slot of the run in delivery order;
+`read_fit`, `continuum_model` and the `sounding_index` of `explain_prior` count
+rows from 1. A row holds the fit of one spectrum; a second spectrum in one
+scene is a schema violation (see below). The number of rows
 is known before the run (frames × footprints of the L1B selection, or the
 soundings of a scene file), so the file is preallocated and rows are written
 in batches while the retrieval goes on.
@@ -64,8 +70,8 @@ the exact schema and `schema_version` its layout version.
   `<group>__states`) says which states a row fitted. A group that a sounding
   did not fit at all has `<group>__fit_present = 0` and fill everywhere.
 * **Bounds and acceptance.** `<group>__nonlinear_at_bound` over
-  `<group>__nonlinear_states` is the retrieval's own bound flag, the same
-  value as the HDF5 `nonlinear_at_bound` (`flag_values` 0…3: `interior`,
+  `<group>__nonlinear_states` is the retrieval's own bound flag
+  (`flag_values` 0…3: `interior`,
   `lower`, `upper`, `undefined`; global attributes
   `nonlinear_at_bound_meanings` and `nonlinear_at_bound_margin_fraction`).
   At a bound the posterior σ, covariance and averaging kernel are local
@@ -105,15 +111,14 @@ the exact schema and `schema_version` its layout version.
   it and sets the photon energy h c / λ of the conversion (heritage label
   convention; 757.0 and 771.0 nm in the heritage recipes lie outside their
   windows, whose centres differ in photon energy by 0.2 % and 0.1 %).
-* **Names.** `<group>__<field>` for fit fields (`fluorescence_771nm__state`,
+* **Names.** `<group>__<field>` for fit fields, where `<group>` is the fit
+  group's window IDs joined with `+` (`fluorescence_771nm__state`,
   `weak_co2_band+strong_co2_band__chi2` for a joint group),
   `column_ratios__<id>__<field>` and `cloud_screen__<field>` for sounding
   products, plain names for sounding fields (`sounding_id`, `frame`,
   `footprint`, `status`, `quality_flag`, `is_fire`). The separator is two
   underscores; recipe IDs may contain `.`, `+` and single underscores but not
-  `__` (rejected when the product is declared). Every variable taken from the
-  HDF5 product carries its HDF5 path in `hdf5_path` (`{window}` and
-  `{column}` stand for the IDs along its window or column-product axis).
+  `__` (rejected when the product is declared).
 * **Axes and coordinates.** `<group>__states` (state names),
   `<group>__states_true` (second axis of averaging kernels),
   `<group>__state_pairs` (packed covariance), `<group>__nonlinear_states`,
@@ -131,7 +136,9 @@ the exact schema and `schema_version` its layout version.
   the pixels a row used; the rest of the block is fill.
 * **Types.** Retrieved states, priors, nonlinear values and continuum levels
   are Float64; derived values (posterior σ, covariance, averaging kernels, χ²,
-  SIF σ, continuum σ, column σ) Float32; counts Int16/Int32; flags UInt8 0/1 with
+  SIF σ, continuum σ, column σ) Float32; per-pixel spectra (radiance, modelled
+  radiance, residual, noise) Float32 and detector wavelengths Float64; counts
+  Int16/Int32; flags UInt8 0/1 with
   `flag_values`/`flag_meanings`. Labels (fit status, stop criterion, SIF
   reason, screen and ratio outcomes, scene status) are enumerations: UInt8
   codes `0…n-1` with CF `flag_values`/`flag_meanings`, 255 is fill. Text is
@@ -145,9 +152,9 @@ the exact schema and `schema_version` its layout version.
   `A[sounding, i, j] = ∂x̂ᵢ/∂xⱼ` (the variable's `comment` says so).
   `<group>__covariance` is the packed lower triangle in NumPy
   `tril_indices` order over `<group>__state_pairs`; `covariance = "full"`
-  stores the full matrix like the averaging kernel. The HDF5 product's
-  `matrix_storage_order` attribute does not apply to columnar products; the
-  global `matrix_convention` attribute states theirs.
+  stores the full matrix like the averaging kernel. The global
+  `matrix_convention` attribute states this. In Julia, `read_averaging_kernel`,
+  `read_covariance` and `read_fit` return `M[i, j]` per row.
 * **Self-description.** Every variable has `units` and `long_name`; χ² is the
   reduced χ² of the fit (`chi2`, with `dof`); global attributes follow CF-1.10
   and ACDD-1.3 (`Conventions`, `title`, `product_version`, `schema_version`,
@@ -183,8 +190,7 @@ writes one K I D1 diagnostic per sounding even with `spectra = "none"`.
 | `potassium_quick_lorentz_hwhm_pm` | Intrinsic Lorentz half-width of the selected template (pm, a value of the run attribute `potassium_quick_lorentz_hwhm_pm`) |
 | `potassium_quick_core_pixels` | Number of usable detector channels in the line core |
 
-The HDF5 sounding product stores the same diagnostics under
-`soundings/<row>/potassium_quick`. The product carries every screen parameter
+The product carries every screen parameter
 used as a run attribute `potassium_quick_<name>` (line center, template
 widths, detector support and both threshold tiers; the two leave-one-out
 thresholds keep their earlier names `potassium_quick_leave_one_out_snr` and
@@ -202,7 +208,7 @@ product into place and then throws `ProductSchemaViolation`;
 `violation_soundings = true` the product also records the 0-based rows
 (`schema_violation_row_index`) and sounding IDs
 (`schema_violation_sounding_id`) of the first `VIOLATION_SOUNDINGS_CAP`
-affected rows, to rerun them with the HDF5 product.
+affected rows, to rerun them.
 
 **L1B fields.** A native OCO run declares the L1B time, position and
 viewing geometry of each sounding as CF variables: `time` (UTC seconds since
@@ -245,21 +251,22 @@ fields of another instrument are a new `L1BFields` type with its
 **Continuum.** Each window's fitted continuum at its reference without and
 with SIF (`<group>__continuum_{no_sif,with_sif}_{radiance,normalized}` and
 their σ, `continuum_wavelength_nm`, `continuum_radiance_scale`), and what
-reconstructs it elsewhere: the global `continuum_windows_toml` (the HDF5
-`continuum_windows/<window>` attributes as TOML) and, for detector
+reconstructs it elsewhere: the global `continuum_windows_toml` (one TOML
+table per window: polynomial basis, degree, fit space, coordinate, frame and
+SIF shape) and, for detector
 polynomials, `<group>__continuum_detector_reference_id` with the detector
 samples `continuum_detector_nm` and `continuum_detector_id` (per pixel, so
 stored with the spectra). `continuum_model(format, path, row, window)` (or
-a vector of rows) rebuilds the `ContinuumModel` the HDF5 reader gives, with
-the same scheme rules: a tabulated SIF shape is interpolated with the
+a vector of rows) rebuilds the `ContinuumModel` that `continuum_model(fit, window)`
+gives for the fit in memory: a tabulated SIF shape is interpolated with the
 recorded `spectral_interpolation`, and a scheme defined outside IMAPDOAS must
 be passed as `spectral_interpolant` (its name must match). Uncertainties
 agree to Float32 precision (the covariance is Float32). A detector polynomial
 needs the row's spectra (`all`, or a `sampled` row); at the reference
 wavelength prefer the stored σ (computed from the run-precision covariance); a SIF shape taken from
 the scene input is not stored (`<group>__continuum_scene_sif_shape` flags it;
-the HDF5 product keeps it under `continuum_sif_shape/<window>`). In both
-cases the reader throws and says why.
+rebuild that model from the fit in memory). In both cases the reader throws
+and says why.
 
 **Catalog.** `catalog_entry(format, path)` summarises a finished product in
 one row: file names and SHA-256 (of a Zarr store, of its sorted files),
@@ -272,13 +279,12 @@ orbits as a table along `product` in any product format.
 
 **Derived products.** Column ratios and the IDP cloud screen are evaluated
 once per sounding (`sounding_products`, `src/diagnostics/sounding_products.jl`) in the
-run's write loop and passed to whichever product the run writes; the
-columnar product holds the first measurement column, as it holds the first
-spectrum of a scene. `cloud_screen__category` stores one class per code
+run's write loop and passed to the product writer; the product holds the
+first measurement column, as it holds the first spectrum of a scene. `cloud_screen__category` stores one class per code
 (`flag_values`/`flag_meanings`: `fit_failed`, `solar_zenith_limit`,
 `unavailable`, `cloudy_by_oxygen_ratio`, `idp_category_1` to
 `idp_category_3`, 3 the clearest, and `on_category_threshold`); its
-`idp_category_values` attribute gives the HDF5 `cloud_screen/category` of
+`idp_category_values` attribute gives the IDP cloud category of
 each code, where −2 stands for both the threshold edge and the solar zenith
 limit.
 
@@ -286,7 +292,7 @@ limit.
 `fit_columns` or `sounding_columns` (`src/io/writers/columns.jl`): name, element
 type, placement (`Scalar`, `OnStates`, `OnNonlinear`, `PackedStates`,
 `StateMatrix`, `OnWindows`, `OnPixels`, `OnColumns`, `ColumnKernels`, `OnVertices`), getter,
-units and long name, and the HDF5 path if the HDF5 product has it. Its
+units and long name. Its
 `content` is a `Content` type (default `CoreContent()`): new optional content
 is a new `OptionalContent` subtype with a `content_name` (its name in
 `product.omit`) listed in `OPTIONAL_CONTENT`; which table a column goes to is
@@ -294,9 +300,9 @@ chosen by dispatch on its content (`in_main_table`, `in_spectra_table`).
 Content that only some soundings produce returns `nothing` from its getter
 and stays fill. A new
 axis is a new `Placement` with its `placement_dims` and `place!` methods.
-`test/columnar_equivalence.jl` checks every value of the HDF5 product of the
-same run against the columnar product at the position its own names give, so
-a field written to HDF5 but not declared fails the tests. The columnar layout
+`test/product_checks.jl` reads the products of the tests back with `read_fit`,
+placed by the product's own state names and fit groups, and compares them with
+the fits the run delivered at the stored precision. The columnar layout
 has a version, `COLUMNAR_SCHEMA_VERSION` in `src/io/writers/constants.jl`,
 written as the `schema_version` attribute next to the schema's SHA-256;
 change it with any change of the variables or dimensions a reader relies on.
@@ -373,12 +379,14 @@ state = ds["fluorescence_771nm__state"][:, :]               # (states, sounding)
 sif = state[findfirst(==("sif_771"), names), :]
 A = read_averaging_kernel(RetrievalIO.CDF5(), "orbit.nc", "fluorescence_771nm")   # A[i, j, row]
 S = read_covariance(RetrievalIO.CDF5(), "orbit.nc", "fluorescence_771nm")         # full S[i, j, row]
+fit = read_fit(RetrievalIO.CDF5(), "orbit.nc", 1, "fluorescence_771nm")         # row 1: NamedTuple, or nothing
 m = continuum_model(RetrievalIO.CDF5(), "orbit.nc", 1, "fluorescence_771nm")     # ContinuumModel of row 1
 fitted_continuum(m, 770.5, WithFluorescence())
 write_catalog(RetrievalIO.CDF5(), "catalog.nc", [catalog_entry(RetrievalIO.CDF5(), p) for p in orbits])
 ```
 
-Python:
+Python reads CDF-5 with netCDF4-python or xarray (netcdf4 engine), not with
+h5py or SciPy. The sounding dimension comes first:
 
 ```python
 import numpy as np, xarray as xr
@@ -395,8 +403,7 @@ z = xr.open_zarr("orbit.zarr")
 ### Interrupted runs
 
 A columnar product is written to a hidden `.partial` name and moved into
-place when the run completes; a failed run removes it (as the HDF5 product
-does). The CDF-5 format itself stays readable when a process dies: rows
+place when the run completes; a failed run removes it. The CDF-5 format itself stays readable when a process dies: rows
 written so far have `row_written = 1`, and `RetrievalIO.reopen` can continue
 it.
 

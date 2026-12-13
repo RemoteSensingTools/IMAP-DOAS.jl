@@ -1,6 +1,6 @@
 # Run a retrieval and inspect it in MATLAB
 
-Use the command line to run IMAP-DOAS, then open its HDF5 or NetCDF output in MATLAB. The science recipe tells Julia what to fit. The run file selects observations and an output path.
+Use the command line to run IMAP-DOAS, then open its netCDF output in MATLAB. The science recipe tells Julia what to fit. The run file selects observations and an output path.
 
 ## Fit a known CO₂ column
 
@@ -11,40 +11,46 @@ julia --project=. bin/imap-doas inspect examples/spectroscopy/recipe.toml
 julia --project=. bin/imap-doas run examples/spectroscopy/run.toml
 ~~~
 
-The first command prints the fitted parameters, priors, and continuum. The second writes `examples/spectroscopy/result.h5`. The synthetic observation has two atmospheric layers and a CO₂ column 4% above its reference.
+The first command prints the fitted parameters, priors, and continuum. The second writes `examples/spectroscopy/result.nc`. The synthetic observation has two atmospheric layers and a CO₂ column 4% above its reference.
 
-In MATLAB, keep the repository root as your working directory. Open the CO₂ fit, find the column multiplier by name, and plot the measurement and fitted spectrum.
+The product is a classic netCDF file in the CDF-5 variant. In MATLAB R2026a, the high-level readers such as `ncread` reject CDF-5, and the low-level `netcdf.getVar` can read it. For `format = "netcdf4"` in the run file's `[product]` table, `ncinfo`, `ncread` and `ncreadatt` work as usual.
+
+In MATLAB, keep the repository root as your working directory. Open the CO₂ fit, find the column multiplier by name, and plot the measurement and fitted spectrum. The plot needs the per-pixel spectra, which a product keeps only with `spectra = "all"` in the run file's `[product]` table.
 
 ~~~matlab
-file = fullfile("examples", "spectroscopy", "result.h5");
-fit = "/soundings/1/co2/1";
+file = fullfile("examples", "spectroscopy", "result.nc");
+nc = netcdf.open(file, "NOWRITE");
+closeFile = onCleanup(@() netcdf.close(nc));
+readVar = @(name) netcdf.getVar(nc, netcdf.inqVarID(nc, name));
+row = 1;
 
-names = string(h5read(file, fit + "/names"));
-state = h5read(file, fit + "/state");
-sigma = h5read(file, fit + "/posterior_sigma");
+names = string(deblank(cellstr(readVar("co2__states")')));
+state = readVar("co2__state");
+sigma = readVar("co2__posterior_sigma");
 gas = find(names == "co2_scale");
 
 assert(isscalar(gas));
-assert(abs(state(gas) - 1.04) < 1e-6);
-fprintf("CO2 scale %.5f +/- %.5f\n", state(gas), sigma(gas));
+assert(abs(state(gas, row) - 1.04) < 1e-6);
+fprintf("CO2 scale %.5f +/- %.5f\n", state(gas, row), sigma(gas, row));
 
-wavelength = h5read(file, fit + "/detector_nm");
-modeled = h5read(file, fit + "/modeled");
-residual = h5read(file, fit + "/residual");
-use = logical(h5read(file, fit + "/mask"));
-measured = modeled + residual;
+wavelength = readVar("co2__detector_nm");
+measured = readVar("co2__radiance");
+modeled = readVar("co2__modeled");
+mask = readVar("co2__mask");
+use = mask(:, row) == 1;
 
-plot(wavelength(use), measured(use), ".", wavelength(use), modeled(use), "-");
+plot(wavelength(use, row), measured(use, row), ".", wavelength(use, row), modeled(use, row), "-");
 xlabel("Vacuum wavelength (nm)");
-ylabel("Radiance (scene units)");
+ylabel("Radiance (fit units)");
 legend("Measurement", "Fit");
+clear closeFile
 ~~~
 
-The HDF5 path is `/soundings/<row>/<window group>/<spectrum>`. `state`, `names`, and `posterior_sigma` share an index. The state includes the fitted polynomial coefficients as well as `co2_scale`. The saved residual is measurement minus fit. Use `mask` before analyzing residuals or reconstructed measurements.
+Each fit group has its own variables, named `<group>__<field>`; the group name is its window IDs joined with `+`. MATLAB returns the dimensions in Julia order, so the sounding index is the last one. `<group>__states` holds the state names; `<group>__state`, `<group>__prior_sigma` and `<group>__posterior_sigma` share its index. The state includes the fitted polynomial coefficients as well as `co2_scale`. `<group>__residual` is measurement minus fit and is NaN on masked channels. Channels beyond a row's `<group>__window_channel_count` are fill, so use `<group>__mask` before analyzing residuals or measurements.
 
-## Read a columnar orbit product
+## Read an orbit product
 
-For `format = "netcdf4"`, use `ncinfo` and `ncread`. For `format = "netcdf"`, the file uses CDF-5. In MATLAB R2026a, the high-level readers reject this format, and the low-level `netcdf.getVar` can read it. This example reads the sounding IDs and keeps only rows that were written.
+This example reads the sounding IDs of a CDF-5 orbit product and keeps only rows that were written.
 
 ~~~matlab
 nc = netcdf.open("orbit.nc", "NOWRITE");
@@ -55,7 +61,7 @@ soundingId = soundingId(rowWritten == 1);
 clear closeFile
 ~~~
 
-The low-level interface returns the stored values. See the [product schema](products.md) for column names, radiance scaling, fill values, and flag meanings.
+The low-level interface returns the stored values without masking fill. `netcdf.getAtt(nc, netcdf.getConstant("NC_GLOBAL"), "schema_version")` reads a global attribute. See the [product schema](products.md) for column names, radiance scaling, fill values, and flag meanings.
 
 ## Read the Julia model as array operations
 
