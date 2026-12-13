@@ -35,6 +35,81 @@ Four long-lived Julia processes sharing **one L40S and 48 physical host cores** 
 
 This GPU measurement uses single-pass packing of ABSCO interpolation weights and views of the fixed and per-state optical depths. OptimalEstimationRetrievals.jl revision bb0eae6 distributes long QR jobs among the GPU multiprocessors. During backtracking, it factors the design and evaluates the conditional spectrum and cost together for each sounding still awaiting a decision. The detector response and the summation order within each sounding are preserved. On granule 58704a, the final revision took 75.93 s in a warmed single-worker run. Two earlier optimized repetitions took 69.49 and 72.92 s, compared with 109.23 s in the two baseline runs. Cumulative allocation dropped from 472 to 264 GB on the host and from 112 to 92 GB on the device. The largest SIF change in the two runs was 0.040 posterior σ, comparable with repeating the original GPU fit.
 
+### Host pipeline on one L40S
+
+On one L40S, the host side limits a Float32 SIF run: reading, preparing and
+fitting. Three changes raise throughput without changing any output bit of
+a run with the deterministic `cuda_footprint` convolution.
+
+- **Block reads.** `BlockReads()` is the default. It reads each per-sounding
+  L1B and Met field for one HDF5 chunk of frames at a time (419 frames for the
+  OCO-2 radiance). For spectra it reads only the pixel chunks the windows use.
+  A background task reads the next block while the current block's soundings
+  are prepared. NCDatasets holds one lock around every netCDF-C call, which
+  also serializes the reads with a netCDF-4 product writer, and the libhdf5
+  below netCDF-C locks every call, so the reader task needs no lock of its own. `SoundingReads()` keeps the per-sounding reader as
+  the reference.
+- **Concurrent chunk fitters.** `CHUNK_FITTERS` tasks fit independent
+  128-sounding chunks on the same device. They share one locked
+  native-response cache. While one task builds a design on the host, the
+  others keep the GPU busy. Products are still written in acquisition order. A
+  run that starts each fit from the previous footprint's result keeps a single
+  fitter.
+- **Fewer host copies.** Stacked layer matrices are uploaded one sounding at a
+  time. A stack that holds only positive zeros, such as the reflector curvature, is
+  created on the device without a transfer. The extra O₂ layer of the
+  effective-path reflector is allocated with the layer optical depths instead
+  of being appended.
+
+All runs below used the three-window recipe of the throughput sections above
+(757 nm, 771 nm and capped far-red, fixed O₂), Float32, `cuda_footprint`,
+batches of 128, eight preparation workers, one BLAS thread, 12 pinned cores
+per process and the scalar CDF-5 product. Each process was warmed before
+timing. The documented 12-granule test processed the same 12 JJA granules
+(540,480 slots) on four processes that took granules from one shared queue,
+largest first. Its rate is all slots divided by the time from the common
+start to the last granule's end. Each column gives one rate per repetition,
+in slots/s:
+
+| Run | Before (3920974) | After (ce8d958) |
+|---|---:|---:|
+| 12 granules, four processes | 2,775 / 3,062 | 4,092 / 4,746 |
+| Granule 58704a, one process | 882 / 913 (medians) | 1,482 (median of 1,262–1,488) |
+| Granule 58704a on each of four processes | 2,960 / 3,051 | 4,260 / 4,717 |
+
+Other jobs shared the host, so repeated runs varied by up to 15%. On the
+same day, the source revision behind the 3,448 slots/s above (11a5e50)
+reached 2,846 and 2,945 slots/s. Compare only runs from one session. Products
+of the full orbit, written as CDF-5 and as NetCDF-4, were identical before
+and after in every variable and attribute, except the creation date and
+source hash.
+
+With one process, block reads cut the summed read time from 25 to 9 s. They
+gave 1,305 instead of 1,228 slots/s with two fitters. With four processes,
+the difference was within the spread. With the fitter count varied for
+granule 58704a:
+
+| Fitters | 1 | 2 | 3 |
+|---|---:|---:|---:|
+| One process (median slots/s) | 908 | 1,305 | 1,445 |
+| Four processes (slots/s per repetition) | 2,901 / 3,164 | 3,757 / 4,281 | 4,296 / 4,825 |
+
+The modern recipe fits an effective O₂ reflector pressure at 771 nm. Its
+preparation workers evaluate that window's layer spectroscopy, so it gains
+less: 302 → 402 slots/s with one process, and 978 / 1,005 → 1,107 / 1,169
+with four.
+
+The largest remaining host cost is garbage collection: 31–40% of the wall
+time. A recipe3 orbit allocates 235 GB on the host, or 4.4 MB per slot. A
+third of it is AtmosphericAbsorption spectral stencils: one per sounding
+during preparation, then a padded batch per chunk. The wavelength grids of
+each window (the native grid, its copy, the centered working-precision grid
+and the wavenumbers) account for about a fifth. The padded per-chunk spectra
+account for about a tenth.
+With four processes, each process is about 20% slower than alone. The GPU
+solves take longer when four processes share the device. The four processes
+together still reach about three times the rate of one.
+
 ### Detector convolution on CUDA
 
 The native reader prepares a measured instrument line shape for each footprint and window.
