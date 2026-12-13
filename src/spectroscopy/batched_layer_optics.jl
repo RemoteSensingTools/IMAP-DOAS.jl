@@ -535,7 +535,24 @@ function virtual_layer_sums(sums::DeferredLayerSums)
     return DeferredLayerSums(gases,sums.samples,sums.virtual_layers,0,0,sums.window,sums.sounding_id,sums.frame,sums.footprint)
 end
 
-prepared_windows(scene::SpectralScene) = (w for group in scene.groups for w in group)
+"""
+    each_virtual_layer_sums(f, scene)
+
+Call `f(sums, T)` with the `virtual_layer_sums` of every window of `scene`
+that holds virtual layers, `T` being the window's working precision. The
+windows are visited through their tuple types, as `deferred_layer_windows`
+visits them, so a scene without virtual layers costs no allocation.
+"""
+each_virtual_layer_sums(f,scene::SpectralScene) = foreach(group -> foreach(w -> each_virtual_layer_sums(f,w),group),scene.groups)
+each_virtual_layer_sums(f,scene::SpectralScene{<:PreparedWindowGroups}) = each_virtual_layer_sums(f,scene.groups.windows)
+each_virtual_layer_sums(f,::Tuple{}) = nothing
+each_virtual_layer_sums(f,t::Tuple) = (each_virtual_layer_sums(f,first(t)); each_virtual_layer_sums(f,Base.tail(t)))
+function each_virtual_layer_sums(f,w::NamedTuple)
+    # `w.fixed` holds the window's current sums, after any state selection.
+    virtual = virtual_layer_sums(w.fixed)
+    isnothing(virtual) || f(virtual,eltype(w.λ))
+    return nothing
+end
 
 """
     negative_virtual_layers(scenes, backend) -> BitVector
@@ -548,11 +565,10 @@ that later fits them, and only a flag per scene returns to the host.
 function negative_virtual_layers(scenes,backend)
     negative = falses(length(scenes))
     owners, sums, precisions = Int[], DeferredLayerSums[], DataType[]
-    for (s,scene) in pairs(scenes), w in prepared_windows(scene)
-        # `w.fixed` holds the window's current sums, after any state selection.
-        virtual = virtual_layer_sums(w.fixed)
-        isnothing(virtual) && continue
-        push!(owners,s); push!(sums,virtual); push!(precisions,eltype(w.λ))
+    for (s,scene) in pairs(scenes)
+        each_virtual_layer_sums(scene) do virtual, T
+            push!(owners,s); push!(sums,virtual); push!(precisions,T)
+        end
     end
     for T in unique(precisions)
         same = findall(==(T),precisions)
