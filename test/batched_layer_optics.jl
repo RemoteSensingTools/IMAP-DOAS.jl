@@ -495,9 +495,10 @@ const REFLECTOR_RECOVERY_SIGMA = 1e-6
 """
 The same for a noise-free Float32 device retrieval: its cost resolves the
 state to about sqrt(2 eps χ²) posterior σ (see `compare_precisions`), so the
-bound is the Float32 state agreement of these fixtures (largest seen: 8e-4 σ).
+bound is that of Float32 states that converged in both precisions
+(`PRECISION_STATE_EPSILON`; largest seen here on the L40S: 4.2e-3 σ).
 """
-const REFLECTOR_RECOVERY_SIGMA_FLOAT32 = 0.01
+const REFLECTOR_RECOVERY_SIGMA_FLOAT32 = PRECISION_STATE_EPSILON
 
 # A stacked retrieval of deferred windows recovers the simulated reflector
 # pressure from noise-free radiances, from the lowest Met layer to the

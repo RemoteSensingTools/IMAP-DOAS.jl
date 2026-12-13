@@ -400,6 +400,9 @@ function batched_layer_sums_unchecked(sums::AbstractVector{<:DeferredLayerSums},
     device = model_backend(to_backend(backend,T[]))
     all(s -> same_layout(s,first(sums)) && s.samples <= rows,sums) ||
         throw(DimensionMismatch("stacked layer sums need one state and layer layout and fitting grids"))
+    # The kernels index the depth columns without bounds checks.
+    all(s -> all(g -> all(in(1:layer_sum_columns(s)),g.slots),s.gases),sums) ||
+        throw(DimensionMismatch("a layer sum column lies outside the fixed, state and reflecting-layer columns"))
     depths = KA.zeros(device,T,rows,layer_sum_columns(first(sums)),length(sums))
     # One upload holds each distinct sounding stencil, shared by its gases.
     index = IdDict{Any,Int32}()

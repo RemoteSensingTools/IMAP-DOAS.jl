@@ -61,7 +61,7 @@ function prepare_input(r,input::OCOInput;check_selection=no_selection_check)
     # Deferred effective O₂ slabs are checked once all scenes are prepared, one
     # batch of soundings at a time.
     scenes = SpectralScene[]
-    for part in Iterators.partition(prepared,default_sounding_batch_size(r.backend))
+    for part in Iterators.partition(prepared,screen_batch_size(r))
         append!(scenes,screen_deferred_scenes(part,r.backend))
     end
     # Ready and rejected soundings can have different window layouts. Keep their
@@ -70,6 +70,10 @@ function prepare_input(r,input::OCOInput;check_selection=no_selection_check)
     variants = typeof.(unique(typeof,scenes))
     return collect(Union{variants...},scenes)::Vector{<:SpectralScene}
 end
+
+# Soundings screened together by `prepare_input`: a run's batch, else the backend's default.
+screen_batch_size(r) = default_sounding_batch_size(r.backend)
+screen_batch_size(r::Run) = r.sounding_batch_size
 
 """Prepare selected native OCO spectra for inspection or paired-model studies."""
 function prepare(r::Recipe,input::OCOInput;precision=Float64,backend::ComputeBackend=CPU(),fire_sounding_ids=())
