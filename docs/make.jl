@@ -78,7 +78,7 @@ mktempdir() do staging
             "Get started" => ["index.md", "matlab.md"],
             "Physics and retrieval" => ["retrieval.md", "absorbers.md", "profiles.md", "priors.md"],
             "Configure a run" => ["recipes.md", "operational-spectra.md"],
-            "Build and extend" => ["source-map.md", "transport.md", "repository.md"],
+            "Build and extend" => ["source-map.md", "transport.md", "repository.md", "regression.md"],
             "Measured spectra" => ["native-oco.md", "historical-oco.md", "oco-preprocessor.md", "trace-gas.md", "gosat.md", "tccon.md"],
             "Validation" => ["performance.md", "oco-screen-validation.md", "oco-sif-validation.md", "seasonal-sif.md", "reflecting-pressure.md", "oxygen-grid.md", "gas-grid.md", "fine-absco.md", "sif-grid.md", "oco3-grid.md", "barren-support.md", "red-windows.md"],
             "Reference" => ["scene.md", "products.md", "api.md"],

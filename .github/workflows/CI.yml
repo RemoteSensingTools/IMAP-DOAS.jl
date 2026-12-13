@@ -67,8 +67,11 @@ jobs:
         if: matrix.group == 'default' || github.event_name == 'push'
         working-directory: IMAP-DOAS.jl
         # Measured inputs that are not distributed (the OCO granule, the ABSCO
-        # table) are reported as skipped (broken) tests. The test files run in
-        # parallel, one worker per core of the runner that fits in its memory.
+        # table) are reported as skipped (broken) tests, as is the bitwise part
+        # of test/frozen_numbers.jl, whose digests are recorded per platform;
+        # its fingerprint and posterior-σ checks and test/float32_purity.jl run
+        # here. The test files run in parallel, one worker per core of the
+        # runner that fits in its memory.
         run: julia --color=yes --project=. -e 'using Pkg; Pkg.test(test_args=String${{ matrix.test_args }})'
       - name: Test RetrievalIO
         if: matrix.group == 'default'
