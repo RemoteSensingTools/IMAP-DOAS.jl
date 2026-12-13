@@ -118,7 +118,7 @@ function validate_window_states(window, states)
             throw(ArgumentError("$path needs finite common shift bounds with wavelength calibration terms"))
     end
     gases = filter(state -> state.kind isa GasProfileState, states)
-    any(state -> moves_absorption_wavelength(state.kind), states) && isempty(gases) && isempty(window.fixed_gases) &&
+    shifts_absorption_wavelength(states) && isempty(gases) && isempty(window.fixed_gases) &&
         throw(ArgumentError("$path needs a fixed or fitted gas for its atmospheric velocity"))
     for species in unique(s.species for s in gases if s.kind isa ProfileMode)
         modes = filter(s->s.species==species && s.kind isa ProfileMode,gases)
