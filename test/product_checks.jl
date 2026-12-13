@@ -43,21 +43,155 @@ end
 Check the product at `path` written by `run` against the fits `run` delivers:
 row `i` holds the `i`-th delivered sounding, and the first fit of each of its
 fit groups, read back by `read_fit` (placed by the product's own state
-names), equals the delivered fit at the stored precision. Returns the number
-of fits compared.
+names), equals the delivered fit at the stored precision. The other values
+are placed by the IDs the product stores (`check_placed_values`), and fill
+stays where a row lacks content (`check_fill`). Returns the number of fits
+compared.
 """
 function check_product_fits(run, path; soundings=delivered_soundings(run))
     format = run.product.format
     @test RIO.read_variable(format, path, "sounding_id") == [first(s).sounding_id for s in soundings]
+    product = StoredProduct(run, path)
     compared = 0
-    for (row, (scene, results)) in enumerate(soundings), (k, result) in enumerate(results)
-        isempty(result.fits) && continue
-        fit, stored = first(result.fits), read_fit(format, path, row, join(result.windows, IMC.FIT_GROUP_SEPARATOR))
-        same_fit(stored, fit, IMC.window_groups(scene.groups)[k])
-        compared += 1
+    for (row, (scene, results, products)) in enumerate(soundings)
+        check_sounding_values(product, run.recipe, row, scene, results, products)
+        for (k, result) in enumerate(results)
+            name = join(result.windows, IMC.FIT_GROUP_SEPARATOR)
+            isempty(result.fits) && continue
+            fit, stored = first(result.fits), read_fit(format, path, row, name)
+            same_fit(stored, fit, IMC.window_groups(scene.groups)[k])
+            @test check_placed_values(product, name, row, fit) > 0
+            compared += 1
+        end
     end
+    check_fill(product, length(soundings))
+    @test isempty(product.differing)
     @test compared > 0
     return compared
+end
+
+#### Values placed by the IDs the product stores
+
+"""
+A product read back whole, with the labels of the enumerations its run
+declares (CF `flag_meanings`) and the values found to differ from the
+delivered ones.
+"""
+struct StoredProduct
+    p::IMC.ColumnarProduct
+    meanings::Dict{String,Vector{String}}
+    differing::Vector{String}
+end
+function StoredProduct(run, path)
+    variables = IMC.describe_product(run, run.product).main.schema.variables
+    meanings = Dict(v.name => split(v.attributes["flag_meanings"]) for v in variables
+                    if haskey(v.attributes, "flag_meanings") && !haskey(v.attributes, "flag_masks"))
+    return StoredProduct(IMC.ColumnarProduct(run.product.format, path), meanings, String[])
+end
+Base.in(name, s::StoredProduct) = name in s.p.names
+Base.getindex(s::StoredProduct, name) = IMC.stored(s.p, name)
+"""Position of `id` along the axis `<group>__<suffix>` (window IDs, column-product IDs, state names)."""
+position(s::StoredProduct, group, suffix, id) = findfirst(==(id), s[IMC.group_column(group, suffix)])
+
+# A delivered value as stored: labels decoded, flags as 0/1, numbers in the stored type.
+same_stored(s, name, stored, value::Symbol) = s.meanings[name][Int(stored) + 1] == String(value)
+same_stored(s, name, stored::Real, value::Bool) = stored == UInt8(value)
+same_stored(s, name, stored, value::AbstractString) = stored == value
+same_stored(s, name, stored::T, value::Real) where {T<:Real} = isequal(stored, T(value))
+
+"""
+Compare `value` with entry `index` of variable `name` where the product
+declares it, and return 1 if compared. Values one entry cannot hold (vectors,
+typed outcomes, `nothing`) are left to the tests of their own columns.
+"""
+function compare_entry(s::StoredProduct, name, index, value)
+    name in s || return 0
+    value isa Union{Symbol,Bool,AbstractString,Real} || return 0
+    stored = s[name][index...]
+    same_stored(s, name, stored, value) || push!(s.differing, "$name$index: stored $stored, delivered $value")
+    return 1
+end
+
+"""Compare every field of `record` with variable `<prefix><field>` at `index`; returns the number compared."""
+compare_record(s, prefix, index, record) =
+    sum((compare_entry(s, prefix * String(key), index, getproperty(record, key)) for key in propertynames(record)); init=0)
+
+"""
+The per-window, per-column and per-state values of `fit` in `row` of fit
+group `group`, each placed by the window ID, column-product ID or state name
+the product stores along the variable's axis (window order where the fit
+gives no ID). Returns the number of values compared.
+"""
+function check_placed_values(s::StoredProduct, group, row, fit)
+    n(x) = IMC.group_column(group, x)
+    window(id) = position(s, group, IMC.WINDOW_SUFFIX, id)
+    state(name) = position(s, group, IMC.STATE_SUFFIX, name)
+    compared = compare_entry(s, n("newton_decrement"), (row,), fit.newton_decrement) +
+               compare_entry(s, n("previous_frame_prior"), (row,), fit.used_previous)
+    for (k, count) in enumerate(fit.window_channel_count)
+        compared += compare_entry(s, n("window_channel_count"), (k, row), count)
+    end
+    for p in fit.sif_products
+        compared += compare_record(s, n("sif_"), (window(p.window), row), p)
+    end
+    for (id, p) in fit.potassium_products
+        compared += compare_record(s, n("potassium_"), (window(id), row), p)
+    end
+    for (id, p) in (hasproperty(fit, :potassium_screen) ? fit.potassium_screen : ())
+        compared += compare_record(s, n("potassium_screen_"), (window(id), row), p)
+    end
+    for (k, c) in enumerate(fit.continuum), (label, terms) in (("no_sif", c.no_sif), ("with_sif", c.with_sif))
+        compared += compare_record(s, n("continuum_$(label)_"), (k, row), terms)
+    end
+    for (id, p) in fit.columns
+        c = position(s, group, IMC.COLUMN_PRODUCT_SUFFIX, id)
+        compared += compare_record(s, n("column_"), (c, row), p)
+        for (j, name) in enumerate(fit.names)
+            compared += compare_entry(s, n("column_averaging_kernel"), (state(name), c, row), p.averaging_kernel[j])
+        end
+    end
+    nonlinear = fit.names[end-length(fit.nonlinear_initial)+1:end]
+    for (name, bound) in zip(nonlinear, fit.nonlinear_at_bound)
+        compared += compare_entry(s, n("nonlinear_at_bound"), (position(s, group, IMC.NONLINEAR_SUFFIX, name), row),
+                                  Integer(bound))
+    end
+    return compared
+end
+
+"""The sounding fields of `row` and its derived products (column ratios, quick potassium screen)."""
+function check_sounding_values(s::StoredProduct, recipe, row, scene, results, products)
+    for key in (:frame, :footprint, :quality_flag, :is_fire, :status)
+        compare_entry(s, String(key), (row,), getproperty(scene, key))
+    end
+    screened = [f.potassium_candidate for r in results for f in r.fits if hasproperty(f, :potassium_candidate)]
+    isempty(screened) || compare_entry(s, "potassium_candidate", (row,), any(screened))
+    for (i, ratio) in enumerate(recipe.column_ratios), result in products.ratios[i][1:min(1, end)]
+        compare_record(s, join((IMC.COLUMN_RATIO_PREFIX, ratio.id, ""), IMC.COLUMNAR_NAME_SEPARATOR), (row,), result)
+    end
+    isnothing(products.potassium) || compare_record(s, "potassium_quick_", (row,), products.potassium)
+    return nothing
+end
+
+"""
+Fill where a row lacks content: a fit group a row did not fit holds fill
+states; states a fit did not retrieve keep fill; detector samples past a
+window's channel count keep fill.
+"""
+function check_fill(s::StoredProduct, rows)
+    for group in IMC.text_list(s.p.attributes[IMC.FIT_GROUPS_ATTRIBUTE])
+        n(x) = IMC.group_column(group, x)
+        present, fitted, state = s[n("fit_present")], s[n("state_fitted")], s[n("state")]
+        for row in 1:rows
+            unfitted = present[row] == 1 ? state[fitted[:, row] .!= 1, row] : state[:, row]
+            all(isnan, unfitted) || push!(s.differing, "$(n("state"))[$row]: values without a fit")
+            present[row] == 1 && n("modeled") in s || continue
+            starts, counts, modeled = s[n("window_pixel_start")], s[n("window_channel_count")], s[n("modeled")]
+            stops = [starts[2:end]; size(modeled, 1)]
+            all(k -> all(isnan, modeled[starts[k]+counts[k, row]+1:stops[k], row]), eachindex(starts)) ||
+                push!(s.differing, "$(n("modeled"))[$row]: values past the channel count")
+        end
+    end
+    return nothing
 end
 
 # Values stored in `T`: the delivered values converted as the writer converts them.

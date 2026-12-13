@@ -90,16 +90,18 @@ end
     end
     @test !scene.is_fire
     mktempdir() do dir
-        # A product holds one spectrum per scene: here the first, with the line and the candidate.
-        first_spectrum = [merge(r,(;fits=r.fits[1:1])) for r in groups]
-        path = product_of_results(model,scene,[first_spectrum],dir)
-        stored(name) = only(IMAPDOAS.RetrievalIO.read_variable(IMAPDOAS.RetrievalIO.CDF5(),path,name))
-        @test stored("potassium_candidate") == 1
-        @test stored("is_fire") == 0
-        @test IMAPDOAS.SCREEN_STATUS_MEANINGS[stored("red__potassium_screen_status")+1] == "candidate"
-        @test stored("red__potassium_intrinsic_fwhm_sigma_nm") > 0
-        @test stored("red__sif_usable") == 0
-        @test stored("other__sif_usable") == 0
+        # A product holds one spectrum per scene: row 1 holds the fits of the first
+        # (the line and the candidate), row 2 those of the second (no line).
+        spectrum(j) = [merge(r,(;fits=r.fits[j:j])) for r in groups]
+        path = product_of_results(model,scene,[spectrum(1),spectrum(2)],dir)
+        stored(name) = vec(IMAPDOAS.RetrievalIO.read_variable(IMAPDOAS.RetrievalIO.CDF5(),path,name))
+        @test stored("potassium_candidate") == [1,0]
+        @test stored("is_fire") == [0,0]
+        @test [IMAPDOAS.SCREEN_STATUS_MEANINGS[c+1] for c in stored("red__potassium_screen_status")] == ["candidate","not_detected"]
+        width_sigma = stored("red__potassium_intrinsic_fwhm_sigma_nm")
+        @test width_sigma[1] > 0 && isnan(width_sigma[2])
+        @test stored("red__sif_usable") == [0,1]
+        @test stored("other__sif_usable") == [0,1]
     end
     # An externally labeled observation still receives a fit if the spectrum gives no detection.
     (;table,inputs,background) = screened_observation()

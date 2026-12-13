@@ -779,7 +779,7 @@ function check_product_round_trip(recipe,scene,fits;spectral_interpolant=nothing
                 id = window.window.id
                 model = continuum_model(format,path,k,id;spectral_interpolant)
                 memory = continuum_model(fit,window)
-                @test typeof(model.basis) == typeof(memory.basis) && typeof(model.fluorescence) == typeof(memory.fluorescence)
+                @test typeof(model) == typeof(memory)
                 λ = column("continuum_wavelength_nm")[i,k]
                 @test isequal(fitted_continuum(model,λ),column("continuum_no_sif_radiance")[i,k])
                 @test isequal(fitted_continuum(model,λ,WithFluorescence()),column("continuum_with_sif_radiance")[i,k])
