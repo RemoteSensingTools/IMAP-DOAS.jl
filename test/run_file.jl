@@ -29,3 +29,12 @@ function run_test_file(path, log)
         end
     end
 end
+
+"""
+Run the test files at `paths` in order in this process, each with its output
+written to its file in `logs`; return each file's outcome and seconds.
+"""
+run_test_files(paths, logs) = map(paths, logs) do path, log
+    seconds = @elapsed passed = run_test_file(path, log)
+    (; passed, seconds)
+end

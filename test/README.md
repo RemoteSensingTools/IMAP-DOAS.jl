@@ -28,8 +28,11 @@ the files one after another in one worker. Every worker uses one BLAS thread,
 so a file computes the same serially and in parallel, and inherits the test
 process's Julia threads and bounds checks. Workers compile with `-O1` unless
 `--optimize=N` says otherwise: nearly all of the suite's time is compilation,
-and the tests check results, not speed. A file without a result after
-`FILE_DEADLINE_SECONDS` fails by name. A worker runs several files, and the
+and the tests check results, not speed. A tuple of files in `TEST_FILES` runs
+in order on one worker, so that a later file reuses what an earlier one
+compiled (frozen_numbers.jl evaluates the Float32 designs that
+float32_purity.jl compiles). A job without a result after
+`JOB_DEADLINE_SECONDS` fails its files by name. A worker runs several files, and the
 methods a file adds to IMAPDOAS functions (a test state kind, a `Val` label)
 stay defined for the files that follow it on that worker; a file must not
 depend on them being absent. A new test file must be added to `TEST_FILES` in
