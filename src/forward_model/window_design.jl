@@ -87,8 +87,9 @@ end
 
 # Pad per-sounding spectra to a common length. Kernels read only each
 # sounding's own samples; padded grid entries are never bracketed.
-# `stack_columns` builds a padded batch on the host: the stacked columns and
-# the weights of deferred layer sums.
+# `stack_columns` builds a padded batch on the host: the stacked columns,
+# uploaded in one copy per array (many small transfers stall concurrent
+# processes sharing a GPU), and the weights of deferred layer sums.
 # `stack_layers` is the host reference of `stacked_layers`.
 function stack_columns(::Type{T},columns) where T
     out = zeros(T,maximum(length,columns),length(columns))
@@ -146,7 +147,8 @@ function stacked_sounding_arrays(ws::AbstractVector,backend)
                                                                     [v.reflector_layer_depth for v in ws],nabs,T,backend)
     return (; absorption_wavelength_nm=put(stack_columns(T,[v.absorption_wavelength_nm for v in ws])),
               absorption_lengths=put([length(v.absorption_wavelength_nm) for v in ws]),
-              solar_wavelength_nm=put(stack_columns(T,[v.solar_wavelength_nm for v in ws])), solar=put(stack_columns(T,[v.solar for v in ws])),
+              solar_wavelength_nm=put(stack_columns(T,[v.solar_wavelength_nm for v in ws])),
+              solar=put(stack_columns(T,[v.solar for v in ws])),
               solar_lengths=put([length(v.solar_wavelength_nm) for v in ws]), fixed, coefficients,
               surface_optical_depth=stacked_surface_column(surface,ws,T,put,fixed,reflector_layer_depth),
               # Without a reflecting boundary these have zero layers per sounding.
