@@ -56,7 +56,8 @@ a run with the deterministic `cuda_footprint` convolution.
   run that starts each fit from the previous footprint's result keeps a single
   fitter.
 - **Fewer host copies.** Stacked layer matrices are uploaded one sounding at a
-  time. A stack that holds only positive zeros, such as the reflector curvature, is
+  time. A stack that holds only positive zeros, such
+  as the reflector curvature of native OCO input (`ZeroLayerCurvature`), is
   created on the device without a transfer. The extra O₂ layer of the
   effective-path reflector is allocated with the layer optical depths instead
   of being appended.

@@ -44,8 +44,10 @@ end
         # Soundings with their own row counts, a negative zero and a Float64 source.
         [Float32[1 2 3; 4 5 6], fill(-0f0,5,3), Float32.(reshape(1:21,7,3)) ./ 3],
         [reshape(collect(1.0:12.0),4,3) ./ 7, zeros(6,3)],
-        # Positive zeros only stay the backend's zero fill.
+        # Positive zeros only stay the backend's zero fill, stored or not.
         [zeros(Float32,3,2), zeros(Float32,7,2)],
+        [I.ZeroLayerCurvature{Float32}(3,2), I.ZeroLayerCurvature{Float32}(7,2)],
+        [I.ZeroLayerCurvature{Float32}(3,2), Float32[1 2; 3 4]],
         # No layers.
         [zeros(Float32,4,0), zeros(Float32,6,0)])
     for matrices in batches
@@ -53,5 +55,7 @@ end
     end
     @test_throws DimensionMismatch I.stacked_layers(Float32,[zeros(Float32,2,3),ones(Float32,2,2)],4,I.CPU())
     @test I.positive_zeros(zeros(3)) && !I.positive_zeros([0.0,-0.0]) && !I.positive_zeros([0.0,1e-300])
+    # A sounding fitted alone receives the zeros stored.
+    @test same_bits(I.stored_curvature(I.ZeroLayerCurvature{Float32}(3,2)),zeros(Float32,3,2))
 end
 end

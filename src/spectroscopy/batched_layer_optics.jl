@@ -270,7 +270,7 @@ The reflecting-boundary layout of a deferred window: `NoReflectorLayers()`
 without a reflector state (`kind === nothing`), or the `ReflectorLayers` of a
 `ReflectorPressure` state, with the validated Met layer edges (hPa, before any
 virtual layer edge) and the scene's layer curvature (absorption grid × layer),
-built as `assemble_layer_depth` builds them on the host.
+built as `assemble_layer_depth` builds them on the host (`deferred_curvature`).
 """
 deferred_reflector(::Type{T},g,w,::Nothing,pressure,virtual,samples) where T =
     NoReflectorLayers(), T[], zeros(T,samples,0)
@@ -278,9 +278,48 @@ function deferred_reflector(::Type{T},g,w,::ReflectorPressure,pressure,virtual,s
     isempty(w.fixed_gases) && throw(ArgumentError("reflector_pressure needs fixed gas layer optics"))
     edges = reflector_edges(T,g,pressure)
     met = length(pressure)
-    curvature = zeros(T,samples,met+virtual_layer_count(virtual))
-    foreach(gas -> add_layer_curvature!(curvature,g,gas,1:met),w.fixed_gases)
+    curvature = deferred_curvature(T,g,w.fixed_gases,samples,met+virtual_layer_count(virtual),1:met)
     return ReflectorLayers(met,virtual), edges, curvature
+end
+
+"""
+    ZeroLayerCurvature{T}(samples, layers)
+
+A reflecting-layer curvature (absorption grid × layer) that is zero
+everywhere, as for an input without `optical_depth_quadratic`
+(`deferred_curvature`), read without storing the zeros. A batch of them
+stays the backend's zero fill (`stacked_layers`); a sounding fitted alone receives the stored zeros
+(`stored_curvature`, called by `resolve_layer_sums`).
+"""
+struct ZeroLayerCurvature{T} <: AbstractMatrix{T}
+    samples::Int
+    layers::Int
+end
+Base.size(c::ZeroLayerCurvature) = (c.samples,c.layers)
+Base.@propagate_inbounds function Base.getindex(c::ZeroLayerCurvature{T},i::Int,k::Int) where T
+    @boundscheck checkbounds(c,i,k)
+    return zero(T)
+end
+positive_zeros(::ZeroLayerCurvature) = true
+stored_curvature(curvature::AbstractMatrix) = curvature
+stored_curvature(curvature::ZeroLayerCurvature{T}) where T = zeros(T,size(curvature))
+
+"""
+    deferred_curvature(T, g, gases, samples, layers, met) -> AbstractMatrix{T}
+
+The layer curvature `c_k` of a deferred window: the scene's
+`optical_depth_quadratic/<gas>` of each gas of `gases` that has one, added
+to the Met layer columns `met` of `samples × layers` zeros
+(`add_layer_curvature!`). An input type whose scenes never carry quadratic
+optical depths returns a `ZeroLayerCurvature` instead (native OCO input, in
+`ext/oco/windows.jl`). The curvature's type thus follows the input type, not
+the scene, so it never splits the soundings of one input into separate
+stacked fits (`stack_key`).
+"""
+function deferred_curvature(::Type{T},g,gases,samples,layers,met) where T
+    curvature = zeros(T,samples,layers)
+    foreach(gas -> add_layer_curvature!(curvature,g,gas,met),gases)
+    return curvature
 end
 
 """
@@ -487,6 +526,7 @@ function resolve_layer_sums(sums::DeferredLayerSums,w,backend)
     host_fixed = vec(host_array(fixed))
     layers = resolved_reflector(w.reflector_layer_depth,reflector)
     resolved = (; w..., fixed=host_fixed, coefficients=host_array(coefficients)[:,:,1], reflector_layer_depth=layers,
+                  reflector_layer_curvature=stored_curvature(w.reflector_layer_curvature),
                   surface_optical_depth=resolved_surface(get(w,:surface_optical_depth,nothing),host_fixed,layers))
     hasproperty(w,:potassium_template) || return resolved
     return (; resolved..., potassium_template=resolve_layer_sums(w.potassium_template,backend))

@@ -243,6 +243,13 @@ Base.iterate(g::NativeWindowInput,state...) = iterate(native_input_entries(g),st
 Base.length(g::NativeWindowInput) = count(!isnothing,values(g.fields)) + length(g.vmr) + length(g.broadeners) + length(g.origins) + length(g.priors)
 # The stored vector itself: the detector grids are shared by every sounding of a footprint.
 I.grid(g::NativeWindowInput,key::Symbol; min_length=2) = I.checked_grid(I.sample(g,key)::Vector{Float64},key,min_length)
+# Native OCO input carries no `optical_depth_quadratic`, so the layer
+# curvature of its deferred reflector windows is zero and stays unstored.
+function I.deferred_curvature(::Type{T},g::NativeWindowInput,gases,samples,layers,met) where T
+    any(gas -> haskey(g,"optical_depth_quadratic/$gas"),gases) &&
+        throw(ArgumentError("native OCO input has no optical_depth_quadratic; its deferred layer curvature is zero"))
+    return I.ZeroLayerCurvature{T}(samples,layers)
+end
 I.scene_vmr_origin(g::NativeWindowInput,gas) = get(g.origins,gas,nothing)
 I.scene_prior_field(g::NativeWindowInput,key) = g.priors[key]
 I.scene_prior_field(g::NativeWindowInput,key,default) = get(g.priors,key,default)
