@@ -2,6 +2,7 @@
 # a dictionary or a typed model) and the source of every prior, which it
 # explains without reopening the inputs.
 using Test, IMAPDOAS, HDF5
+using IMAPDOAS.RetrievalIO: CDF5
 import TOML
 using SHA: sha256
 
@@ -82,10 +83,12 @@ end
         # This copy lets us remove the source after the run.
         scene = joinpath(dir,"observations.h5")
         cp(ref.scene,scene)
-        file = run_retrieval(Run(ref.recipe,ref.recipe_path,scene,joinpath(dir,"result.h5"),CPU(),Float64))
+        # The prior trace is optional product content; explain_prior needs it.
+        product = ColumnarOutput(CDF5(); omit=())
+        file = run_retrieval(Run(ref.recipe;scene,output=joinpath(dir,"result.nc"),product))
         rm(scene)
-        a = explain_prior(file,"co2_scale")
-        @test a == explain_prior(file,a.sounding_id,"co2_scale")
+        a = explain_prior(CDF5(),file,"co2_scale")
+        @test a == explain_prior(CDF5(),file,a.sounding_id,"co2_scale")
         @test a.center == a.initial == 1
         @test a.base_center == a.center && a.base_sigma == a.sigma == 0.4
         @test a.initial_source == a.base_center_source
@@ -95,16 +98,13 @@ end
         @test a.fitted ≈ 1.04 atol=1e-3
         @test !isempty(a.rule["reason"])
         @test length(a.provenance["scene_sha256"]) == 64
-        @test_throws ArgumentError explain_prior(file,"unknown")
-        @test_throws ArgumentError explain_prior(file,-123,"co2_scale")
-        @test_throws ArgumentError explain_prior(file,"co2_scale";sounding_index=2)
-        @test_throws ArgumentError explain_prior(file,"co2_scale";column=0)
-        @test_throws ArgumentError explain_prior(file,"co2.P0")
-        # Old spectra remain readable with HDF5, but have no recorded source history.
-        h5open(joinpath(dir,"old.h5"),"w") do f
-            f["dummy"] = 1
-        end
-        @test_throws "no prior audit" explain_prior(joinpath(dir,"old.h5"),"co2_scale")
+        @test_throws ArgumentError explain_prior(CDF5(),file,"unknown")
+        @test_throws ArgumentError explain_prior(CDF5(),file,-123,"co2_scale")
+        @test_throws ArgumentError explain_prior(CDF5(),file,"co2_scale";sounding_index=2)
+        @test_throws ArgumentError explain_prior(CDF5(),file,"co2.P0")
+        # A product written without the prior trace says what explain_prior needs.
+        lean = run_retrieval(Run(ref.recipe;scene=ref.scene,output=joinpath(dir,"lean.nc"),product=ColumnarOutput(CDF5())))
+        @test_throws "leaves out the prior trace" explain_prior(CDF5(),lean,"co2_scale")
     end
 end
 

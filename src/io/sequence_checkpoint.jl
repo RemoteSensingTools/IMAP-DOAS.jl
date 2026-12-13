@@ -130,27 +130,44 @@ end
 function read_sequence_checkpoint(run, metadata)
     path = run.scene.continue_from
     isnothing(path) && return NativeSequenceCheckpoint(run.precision,run.fire_sounding_ids), nothing
-    isfile(path) || throw(ArgumentError("oco.continue_from file does not exist: $path"))
+    ispath(path) || throw(ArgumentError("oco.continue_from file does not exist: $path"))
+    text, recorded = stored_checkpoint(run.product,path)
+    digest = bytes2hex(sha256(text))
+    digest == recorded || throw(ArgumentError("native sequence checkpoint SHA-256 mismatch: $path"))
+    data = TOML.parse(text)
+    version = get(data,"version",nothing)
+    version isa Int && version in eachindex(CHECKPOINT_WARM_COORDINATES) ||
+        throw(ArgumentError("unsupported native sequence checkpoint version"))
+    expected = checkpoint_bindings(metadata)
+    actual = data["bindings"]
+    for field in union(keys(expected),keys(actual))
+        isequal(get(expected,field,nothing),get(actual,field,nothing)) ||
+            throw(ArgumentError("oco.continue_from differs in $field: $path"))
+    end
+    return decode_sequence_checkpoint(run,data), digest
+end
+
+"""
+    stored_checkpoint(output, path) -> (toml, sha256)
+
+The native sequence checkpoint of the finished product `path` and its recorded
+SHA-256: the global attributes `sequence_checkpoint_toml` and
+`sequence_checkpoint_sha256` of a columnar product, read in the run's own
+product format.
+"""
+function stored_checkpoint(o::ColumnarOutput,path)
+    attributes = RetrievalIO.read_attributes(o.format,path)
+    haskey(attributes,"sequence_checkpoint_toml") && haskey(attributes,"sequence_checkpoint_sha256") ||
+        throw(ArgumentError("oco.continue_from has no native sequence checkpoint: $path"))
+    return attributes["sequence_checkpoint_toml"], attributes["sequence_checkpoint_sha256"]
+end
+function stored_checkpoint(::SoundingGroupsHDF5,path)
     return h5open(path,"r") do old
         haskey(old,"sequence_checkpoint/toml") && haskey(attributes(old),"sequence_checkpoint_sha256") ||
             throw(ArgumentError("oco.continue_from has no native sequence checkpoint: $path"))
         haskey(old,"soundings") && haskey(old,"prior_audit/sounding_ids") ||
             throw(ArgumentError("oco.continue_from needs a completed native result: $path"))
-        text = read(old["sequence_checkpoint/toml"])
-        digest = bytes2hex(sha256(text))
-        digest == metadata_value(attributes(old),"sequence_checkpoint_sha256") ||
-            throw(ArgumentError("native sequence checkpoint SHA-256 mismatch: $path"))
-        data = TOML.parse(text)
-        version = get(data,"version",nothing)
-        version isa Int && version in eachindex(CHECKPOINT_WARM_COORDINATES) ||
-            throw(ArgumentError("unsupported native sequence checkpoint version"))
-        expected = checkpoint_bindings(metadata)
-        actual = data["bindings"]
-        for field in union(keys(expected),keys(actual))
-            isequal(get(expected,field,nothing),get(actual,field,nothing)) ||
-                throw(ArgumentError("oco.continue_from differs in $field: $path"))
-        end
-        return decode_sequence_checkpoint(run,data), digest
+        return read(old["sequence_checkpoint/toml"]), read(attributes(old)["sequence_checkpoint_sha256"])
     end
 end
 

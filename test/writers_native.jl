@@ -160,8 +160,8 @@ end
         @test header.attributes["schema_violation_count"] == 0
         # Row assembly of native soundings (detector maps, SpikeEOF, effective-oxygen-free group): typed and allocation-free.
         check_row_assembly(run, run.product, delivered_soundings(run))
-        # Continue from an HDF5 product into a columnar product.
-        part1 = run_retrieval(job("part1.h5", [1], [1, 8]))
+        # Continue from a columnar product.
+        part1 = run_retrieval(job("part1.nc", [1], [1, 8]; product=columnar))
         part2 = run_retrieval(job("part2.nc", [2, 3], [1, 8]; prior=part1, product=columnar))
         @test RetrievalIO.read_classic_header(part2).attributes["sequence_continued_from"] == basename(part1)
         # A catalog of both products: orbit, time range, extremes, counts and file hashes.

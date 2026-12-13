@@ -1,7 +1,8 @@
 # A native walking retrieval split into segments continues from each
-# segment's product (HDF5 or columnar) exactly as one continuous run.
+# segment's columnar product exactly as one continuous run.
 using HDF5: h5open, attributes
 import IMAPDOAS as I
+const RetrievalIO = I.RetrievalIO
 using IMAPDOAS: read_run, prepare, run_retrieval
 import InstrumentOperator
 using Test
@@ -22,7 +23,9 @@ using Main.TestFixtures
             native = Dict{String,Any}("l1b"=>l1b,"met"=>metfile,"frames"=>frames,"footprints"=>fps,"workers"=>2,
                                        "grid_step_nm"=>step,"pixel_ranges"=>Dict("a"=>[780,833]))
             isnothing(prior) || (native["continue_from"] = prior)
-            config = Dict("run_version"=>1,"recipe"=>"science.toml","output"=>name*".h5",
+            # Every spectrum and the prior trace, for the comparison and explain_prior.
+            product = Dict("format"=>"netcdf","spectra"=>"all","omit"=>String[])
+            config = Dict("run_version"=>1,"recipe"=>"science.toml","output"=>name*".nc","product"=>product,
                           "precision"=>precision,"oco"=>native,"fire"=>Dict("sounding_ids"=>fires))
             path = joinpath(dir,name*".toml")
             open(io -> TOML.print(io,config;sorted=true),path,"w")
@@ -61,12 +64,12 @@ using Main.TestFixtures
 
         science_fields = ("state","covariance","averaging_kernel","modeled","residual","mask","noise_sigma",
                           "nonlinear_initial","nonlinear_prior_mean","nonlinear_prior_sigma")
+        read_column(file,name) = RetrievalIO.read_variable(RetrievalIO.CDF5(),file,name)
+        row(x,r) = selectdim(x,ndims(x),r)
         function fits(file)
-            h5open(file,"r") do h
-                Dict(read(attributes(g)["sounding_id"]) =>
-                     (read(attributes(g)["status"]),[read(g["a/1/"*key]) for key in science_fields if haskey(g,"a/1/"*key)])
-                     for g in values(h["soundings"]))
-            end
+            status = read_column(file,"status")
+            fields = [read_column(file,"a__"*key) for key in science_fields]
+            Dict(id => (status[r],[row(x,r) for x in fields]) for (r,id) in enumerate(read_column(file,"sounding_id")))
         end
         segmented = merge(fits.((first_part,second_part,invalid_part,third_part,last_part))...)
         @test isequal(segmented,fits(continuous))
@@ -85,21 +88,20 @@ using Main.TestFixtures
         @test state_of(continued[first(ready)]) != state_of(fresh[first(ready)])
         @test_throws "must start after processed frame" I.retrieve_batch(job("overlap_memory",[1,2],[1];prior=first_part))
         @test_throws "acquisition order" I.retrieve_batch(resumed,reverse(resumed_scenes))
-        h5open(last_part,"r") do h
-            @test read(attributes(h)["sequence_continued_from"]) == third_part
-            h5open(continuous,"r") do all
-                @test read(h["sequence_checkpoint/toml"]) == read(all["sequence_checkpoint/toml"])
-            end
-            bindings = TOML.parse(read(h["sequence_checkpoint/toml"]))["bindings"]
-            for package in ("imapdoas","optimal_estimation","atmospheric_absorption","instrument_operator")
-                key = package*"_source_sha256"
-                @test bindings[key] == read(attributes(h)[key])
-            end
+        attributes_of(file) = RetrievalIO.read_attributes(RetrievalIO.CDF5(),file)
+        last_attributes = attributes_of(last_part)
+        @test last_attributes["sequence_continued_from"] == basename(third_part)
+        @test last_attributes["sequence_checkpoint_toml"] == attributes_of(continuous)["sequence_checkpoint_toml"]
+        bindings = TOML.parse(last_attributes["sequence_checkpoint_toml"])["bindings"]
+        for package in ("imapdoas","optimal_estimation","atmospheric_absorption","instrument_operator")
+            key = package*"_source_sha256"
+            @test bindings[key] == last_attributes[key]
         end
-        trace(out,fp,frame,state="shift") = I.explain_prior(out,ids[fp,frame],state)
+        trace(out,fp,frame,state="shift") = I.explain_prior(RetrievalIO.CDF5(),out,ids[fp,frame],state)
         @test trace(second_part,1,2).sequence_status == "previous_accepted"
         @test trace(second_part,1,2,"water").warm_started
-        @test trace(second_part,1,2).sigma ≈ hypot(trace(first_part,1,1).posterior_sigma,0.25)
+        # The product stores the posterior sigma in Float32.
+        @test trace(second_part,1,2).sigma ≈ hypot(trace(first_part,1,1).posterior_sigma,0.25) rtol=eps(Float32)
         @test trace(third_part,8,3).sequence_status == "frame_gap"  # first resumed fit follows an invalid segment
         @test trace(last_part,1,4).sequence_status == "previous_rejected"
         @test trace(last_part,1,5).sequence_status == "fire_change"  # into the fire sounding
@@ -120,10 +122,13 @@ using Main.TestFixtures
         h5open(wrong_met,"r+") do h
             attributes(h)["revision"]="changed atmosphere input"
         end
-        legacy = joinpath(dir,"legacy.h5")
-        h5open(legacy,"w") do h
-            h["old_product"] = 1
+        # A product without a checkpoint, and one whose checkpoint names other software.
+        function product_with(path,attributes)
+            schema = RetrievalIO.ProductSchema("sounding",RetrievalIO.Dimension[],[RetrievalIO.Variable("x",Float64)];attributes)
+            RetrievalIO.finalize!(RetrievalIO.create(RetrievalIO.CDF5(),path,schema,1))
+            return path
         end
+        legacy = product_with(joinpath(dir,"legacy.nc"),Dict{String,Any}("title"=>"a product of a run without walking states"))
         for (attempt,message) in (
             (job("overlap",[1,2],[1];prior=first_part),"must start after processed frame"),
             (job("fire_changed",[2],[1];prior=first_part,fires=[ids[1,1]]),"changes the fire flag"),
@@ -144,18 +149,11 @@ using Main.TestFixtures
         @test !ispath(changed.output)
         write(file,old_recipe)
 
-        changed_software = joinpath(dir,"different_software.h5")
-        h5open(first_part,"r") do h
-            saved = TOML.parse(read(h["sequence_checkpoint/toml"]))
-            saved["bindings"]["optimal_estimation_source_sha256"] = repeat("0",64)
-            payload = sprint(io -> TOML.print(io,saved;sorted=true))
-            h5open(changed_software,"w") do f
-                f["sequence_checkpoint/toml"] = payload
-                f["prior_audit/sounding_ids"] = ids[:,1]
-                close(I.create_group(f,"soundings"))
-                attributes(f)["sequence_checkpoint_sha256"] = bytes2hex(I.sha256(payload))
-            end
-        end
+        saved = TOML.parse(attributes_of(first_part)["sequence_checkpoint_toml"])
+        saved["bindings"]["optimal_estimation_source_sha256"] = repeat("0",64)
+        payload = sprint(io -> TOML.print(io,saved;sorted=true))
+        changed_software = product_with(joinpath(dir,"different_software.nc"),
+            Dict{String,Any}("sequence_checkpoint_toml"=>payload,"sequence_checkpoint_sha256"=>bytes2hex(I.sha256(payload))))
         changed = job("software_changed",[2],[1];prior=changed_software)
         @test_throws "differs in optimal_estimation_source_sha256" run_retrieval(changed)
         @test !ispath(changed.output)

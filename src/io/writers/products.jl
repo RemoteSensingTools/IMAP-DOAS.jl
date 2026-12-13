@@ -319,8 +319,8 @@ function finish_product!(s::ColumnarSink, recipe, ids, prior_sources, checkpoint
     finish_columns!(s, late)
 end
 
-# The native sequence checkpoint as attributes (TOML text and its SHA-256).
-# Continuing a run (`oco.continue_from`) still reads HDF5 sounding products.
+# The native sequence checkpoint as attributes (TOML text and its SHA-256), which
+# a continued run reads back (`oco.continue_from`, `stored_checkpoint`).
 checkpoint_attributes(::Nothing, metadata) = Dict{String,Any}()
 function checkpoint_attributes(c::NativeSequenceCheckpoint, metadata)
     payload = checkpoint_toml(checkpoint_contents(c, metadata))

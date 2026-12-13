@@ -1,5 +1,40 @@
-# Julia readers for per-row matrices of columnar products, returning
-# Julia-indexed arrays `M[i, j, row]` whatever the on-disk orientation.
+# Julia readers of columnar products: per-row matrices as Julia-indexed arrays
+# `M[i, j, row]` whatever the on-disk orientation, the fit of a row and the
+# continuum model of a row.
+
+#### A product on disk
+
+"""
+A columnar product on disk: its global attributes, its variable names and the
+variables read so far (each read whole, once); `spectra` is its spectra
+table, opened when first needed.
+"""
+mutable struct ColumnarProduct{F<:RetrievalIO.ProductFormat}
+    const format::F
+    const path::String
+    const attributes::Dict{String,Any}
+    const names::Set{String}
+    const variables::Dict{String,Any}
+    spectra::Union{Nothing,ColumnarProduct{F}}
+end
+ColumnarProduct(format::RetrievalIO.ProductFormat, path::AbstractString) =
+    ColumnarProduct(format, String(path), RetrievalIO.read_attributes(format, path),
+                    Set{String}(RetrievalIO.variable_names(format, path)), Dict{String,Any}(), nothing)
+stored(p::ColumnarProduct, name) = get!(() -> RetrievalIO.read_variable(p.format, p.path, name), p.variables, name)
+function stored(p::ColumnarProduct, name, missing_reason)
+    name in p.names || throw(ArgumentError("$(basename(p.path)) has no variable $name: $missing_reason"))
+    return stored(p, name)
+end
+function product_attribute(p::ColumnarProduct, key)
+    haskey(p.attributes, key) || throw(ArgumentError("$(basename(p.path)) has no global attribute $key; is it an IMAP-DOAS columnar product?"))
+    return p.attributes[key]
+end
+# A list attribute as read back: a list (Zarr, netCDF-4), one text (a one-element list) or, in CDF-5,
+# one newline-separated text.
+text_list(x::AbstractString) = isempty(x) ? String[] : split(x, '\n')
+text_list(x::AbstractVector) = x
+
+#### Per-row matrices
 
 """
     read_averaging_kernel(format, path, group) -> Array{Float32,3}
@@ -37,37 +72,70 @@ function covariance_matrices(stored, ::Val{2})
     return out
 end
 
-#### The continuum of a row
+#### The fit of a row
 
 """
-A columnar product on disk: its global attributes, its variable names and the
-variables read so far (each read whole, once); `spectra` is its spectra
-table, opened when first needed.
+    read_fit(format, path, row, group)
+    read_fit(format, path, rows::AbstractVector, group)
+
+The fit of fit group `group` in row `row` (1-based along `$COLUMNAR_ROW_DIMENSION`)
+of a columnar product, over the states that row fitted in the group's declared
+order, or `nothing` where the row has no fit of the group. A NamedTuple of
+
+- `names`, `units`, `kinds`: the fitted states;
+- `state`, `prior_mean`, `prior_sigma` (Float64) and `posterior_sigma` (Float32);
+- `covariance`: the full posterior covariance (Float32), and `averaging_kernel`
+  `A[i, j] = ∂x̂ᵢ/∂xⱼ` (Float32, `nothing` when the product leaves it out);
+- `nonlinear`, `nonlinear_prior_mean`, `nonlinear_prior_sigma`,
+  `nonlinear_initial`: the fitted nonlinear states;
+- `status`, `stop_criterion` (labels), `accepted`, `chi2`, `dof`, `iterations`;
+- `spectra`: `nothing`, or where the main table holds the spectra, a NamedTuple of
+  `detector_nm`, `radiance`, `noise_sigma`, `modeled`, `residual` and `mask`,
+  each the selected detectors of the group's windows in window order.
+
+Labels are read with this version's enumerations. Every call reads the
+variables it needs whole, so pass all the rows you need in one call.
 """
-mutable struct ColumnarProduct{F<:RetrievalIO.ProductFormat}
-    const format::F
-    const path::String
-    const attributes::Dict{String,Any}
-    const names::Set{String}
-    const variables::Dict{String,Any}
-    spectra::Union{Nothing,ColumnarProduct{F}}
+read_fit(format::RetrievalIO.ProductFormat, path::AbstractString, row::Integer, group::AbstractString) =
+    only(read_fit(format, path, [row], group))
+function read_fit(format::RetrievalIO.ProductFormat, path::AbstractString, rows::AbstractVector{<:Integer}, group::AbstractString)
+    p = ColumnarProduct(format, path)
+    group in text_list(product_attribute(p, FIT_GROUPS_ATTRIBUTE)) || throw(ArgumentError("$(basename(path)) has no fit group $group"))
+    return [row_fit(p, Int(row), String(group)) for row in rows]
 end
-ColumnarProduct(format::RetrievalIO.ProductFormat, path::AbstractString) =
-    ColumnarProduct(format, String(path), RetrievalIO.read_attributes(format, path),
-                    Set{String}(RetrievalIO.variable_names(format, path)), Dict{String,Any}(), nothing)
-stored(p::ColumnarProduct, name) = get!(() -> RetrievalIO.read_variable(p.format, p.path, name), p.variables, name)
-function stored(p::ColumnarProduct, name, missing_reason)
-    name in p.names || throw(ArgumentError("$(basename(p.path)) has no variable $name: $missing_reason"))
-    return stored(p, name)
+
+function row_fit(p::ColumnarProduct, row, g)
+    n(x) = group_column(g, x)
+    stored(p, n("fit_present"))[row] == 1 || return nothing
+    on_states(name) = view(stored(p, name), :, row)
+    fitted = findall(==(1), on_states(n("state_fitted")))
+    names = stored(p, n(STATE_SUFFIX))[fitted]
+    declared_nonlinear = n(NONLINEAR_SUFFIX) in p.names ? stored(p, n(NONLINEAR_SUFFIX)) : String[]
+    nonlinear = [k for k in eachindex(declared_nonlinear) if declared_nonlinear[k] in names]
+    on_nonlinear(name) = stored(p, name)[nonlinear, row]
+    kernel = n("averaging_kernel") in p.names ? permutedims(stored(p, n("averaging_kernel"))[:, :, row])[fitted, fitted] : nothing
+    labels(e, name) = e.meanings[Int(stored(p, n(name))[row]) + 1]
+    return (; names, units=stored(p, n("state_units"))[fitted], kinds=stored(p, n("state_kind"))[fitted],
+            state=on_states(n("state"))[fitted], prior_mean=on_states(n("prior_mean"))[fitted],
+            prior_sigma=on_states(n("prior_sigma"))[fitted], posterior_sigma=on_states(n("posterior_sigma"))[fitted],
+            covariance=row_covariance(stored(p, n("covariance")), row)[fitted, fitted], averaging_kernel=kernel,
+            nonlinear=declared_nonlinear[nonlinear], nonlinear_prior_mean=on_nonlinear(n("nonlinear_prior_mean")),
+            nonlinear_prior_sigma=on_nonlinear(n("nonlinear_prior_sigma")), nonlinear_initial=on_nonlinear(n("nonlinear_initial")),
+            status=labels(fit_status_enumeration(), "status"), stop_criterion=labels(stop_criterion_enumeration(), "stop_criterion"),
+            accepted=stored(p, n("accepted"))[row] == 1, chi2=stored(p, n("chi2"))[row], dof=stored(p, n("dof"))[row],
+            iterations=Int(stored(p, n("iterations"))[row]), spectra=row_spectra(p, g, row))
 end
-function product_attribute(p::ColumnarProduct, key)
-    haskey(p.attributes, key) || throw(ArgumentError("$(basename(p.path)) has no global attribute $key; is it an IMAP-DOAS columnar product?"))
-    return p.attributes[key]
+"""The spectra of a row's fit, each window's selected detectors in window order; `nothing` without stored spectra."""
+function row_spectra(p::ColumnarProduct, g, row)
+    group_column(g, "modeled") in p.names || return nothing
+    start = stored(p, group_column(g, "window_pixel_start"))
+    count = view(stored(p, group_column(g, "window_channel_count")), :, row)
+    pixels(name) = reduce(vcat, (stored(p, group_column(g, name))[start[k]+1:start[k]+count[k], row] for k in eachindex(start)))
+    return (; detector_nm=pixels("detector_nm"), radiance=pixels("radiance"), noise_sigma=pixels("noise_sigma"),
+            modeled=pixels("modeled"), residual=pixels("residual"), mask=pixels("mask"))
 end
-# A list attribute as read back: a list (Zarr, netCDF-4), one text (a one-element list) or, in CDF-5,
-# one newline-separated text.
-text_list(x::AbstractString) = isempty(x) ? String[] : split(x, '\n')
-text_list(x::AbstractVector) = x
+
+#### The continuum of a row
 
 """
     continuum_model(format, path, row, window; spectral_interpolant=nothing)
