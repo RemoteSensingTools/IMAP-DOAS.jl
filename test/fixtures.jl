@@ -198,10 +198,10 @@ end
 # The 770 nm window shared with `effective_surface_scenes`:
 # detector grid and response, a receding solar spectrum, an O₂ ABSCO table and
 # the recipe that fits an effective O₂ reflecting boundary, surface SIF and a
-# K I line with its width and a residual solar velocity; with `telluric`, also
+# K I line with its width and a residual solar velocity; with `atmospheric_velocity`, also
 # a residual atmospheric velocity, which moves the reflected-path and the
 # separately prepared surface optical depths.
-function effective_surface_setup(; precision=Float64, telluric=false)
+function effective_surface_setup(; precision=Float64, atmospheric_velocity=false)
     center, gaussian_hwhm = 770.108, 0.002
     λ = collect(769.6:0.001:770.3)
     detector = λ[30:8:end-30]
@@ -216,8 +216,12 @@ function effective_surface_setup(; precision=Float64, telluric=false)
     T_grid = repeat([220., 310.],1,length(pressure_grid))
     σ(w,p,t) = 1.5e-25*((0.3+p/1400)*exp(-((w-769.80)/0.040)^2) +
                          (0.5+t/500)*exp(-((w-center)/0.085)^2))
-    # One table node beyond each end of the window, read by the default Catmull–Rom lookup.
-    λtable = [2λ[1]-λ[2]; λ; 2λ[end]-λ[end-1]]
+    # The gas grid is the fine grid; with the velocity it reaches beyond it by
+    # more than the Doppler reach of the velocity bounds.
+    margin = EFFECTIVE_SURFACE_GAS_MARGIN_NM
+    gas_grid = atmospheric_velocity ? collect(range(λ[1]-margin,λ[end]+margin;step=λ[2]-λ[1])) : λ
+    # One table node beyond each end of the gas grid, read by the default Catmull–Rom lookup.
+    λtable = [2gas_grid[1]-gas_grid[2]; gas_grid; 2gas_grid[end]-gas_grid[end-1]]
     lookup = [σ(λtable[k],p,t) for k in reverse(eachindex(λtable)), _ in (0.,),
               t in T_grid[:,1], p in pressure_grid]
     atlas = AA.AbscoLUT(AA.resolve_molecule("O2"),-1,reverse(1e7 ./ λtable),pressure_grid,
@@ -229,7 +233,7 @@ function effective_surface_setup(; precision=Float64, telluric=false)
     line = PotassiumLine(center,gaussian_hwhm,0.015,SurfaceSIF(),false)
     # The step of the solar velocity, so the reference differences of the
     # analytic Jacobian test (`REFERENCE_STEP_FRACTION` of it) stay above rounding.
-    atmosphere = telluric ? (State(:telluric,ResidualAtmosphericVelocity();prior=Uninformative(0.),lower=-4000.,upper=4000.,
+    atmosphere = atmospheric_velocity ? (State(:atmosphere,ResidualAtmosphericVelocity();prior=Uninformative(0.),lower=-4000.,upper=4000.,
                                    step=IMAPDOAS.state_defaults(ResidualSolarVelocity()).step),) : ()
     w = Window(:red;range_nm=extrema(λ),reference_nm=771.,continuum_degree=0,
         emission=SurfaceSIF(),states=(:pressure,:width,:velocity,map(s -> Symbol(s.id),atmosphere)...),
@@ -237,20 +241,20 @@ function effective_surface_setup(; precision=Float64, telluric=false)
     tol = precision === Float32 ? 1e-5 : 1e-8
     recipe = RetrievalModel((w,p_state,width,velocity,atmosphere...);spectroscopy=Dict("O2"=>atlas),
         algorithm=OE.SafeguardedGaussNewton(max_iter=40,tol=tol))
-    return (; center, gaussian_hwhm, λ, detector, R, solar_shape, receding, solar_factor, solar_grid, σ, p_state, recipe)
+    return (; center, gaussian_hwhm, λ, gas_grid, detector, R, solar_shape, receding, solar_factor, solar_grid, σ, p_state, recipe)
 end
 
 # Soundings with their own Met surface pressure, layer edges, humidity and
 # geometry fit an effective O₂ reflecting boundary, surface SIF and a K I line.
 # The window, tables and recipe are those of `effective_surface_setup`.
-function effective_surface_scenes(; precision=Float64, telluric=false)
-    setup = effective_surface_setup(; precision, telluric)
+function effective_surface_scenes(; precision=Float64, atmospheric_velocity=false)
+    setup = effective_surface_setup(; precision, atmospheric_velocity)
     (; detector, receding, recipe) = setup
     scenes = map(1:3) do k
         input, met = effective_surface_input(setup,k)
         scene = prepare(recipe,Dict("red"=>merge(input,Dict("radiance"=>zeros(length(detector)))));precision)
         truth = [0.92-0.01k,0.018+0.002k,0.0015]
-        atmosphere = telluric ? [EFFECTIVE_SURFACE_TELLURIC_M_S*k] : Float64[]
+        atmosphere = atmospheric_velocity ? [EFFECTIVE_SURFACE_ATMOSPHERE_M_S*k] : Float64[]
         modeled = simulate(scene,truth,[met-200+150k,17.0+k,receding-30k,atmosphere...])
         noisy = modeled .+ 5e-5 .* sin.(1.7 .* eachindex(modeled) .+ k)
         prepare(recipe,Dict("red"=>merge(input,Dict("radiance"=>noisy)));precision,frame=k,footprint=2,sounding_id=10+k)
@@ -258,12 +262,15 @@ function effective_surface_scenes(; precision=Float64, telluric=false)
     return recipe, IMAPDOAS.SpectralScene[scenes...]
 end
 
-"""Residual atmospheric velocity (m/s) of sounding `k` of `effective_surface_scenes(; telluric=true)`, per `k`."""
-const EFFECTIVE_SURFACE_TELLURIC_M_S = 35.0
+"""Reach (nm) of the gas grid of `effective_surface_setup(; atmospheric_velocity=true)` beyond its fine grid."""
+const EFFECTIVE_SURFACE_GAS_MARGIN_NM = 0.02
+
+"""Residual atmospheric velocity (m/s) of sounding `k` of `effective_surface_scenes(; atmospheric_velocity=true)`, per `k`."""
+const EFFECTIVE_SURFACE_ATMOSPHERE_M_S = 35.0
 
 # Inputs of sounding `k` of `effective_surface_scenes`, without radiance, and its Met surface pressure.
 function effective_surface_input(setup,k)
-    (; λ, detector, R, solar_shape, solar_grid, p_state) = setup
+    (; λ, gas_grid, detector, R, solar_shape, solar_grid, p_state) = setup
     met = 980. + 15k
     upper = p_state.kind.policy.maximum_pressure_factor * met
     q = [0.001,0.010+0.002k]
@@ -276,6 +283,7 @@ function effective_surface_input(setup,k)
         "prior_vmr/O2"=>fill(0.2095,2),"incident_airmass"=>sun,"viewing_airmass"=>view,
         "surface_pressure_hpa"=>met,"near_surface_specific_humidity"=>last(q),
         "prior_upper/pressure"=>upper,"prior_mean/pressure"=>met,"noise_sigma"=>detector_noise)
+    gas_grid === λ || (input["absorption_wavelength_nm"] = gas_grid)
     return input, met
 end
 
@@ -475,7 +483,7 @@ for K in (UndifferentiatedKind,InertKind)
     # Neither moves the detector or the solar wavelengths.
     @eval IMAPDOAS.detector_wavelength_role(::$K) = IMAPDOAS.FixedDetectorWavelength()
     @eval IMAPDOAS.moves_solar_wavelength(::$K) = false
-    @eval IMAPDOAS.moves_telluric_wavelength(::$K) = false
+    @eval IMAPDOAS.moves_absorption_wavelength(::$K) = false
 end
 # Product labels of the kinds defined here.
 IMAPDOAS.kind_label(::Type{UndifferentiatedKind}) = "undifferentiated_test_kind"
@@ -861,6 +869,95 @@ end
 
 export ANALYTIC_JACOBIAN_RTOL, FLOAT32_JACOBIAN_RTOL, BoxSmoothedLinear, slope_reference, with_interpolant,
        wavelength_state, reference_jacobian, analytic_jacobian_errors, extension_window_scene
+export ATMOSPHERE_TRUTH, ATMOSPHERE_C_M_S, atmosphere_data, atmosphere_recipe, large_atmospheric_velocity_scene
+
+# The speed of light written out, so the synthesis below does not use IMAPDOAS.
+const ATMOSPHERE_C_M_S = 299792458.0
+# Injected states of the two soundings of `atmosphere_data`: continuum P0 and
+# P1, detector shift (pm), atmospheric and solar velocity (m/s), relative SIF.
+const ATMOSPHERE_TRUTH = (p0=(0.16,0.23), p1=(0.0008,-0.0006), shift_pm=(4.2,-3.7),
+                          atmosphere_m_s=(23.0,-31.0), sun_m_s=(17.0,-12.0), sif=(-0.016,0.021))
+# Bounds (m/s) of the atmospheric velocity of `atmosphere_recipe`: wide enough
+# for velocities whose line displacement exceeds the table interpolation error.
+const ATMOSPHERE_BOUND_M_S = 4.0e4
+
+"""
+Scene data of two soundings of a 1.1 nm window at 770 nm with three solar and
+two gas lines, synthesized without IMAPDOAS from `states` (a NamedTuple like
+`ATMOSPHERE_TRUTH`). `gas_scale` multiplies the gas optical depth,
+`solar_depth` the solar line depths.
+"""
+function atmosphere_data(states=ATMOSPHERE_TRUTH; gas_scale=1.0, solar_depth=1.0)
+    c = ATMOSPHERE_C_M_S
+    fine = collect(769.65:0.003:770.95)
+    detector = fine[36:7:end-35]
+    pixels = collect(780:779+length(detector))
+    centered_pixel = pixels .- pixels[length(pixels) ÷ 2 + 1]
+    rest = collect(769.4:0.0003:771.2)
+    bell(x,c,w) = exp(-((x-c)/w)^2)
+    sun(x) = 1 - solar_depth*(0.52bell(x,769.97,0.023) + 0.37bell(x,770.42,0.029) + 0.43bell(x,770.73,0.018))
+    gas(x) = gas_scale*(0.18bell(x,770.16,0.025) + 0.28bell(x,770.56,0.024))
+    response = [abs(λ-d) <= 0.08 ? exp(-4log(2)*((λ-d)/0.039)^2) : 0.0 for d in detector, λ in fine]
+    response ./= sum(response;dims=2)
+    incident, viewing = 1.4, 1.2
+    earth, solar = [1.000019,0.999988], [0.999973,1.000049]
+    function synthesize(j)
+        λ_telluric = (fine .+ states.shift_pm[j]/1000) ./ earth[j]
+        λ_gas = λ_telluric ./ (1 + states.atmosphere_m_s[j]/c)
+        λ_sun = λ_telluric ./ solar[j] ./ (1 + states.sun_m_s[j]/c)
+        reflected = sun.(λ_sun) .* exp.(-(incident+viewing) .* gas.(λ_gas))
+        exp.(states.p0[j] .+ states.p1[j] .* centered_pixel) .* (response*reflected .+ states.sif[j])
+    end
+    y = hcat(synthesize(1),synthesize(2))
+    return Dict{String,Any}(
+        "wavelength_nm"=>fine, "detector_nm"=>detector, "detector_pixel"=>pixels,
+        "response"=>response, "solar_wavelength_nm"=>rest, "solar"=>sun.(rest),
+        "absorption_wavelength_nm"=>rest, "pressure_hpa"=>[800.0],
+        "optical_depth/O2"=>reshape(gas.(rest),:,1), "incident_airmass"=>incident,
+        "viewing_airmass"=>viewing, "telluric_doppler_factor"=>earth, "solar_doppler_factor"=>solar,
+        "radiance"=>y, "noise_sigma"=>fill(0.001,size(y)))
+end
+
+"""
+Science TOML of the window of `atmosphere_data` with the named states
+(`shift`, `atmosphere`, `sun`, `sif`), the velocities with prior σ `velocity_sigma`.
+"""
+function atmosphere_recipe(states; precision=Float64, velocity_sigma="inf")
+    bound = ATMOSPHERE_BOUND_M_S
+    tables = Dict(
+        "shift" => "kind = \"shift\"\nunit = \"pm\"\nmean = 0.0\nsigma = inf\nlower = -15.0\nupper = 15.0\nstep = 0.05",
+        "atmosphere" => "kind = \"residual_atmospheric_velocity\"\nmean = 0.0\nsigma = $velocity_sigma\nlower = $(-bound)\nupper = $bound",
+        "sun" => "kind = \"residual_solar_velocity\"\nunit = \"m/s\"\nmean = 0.0\nsigma = $velocity_sigma\nlower = -500.0\nupper = 500.0\nstep = 1.0",
+        "sif" => "kind = \"relative_sif\"\nunit = \"1\"\nlower = -0.1\nupper = 0.1")
+    text = """
+        recipe_version = 1
+        [solver]
+        algorithm = "safeguarded_gauss_newton"
+        jacobian = "analytic"
+        max_iter = 30
+        tolerance = $(precision === Float32 ? 2e-5 : 1e-9)
+        [windows.red]
+        range_nm = [769.75, 770.85]
+        continuum_degree = 1
+        fit_space = "log_radiance"
+        emission = "apparent"
+        fixed_gases = ["O2"]
+        states = [$(join(repr.(states),", "))]
+        """ * join(("[states.$s]\n" * tables[s] for s in states),"\n")
+    return Recipe(TOML.parse(text))
+end
+
+"""
+A detector shift next to a large atmospheric velocity, ±3 × 10⁴ m/s, at
+which the absorption wavelength differs from the telluric one by 10⁻⁴ of
+itself: the detector-shift column must carry that factor. Returns the
+recipe, the scene and the state at which to check.
+"""
+function large_atmospheric_velocity_scene(; precision=Float64)
+    recipe = atmosphere_recipe(["shift","atmosphere","sif"]; precision)
+    scene = prepare(recipe,Dict("red"=>atmosphere_data());precision)
+    return recipe, scene, [2.0 -1.5; 3.0e4 -3.0e4; 0.01 -0.01]
+end
 
 """
 The rich window without emission, with a detector offset and a state of a

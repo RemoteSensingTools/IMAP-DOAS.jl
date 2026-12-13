@@ -52,12 +52,12 @@ Radiance derivative of a state that moves the observed wavelength by `h` nm
 per unit, through the telluric, absorption and solar wavelengths, the
 continuum and the emission. The absorption wavelength moves `1 + δ` times as
 far as the telluric wavelength under a residual atmospheric velocity
-(`s.telluric_delta`, zero without one).
+(`s.absorption_delta`, zero without one).
 """
 @inline function wavelength_derivative(h,s,d)
     dλ_telluric = h/s.telluric_doppler_factor[d.j]
     dλ_solar = h/s.solar_to_instrument_doppler_factor[d.j]*(one(h)+s.delta)
-    absorption_scale = one(h)+s.telluric_delta
+    absorption_scale = one(h)+s.absorption_delta
     dλ_absorption = dλ_telluric*absorption_scale
 
     # Product rule for P × S × T. The spectral slopes use different rest frames.
@@ -213,8 +213,8 @@ slopes. Terms that do not read a value leave its computation to be eliminated.
     path = s.incident_airmass[j] + s.viewing_airmass[j]
     viewing_airmass = s.viewing_airmass[j]
     # Optical-depth slopes per unit absorption wavelength, where the depths are sampled.
-    τ_slope = interpolant_slope(scheme,s.absorption_grid,s.depth,s.ka,s.fa,s.gas_wavelength,b)
-    τ_surface_slope = surface_slope(scheme,s.surface_optical_depth,s.absorption_grid,s.ka,s.fa,s.gas_wavelength,b,τ_slope)
+    τ_slope = interpolant_slope(scheme,s.absorption_grid,s.depth,s.ka,s.fa,s.absorption_wavelength,b)
+    τ_surface_slope = surface_slope(scheme,s.surface_optical_depth,s.absorption_grid,s.ka,s.fa,s.absorption_wavelength,b,τ_slope)
     solar_slope = interpolant_slope(scheme,s.solar_grid,s.solar,s.ks,s.fs,s.solar_wavelength,b)
     weights = J.weights
     # Fine-grid continuum and its derivative in the normalized wavelength x.

@@ -161,11 +161,11 @@ KernelAbstractions.
     unstretched = (observed + solar_offset_nm[j]) / solar_to_instrument_doppler_factor[j]
     solar_wavelength, delta = stretched_solar_wavelength(solar_row,solar_state_kind,state,b,unstretched,grid_center_nm)
     # A residual atmospheric velocity moves only the gas optical depths.
-    gas_wavelength, telluric_delta = absorption_wavelength(atmosphere_row,state,b,telluric_wavelength,grid_center_nm)
+    absorption_wavelength, absorption_delta = sampled_absorption_wavelength(atmosphere_row,state,b,telluric_wavelength,grid_center_nm)
 
     # Sample each spectrum in its own rest frame.
     absorption_grid = sounding_grid(absorption_wavelength_nm,absorption_lengths,b)
-    ka, fa = bracket(absorption_grid,gas_wavelength)
+    ka, fa = bracket(absorption_grid,absorption_wavelength)
     τ = interpolant_value(interpolant,absorption_grid,depth,ka,fa,b)
     # Surface emission can traverse the full Met column even for a fitted reflector.
     τ_surface = surface_depth(interpolant,absorption_grid,surface_optical_depth,ka,fa,b,τ)
@@ -196,7 +196,7 @@ KernelAbstractions.
            emission_shape, emission_at, state, solar_state_kind, basis_family, order, incident_airmass, viewing_airmass,
            telluric_doppler_factor, solar_to_instrument_doppler_factor,
            calibration_basis, grid_center_nm, half_width, plane, potassium, width_row, interpolant,
-           telluric_wavelength, gas_wavelength, telluric_delta, solar_wavelength, unstretched, delta, τ_surface,
+           telluric_wavelength, absorption_wavelength, absorption_delta, solar_wavelength, unstretched, delta, τ_surface,
            irradiance, attenuation, reflected))
 end
 

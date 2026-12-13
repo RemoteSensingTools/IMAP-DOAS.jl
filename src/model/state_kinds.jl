@@ -89,46 +89,49 @@ struct ResidualSolarVelocity <: StateKind end
 """
     ResidualAtmosphericVelocity()
 
-Residual line-of-sight velocity in m/s of the absorbing atmosphere relative to
-the instrument, on top of the telluric Doppler factor `D_t` of the geometry.
-Positive recession (the atmosphere moving away from the instrument) redshifts
-the telluric lines: a gas line at rest wavelength `λ_rest` is observed at
-`D_t (1 + v/c) λ_rest`. Only the gas optical depths move; the solar spectrum,
-the SIF shape, the K I line and the continuum keep the geometric telluric
-wavelength. Recipe kind `"residual_atmospheric_velocity"`.
+Effective velocity in m/s of the absorbing air relative to the surface (the
+target frame of the telluric Doppler factor `D_t` of the geometry), signed so
+that a positive value redshifts the gas lines seen by the instrument: a gas
+line at rest wavelength `λ_rest` is observed at `D_t (1 + v/c) λ_rest`. Only
+the gas optical depths move; the solar spectrum, the SIF shape, the K I line
+and the continuum are unaffected by it. In velocity units, it is the
+displacement of the gas lines relative to the solar lines and the detector,
+whatever its cause (see the retrieval manual). Recipe kind
+`"residual_atmospheric_velocity"`.
 """
 struct ResidualAtmosphericVelocity <: StateKind end
 
 const SolarWavelengthState = Union{SolarStretch,ResidualSolarVelocity}
 
 """
-    VelocityStateDefaults(center_m_s, sigma_m_s, step_m_s)
+    AtmosphericVelocityDefaults(center_m_s, sigma_m_s, step_m_s)
 
-Defaults of a velocity state, in m/s: the center and standard deviation of
-the Gaussian prior a recipe state without a prior receives, and the state's
-finite-difference step. Those of `ResidualAtmosphericVelocity` are
-`ATMOSPHERIC_VELOCITY_DEFAULTS`, read from
-`src/parameters/atmospheric_velocity.toml`, which justifies each value.
+Defaults of `ResidualAtmosphericVelocity`, in m/s: the center and standard
+deviation of the Gaussian prior a recipe state without a prior receives, and
+the state's finite-difference step. `ATMOSPHERIC_VELOCITY_DEFAULTS` holds them,
+read from `src/parameters/atmospheric_velocity.toml`, which justifies each value.
 """
-struct VelocityStateDefaults
+struct AtmosphericVelocityDefaults
     center_m_s::Float64
     sigma_m_s::Float64
     step_m_s::Float64
 end
-function velocity_state_defaults(table, path)
-    keys = ("center_m_s","sigma_m_s","step_m_s")
-    fields(table, keys, path)
-    center, sigma, step = (finite_m_s(required(table,key,path),"$path.$key") for key in keys)
+function atmospheric_velocity_defaults(table, path)
+    names = ("center_m_s","sigma_m_s","step_m_s")
+    fields(table, names, path)
+    center, sigma, step = (finite_m_s(required(table,key,path),"$path.$key") for key in names)
     sigma > 0 && step > 0 || throw(ArgumentError("$path needs positive sigma_m_s and step_m_s"))
-    return VelocityStateDefaults(center,sigma,step)
+    return AtmosphericVelocityDefaults(center,sigma,step)
 end
 finite_m_s(x::Real,path) = isfinite(x) ? Float64(x) : throw(ArgumentError("$path must be finite"))
 finite_m_s(x,path) = throw(ArgumentError("$path must be a number in m/s"))
+# A TOML boolean is a Julia `Real` but not a velocity.
+finite_m_s(x::Bool,path) = finite_m_s(string(x),path)
 const ATMOSPHERIC_VELOCITY_DEFAULTS_PATH = joinpath(@__DIR__, "..", "parameters", "atmospheric_velocity.toml")
 include_dependency(ATMOSPHERIC_VELOCITY_DEFAULTS_PATH)
 """Defaults of the residual atmospheric velocity state (`src/parameters/atmospheric_velocity.toml`)."""
 const ATMOSPHERIC_VELOCITY_DEFAULTS =
-    velocity_state_defaults(parsefile(ATMOSPHERIC_VELOCITY_DEFAULTS_PATH),"src/parameters/atmospheric_velocity.toml")
+    atmospheric_velocity_defaults(parsefile(ATMOSPHERIC_VELOCITY_DEFAULTS_PATH),"src/parameters/atmospheric_velocity.toml")
 
 """Solar stretch of the fixed Doppler mapping: the origin of its fitted coordinate."""
 const SOLAR_STRETCH_ORIGIN = 1.0
@@ -202,14 +205,14 @@ function recession_scale_limits(lower,upper,::Type{T},name) where T
 end
 
 """
-    telluric_scale_limits(kind, lower, upper, T) -> (lo, hi)
+    absorption_scale_limits(kind, lower, upper, T) -> (lo, hi)
 
 Bounds of the scale from the geometric telluric wavelength to the wavelength
 at which the gas optical depths are sampled, for a state of `kind` that moves
-the telluric wavelength (`moves_telluric_wavelength`) with bounds `lower`,
+the absorption wavelength (`moves_absorption_wavelength`) with bounds `lower`,
 `upper`, in working precision `T`.
 """
-telluric_scale_limits(::ResidualAtmosphericVelocity,lower,upper,::Type{T}) where T =
+absorption_scale_limits(::ResidualAtmosphericVelocity,lower,upper,::Type{T}) where T =
     recession_scale_limits(lower,upper,T,"residual atmospheric velocity")
 
 abstract type ReflectorPressurePolicy end
@@ -303,17 +306,17 @@ moves_solar_wavelength(::SolarWavelengthState) = true
 moves_solar_wavelength(::Union{GasProfileState,RelativeSIF,Shift,WavelengthCalibration,
                                ResidualAtmosphericVelocity,ReflectorPressure,PotassiumWidth}) = false
 """
-    moves_telluric_wavelength(kind) -> Bool
+    moves_absorption_wavelength(kind) -> Bool
 
 Whether `kind` scales the wavelength at which the gas optical depths are
 sampled relative to the geometric telluric wavelength (`ResidualAtmosphericVelocity`),
 so the absorption grid must cover its bounds (`absorption_spectral_support`
-in solar.jl, through `telluric_scale_limits`). A detector shift moves the
+in solar.jl, through `absorption_scale_limits`). A detector shift moves the
 telluric wavelength itself and is covered by the detector calibration bounds.
 There is no fallback, so a new kind must answer.
 """
-moves_telluric_wavelength(::ResidualAtmosphericVelocity) = true
-moves_telluric_wavelength(::Union{GasProfileState,RelativeSIF,Shift,WavelengthCalibration,SolarWavelengthState,
+moves_absorption_wavelength(::ResidualAtmosphericVelocity) = true
+moves_absorption_wavelength(::Union{GasProfileState,RelativeSIF,Shift,WavelengthCalibration,SolarWavelengthState,
                                   ReflectorPressure,PotassiumWidth}) = false
 
 # One detector calibration term over the fine grid: its bounds `lo`, `hi` (pm), its
@@ -383,9 +386,11 @@ Bounds a state of `kind` requires beyond `lower < upper`, checked by
 `validate_state_options`; none by default.
 """
 check_kind_bounds(::StateKind,state,path) = nothing
-check_kind_bounds(::ResidualAtmosphericVelocity,state,path) =
+check_kind_bounds(kind::Union{ResidualSolarVelocity,ResidualAtmosphericVelocity},state,path) =
     -SPEED_OF_LIGHT_M_S < state.lower < state.upper < Inf ||
-        throw(ArgumentError("$path needs finite atmospheric velocity bounds with the lower above −c"))
+        throw(ArgumentError("$path needs finite $(velocity_name(kind)) bounds with the lower above −c"))
+velocity_name(::ResidualSolarVelocity) = "solar velocity"
+velocity_name(::ResidualAtmosphericVelocity) = "atmospheric velocity"
 
 """
 Whether a state kind may carry its first guess between batches: offsets that

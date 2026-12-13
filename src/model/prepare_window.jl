@@ -432,10 +432,11 @@ function read_window(g,w,states,::Type{T},sources; frame=0, footprint=0, soundin
             check_spectral_support(solar_wl, solar_spectral_support(λ,w,states,priors,solar_to_instrument,T), "solar";
                                    fixed=Bool(marker), reach=stencil_reach(sources.interpolant))
         end
-        if layer_depth_varies(fixed,coefficients,reflector_layer_depth,reflector_layer_curvature)
-            check_spectral_support(abs_wl, absorption_spectral_support(λ,w,states,s->priors[s.id].upper,tel,T), "gas";
-                                   fixed=Bool(marker), reach=stencil_reach(sources.interpolant))
-        end
+    end
+    if (Bool(marker) || calibrated || shifts_absorption_wavelength(states)) &&
+            layer_depth_varies(fixed,coefficients,reflector_layer_depth,reflector_layer_curvature)
+        check_spectral_support(abs_wl, absorption_spectral_support(λ,w,states,s->priors[s.id].upper,tel,T), "gas";
+                               fixed=Bool(marker), reach=stencil_reach(sources.interpolant))
     end
     pixel = isnothing(mapped) ? Int[] : scene_vector(Int,mapped[sel])
     detector_ids = isempty(pixel) ? sel : pixel

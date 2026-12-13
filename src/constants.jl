@@ -5,7 +5,8 @@
 #
 # Not here: tunable science parameters, which live in TOML with a typed
 # parameter struct (`src/parameters/potassium.toml`, `PotassiumScreenParameters`,
-# `PotassiumDetection`), the layout constants of the product files
+# `PotassiumDetection`; `src/parameters/atmospheric_velocity.toml`,
+# `AtmosphericVelocityDefaults`), the layout constants of the product files
 # (`src/io/writers/constants.jl`), and defaults that belong to one type, which
 # its constructor or `state_defaults` method holds next to the type. Values
 # marked ARCHIVE_* reproduce the archived OCO processing on purpose and are not

@@ -29,7 +29,7 @@ const OptionalStateRow = Union{StateRow,NoStateRow}
 end
 
 """
-    absorption_wavelength(row, state, b, telluric, center) -> (absorption, δ)
+    sampled_absorption_wavelength(row, state, b, telluric, center) -> (absorption, δ)
 
 Wavelength (nm, relative to the grid `center`) at which the gas optical depths
 are sampled, and its relative change `δ = recession_delta(v)` for the residual
@@ -40,8 +40,8 @@ a factor to the absolute one, whose Float32 spacing (6 × 10⁻⁵ nm near 760 n
 is 24 times the 2.5 × 10⁻⁶ nm a velocity of 1 m/s moves it. Without that state
 the absorption wavelength is the telluric wavelength itself and `δ = 0`.
 """
-@inline absorption_wavelength(::NoStateRow,state,b,telluric,center) = (telluric,zero(telluric))
-@inline function absorption_wavelength(r::StateRow,state,b,telluric,center)
+@inline sampled_absorption_wavelength(::NoStateRow,state,b,telluric,center) = (telluric,zero(telluric))
+@inline function sampled_absorption_wavelength(r::StateRow,state,b,telluric,center)
     delta = recession_delta(state[r.row,b])
     return muladd(delta,telluric+center,telluric), delta
 end

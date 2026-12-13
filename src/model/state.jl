@@ -129,9 +129,6 @@ function validate_state_options(state::State)
     elseif kind isa SolarStretch
         0 < state.lower < state.upper < Inf ||
             throw(ArgumentError("$path needs finite positive solar stretch bounds"))
-    elseif kind isa ResidualSolarVelocity
-        -SPEED_OF_LIGHT_M_S < state.lower < state.upper < Inf ||
-            throw(ArgumentError("$path needs finite solar velocity bounds with the lower above −c"))
     elseif kind isa WavelengthCalibration
         isfinite(state.lower) && isfinite(state.upper) ||
             throw(ArgumentError("$path needs finite wavelength calibration bounds in pm"))
