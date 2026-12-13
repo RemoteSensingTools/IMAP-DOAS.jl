@@ -87,6 +87,8 @@ end
 
 # Pad per-sounding spectra to a common length. Kernels read only each
 # sounding's own samples; padded grid entries are never bracketed.
+# `stack_columns` builds a padded batch on the host: the stacked columns and
+# the weights of deferred layer sums.
 # `stack_layers` is the host reference of `stacked_layers`.
 function stack_columns(::Type{T},columns) where T
     out = zeros(T,maximum(length,columns),length(columns))

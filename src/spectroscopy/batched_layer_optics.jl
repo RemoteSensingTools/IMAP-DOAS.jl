@@ -193,7 +193,7 @@ function deferred_layer_sums(::Type{T},w,states,gases,inputs,archived_layers,arc
     nstates = length(states)
     function layer_columns(gas)
         state_columns, assigned = state_layer_weights(gas,states,pressure,archived_layers)
-        columns = [inputs[gas].column .* weights for (_,weights) in state_columns]
+        columns = AbstractVector{Float64}[inputs[gas].column .* weights for (_,weights) in state_columns]
         slots = [1+j for (j,_) in state_columns]
         input = add_unclaimed_columns!(columns,slots,reflector,gas,w,inputs[gas],assigned,archived_gases,nstates)
         return (; gas, input, columns, slots)
@@ -203,8 +203,17 @@ function deferred_layer_sums(::Type{T},w,states,gases,inputs,archived_layers,arc
     shared(input) = (objectid(input.nodes),typeof(input.provider))
     stencils = Dict(shared(g.input) => layer_sum_stencil(g.input.provider,g.input.nodes,wavenumbers,absco_interpolation)
                     for g in unique(g -> shared(g.input),used))
-    # `stack` keeps a single state column a matrix.
-    entries = [layer_sum_gas(g.gas,g.input.provider,g.input,stack(g.columns),g.slots,stencils[shared(g.input)],corner_workspace(scratch)) for g in used]
+    # Every column covers the gas's Met layers. Only the virtual O₂ column
+    # (`add_virtual_layer!`) also covers the layer below the Met surface, so
+    # zero padding gives every other column zero weight in that row; a single
+    # state column stays a matrix.
+    function weights(g)
+        met = length(inputs[g.gas].column)
+        all(c -> length(c) == met || length(c) == length(g.input.column),g.columns) ||
+            throw(DimensionMismatch("every layer column of $(g.gas) needs its $met Met layers"))
+        return stack_columns(Float64,g.columns)
+    end
+    entries = [layer_sum_gas(g.gas,g.input.provider,g.input,weights(g),g.slots,stencils[shared(g.input)],corner_workspace(scratch)) for g in used]
     return DeferredLayerSums(entries,length(abs_wl),nstates,met_layer_count(reflector),virtual_layer_count(reflector),
                              w.id,Int64(sounding_id),Int(frame),Int(footprint))
 end
@@ -233,10 +242,10 @@ function add_unclaimed_columns!(columns,slots,r::ReflectorLayers,gas,w,input,ass
     gas in w.fixed_gases || throw(ArgumentError("a fitted reflecting boundary currently requires fixed gas profiles"))
     n = length(input.column)
     n == r.met || throw(DimensionMismatch("every fixed gas needs the $(r.met) Met layers of the reflecting boundary"))
+    # Column k is N_k on layer k and zero elsewhere: column k of diag(N), read in place.
+    layers = Diagonal(input.column)
     for k in 1:n
-        column = zeros(n)
-        column[k] = input.column[k]
-        push!(columns,column)
+        push!(columns,view(layers,:,k))
         push!(slots,1+nstates+k)
     end
     return add_virtual_layer!(columns,slots,r.virtual,gas,input,1+nstates+n)
@@ -248,13 +257,13 @@ end
 Append the virtual layer `layer` below the Met surface to the layer inputs of
 its gas: one more layer at its spectroscopic pressure and temperature with
 zero foreign broadener, whose column `N` feeds only its own slot
-`last_slot + 1`. Every other column of the gas has zero weight there. Other
+`last_slot + 1`. Every other column of the gas stops at the Met layers, so
+the zero padding of `deferred_layer_sums` gives it zero weight there. Other
 gases, and windows without a virtual layer (`nothing`), are unchanged.
 """
 add_virtual_layer!(columns,slots,::Nothing,gas,input,last_slot) = input
 function add_virtual_layer!(columns,slots,layer::EffectiveOxygenLayer,gas,input,last_slot)
     gas == layer.gas || return input
-    foreach(column -> push!(column,0.0),columns)
     push!(columns,[zeros(length(input.column)); layer.column_molec_cm2])
     push!(slots,last_slot+1)
     # The virtual layer uses dry O₂ spectroscopy even when the physical
