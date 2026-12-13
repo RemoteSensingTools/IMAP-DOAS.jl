@@ -421,8 +421,9 @@ IMAPDOAS.radiance_term(::InertKind,slot::IMAPDOAS.StateSlot) = InertTerm()
 IMAPDOAS.radiance_derivative(::InertTerm,J,s,d) = (zero(d.P),zero(d.P))
 for K in (UndifferentiatedKind,InertKind)
     @eval IMAPDOAS.state_defaults(::$K) = (unit="1", lower=-Inf, step=0.01)
-    # Neither moves the detector wavelengths.
+    # Neither moves the detector or the solar wavelengths.
     @eval IMAPDOAS.detector_wavelength_role(::$K) = IMAPDOAS.FixedDetectorWavelength()
+    @eval IMAPDOAS.moves_solar_wavelength(::$K) = false
 end
 # Product labels of the kinds defined here.
 IMAPDOAS.kind_label(::Type{UndifferentiatedKind}) = "undifferentiated_test_kind"

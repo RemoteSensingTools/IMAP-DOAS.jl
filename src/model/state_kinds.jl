@@ -206,14 +206,24 @@ calibrates_detector_grid(states) = any(s -> reshapes_detector_grid(detector_wave
 """
     moves_solar_support(kind) -> Bool
 
-Whether a state of `kind` changes the solar rest-frame wavelengths a window
-samples beyond the fixed Doppler map: the solar wavelength states
-(`SolarWavelengthState`) and every kind whose detector-wavelength role
-reshapes the detector grid. A prepared solar table must cover them.
+Whether a state of `kind` makes a window check that its prepared solar table
+covers the solar spectral support (`solar_spectral_support` in solar.jl): the
+solar wavelength states, which scale the solar rest-frame wavelengths
+(`moves_solar_wavelength`), and every kind whose detector-wavelength role
+reshapes the detector grid (`reshapes_detector_grid`). A rigid `Shift` also
+moves the sampled solar wavelengths but does not start the check by itself;
+once it runs, the support includes the shift bounds.
 """
 moves_solar_support(kind) = moves_solar_wavelength(kind) || reshapes_detector_grid(detector_wavelength_role(kind))
+"""
+    moves_solar_wavelength(kind) -> Bool
+
+Whether `kind` scales the solar rest-frame wavelengths (the solar wavelength
+states, `SolarWavelengthState`). There is no fallback, so a new kind must answer.
+"""
 moves_solar_wavelength(::SolarWavelengthState) = true
-moves_solar_wavelength(::StateKind) = false
+moves_solar_wavelength(::Union{GasProfileState,RelativeSIF,Shift,WavelengthCalibration,
+                               ReflectorPressure,PotassiumWidth}) = false
 
 # One detector calibration term over the fine grid: its bounds `lo`, `hi` (pm), its
 # smallest contribution to the slope of the wavelength mapping and the number of
