@@ -43,9 +43,11 @@ function select_potassium_model(data,window,emission,line,::Val{FitWidth}) where
     return (; data..., window=active, states, fixed, coefficients)
 end
 function read_sounding_windows(windows,r,T,frame,footprint,sources; sounding_id, is_fire, quality_flag)
-    data = map(r.windows,windows) do w, input
+    # `sources` come from `prepare_sources(r, …)`, which resolved the states of
+    # each window of `r` once per run; every scene carries the recipe's
+    # fingerprint, which retrieval checks against its recipe (`check_prepared_with`).
+    data = map(r.windows,sources.window_states,windows) do w, states, input
         check_transport(r.radiative_transfer,w,r.detection)
-        states = window_states(r, w)
         active = scene_window(w,is_fire)
         screened = haskey(r.detection,w.id)
         # Keep the line-ready optics for the screen, even on unclassified soundings.
@@ -65,7 +67,10 @@ function prepare_sources(recipe, spectroscopy, backend; measure=unmeasured,nativ
                          precision=nothing,float32_table_nodes=WarnTableNodes())
     providers = prepare_spectroscopy(spectroscopy, backend; native)
     check_table_nodes(float32_table_nodes,providers,precision,layer_optics)
+    # The states of each recipe window, resolved once per run (`window_states`).
+    states = map(w -> window_states(recipe,w),recipe.windows)
     return (; spectroscopy=providers, solar=prepare_solar(recipe.solar), recipe.radiative_transfer, backend, measure,
+              window_states=states,
               layer_optics, layer_nodes=layer_node_cache(), interpolant=recipe.spectral_interpolant,
               absco_interpolation=recipe.absco_interpolation, recipe_fingerprint=prepared_fingerprint(recipe))
 end
