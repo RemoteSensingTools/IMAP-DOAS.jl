@@ -7,8 +7,8 @@ from pathlib import Path
 import h5py
 import numpy as np
 
-from compare_ratios import (BANDS, archive_band, archive_reference, check, file_digest,
-                            fit_series, rms, score_native, string, write_csv)
+from compare_ratios import (BANDS, Product, archive_band, archive_reference, check, file_digest,
+                            rms, score_native, string, write_csv)
 from gas_grid_sensitivity import clean_and_clear, successful, tomllib
 
 
@@ -21,7 +21,7 @@ METRICS += [f"native_{band}_sif_usable" for band in OXYGEN_WINDOWS]
 
 
 def read_trial(path, ids, data, archive, frames):
-    with h5py.File(path) as native:
+    with Product(path) as native:
         attrs = native.attrs
         recipe = tomllib.loads(string(attrs["recipe_toml"]))
         for gas in (*GAS_HASHES, "O2"):
@@ -38,19 +38,18 @@ def read_trial(path, ids, data, archive, frames):
                  key not in (*GAS_HASHES.values(), "recipe_sha256")}
         gas_hashes = {gas: string(attrs[key]) for gas, key in GAS_HASHES.items()}
         rows, spectra = {}, {}
-        for index, (row, bands) in enumerate(score_native(native, ids, data, archive), 1):
-            sounding = native[f"soundings/{index}"]
+        for index, (row, bands) in enumerate(score_native(native, ids, data, archive)):
             sid = row["sounding_id"]
             for band in BANDS:
-                fit = sounding.get(f"{band.window}/1")
+                fit = native.fit(index, band.window)
                 if fit is not None:
-                    check(np.array_equal(fit_series(fit, "detector_pixel"), band.pixels),
+                    check(np.array_equal(fit.pixels("detector_pixel"), band.pixels),
                           f"unexpected {band.name} detector interval for {sid} in {path}")
             for band, window in OXYGEN_WINDOWS.items():
-                flag = sounding.get(f"{window}/1/sif_products/{window}/usable")
-                row[f"native_{band}_sif_usable"] = int(flag[()]) if flag is not None else -1
+                fit = native.fit(index, window)
+                row[f"native_{band}_sif_usable"] = int(fit.window("sif_usable", window)) if fit is not None else -1
             rows[sid], spectra[sid] = row, bands
-        identities = [int(sid) for sid in native["prior_audit/sounding_ids"][:]]
+        identities = [int(sid) for sid in native["sounding_id"]]
         check(identities == list(rows) == list(ids[np.array(frames)-1].ravel()),
               f"unexpected sounding IDs or order in {path}")
     return rows, spectra, (fixed, recipe, settings), gas_hashes, steps

@@ -7,8 +7,7 @@
 #
 # usage: julia --project=test examples/oco2/record_analytic_reference.jl [PRODUCT]
 # Without PRODUCT the scene is retrieved with run.toml first.
-using IMAPDOAS, HDF5
-using LinearAlgebra: diag
+using IMAPDOAS
 using SHA: sha256
 using TOML
 
@@ -27,32 +26,30 @@ const REFERENCE_TOLERANCES = Dict(
 
 file_sha256(path) = bytes2hex(open(sha256, path))
 
+const FORMAT = IMAPDOAS.RetrievalIO.CDF5()
+
+# Every fit of the product, row by row (`sounding` is the 1-based row) and fit group by fit group.
 function reference_fits(product)
     fits = Dict{String,Any}[]
-    h5open(product) do file
-        soundings = file["soundings"]
-        for key in sort(collect(keys(soundings))), window in sort(collect(keys(soundings[key])))
-            fit = soundings["$key/$window/1"]
-            push!(fits, Dict{String,Any}(
-                "sounding" => key, "window" => window,
-                "sounding_id" => read(attributes(fit)["sounding_id"]),
-                "status" => read(attributes(fit)["status"]),
-                "names" => read(fit["names"]),
-                "state" => read(fit["state"]),
-                "posterior_sigma" => sqrt.(diag(read(fit["covariance"]))),
-                "reduced_chi_squared" => read(fit["chi2"])))
-        end
+    ids = IMAPDOAS.RetrievalIO.read_variable(FORMAT, product, "sounding_id")
+    groups = sort(IMAPDOAS.text_list(IMAPDOAS.RetrievalIO.read_attributes(FORMAT, product)["fit_groups"]))
+    stored = Dict(g => read_fit(FORMAT, product, collect(eachindex(ids)), g) for g in groups)
+    for row in eachindex(ids), window in groups
+        fit = stored[window][row]
+        isnothing(fit) && continue
+        push!(fits, Dict{String,Any}(
+            "sounding" => string(row), "window" => window, "sounding_id" => ids[row], "status" => fit.status,
+            "names" => fit.names, "state" => fit.state, "posterior_sigma" => Float64.(fit.posterior_sigma),
+            "reduced_chi_squared" => Float64(fit.chi2)))
     end
     return fits
 end
 
 function record(product)
     run = read_run(RUN)
-    manifest = h5open(product) do file
-        a = attributes(file)
-        Dict{String,Any}("nonlinear_jacobian" => read(a["nonlinear_jacobian"]),
-                         "spectral_interpolation" => read(a["spectral_interpolation"]))
-    end
+    a = IMAPDOAS.RetrievalIO.read_attributes(FORMAT, product)
+    manifest = Dict{String,Any}("nonlinear_jacobian" => a["nonlinear_jacobian"],
+                                "spectral_interpolation" => a["spectral_interpolation"])
     reference = Dict{String,Any}(
         "reference_version" => 1,
         "precision" => "Float64",
@@ -72,7 +69,7 @@ if abspath(PROGRAM_FILE) == @__FILE__
     if isempty(ARGS)
         mktempdir() do dir
             run = read_run(RUN)
-            job = IMAPDOAS.with_fields(run; output=joinpath(dir, "reference.h5"), backend=CPU(), precision=Float64,
+            job = IMAPDOAS.with_fields(run; output=joinpath(dir, "reference.nc"), backend=CPU(), precision=Float64,
                                        sounding_batch_size=IMAPDOAS.default_sounding_batch_size(CPU()))
             record(run_retrieval(job))
         end

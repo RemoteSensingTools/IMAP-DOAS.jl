@@ -3,10 +3,9 @@ import argparse
 import csv
 from pathlib import Path
 
-import h5py
 import numpy as np
 
-from compare_ratios import write_csv
+from compare_ratios import Product, cloud_category, column_product, write_csv
 
 
 WINDOWS = ("fluorescence_757nm", "fluorescence_771nm")
@@ -14,48 +13,44 @@ RATIOS = ("oxygen_771", "co2_weak_strong", "h2o_weak_strong")
 
 
 def read_product(path):
-    with h5py.File(path) as file:
-        ids = file["prior_audit/sounding_ids"][:]
+    with Product(path) as file:
+        ids = file["sounding_id"]
         if np.unique(ids).size != ids.size:
             raise ValueError(f"duplicate sounding IDs in {path}")
         values, sigmas, statuses, detectors = {}, {}, {}, {}
         footprints = []
-        for index, sid in enumerate(ids, 1):
-            record = file[f"soundings/{index}"]
-            if record.attrs["sounding_id"] != sid:
-                raise ValueError(f"unexpected sounding ID in {path} at index {index}")
-            footprints.append(record.attrs["footprint"])
+        for index, sid in enumerate(ids):
+            footprints.append(file["footprint"][index])
             values[sid] = {}
             sigmas[sid] = {}
             statuses[sid] = {}
             detectors[sid] = {}
             for name in RATIOS:
-                ratio = record[f"column_ratios/{name}"]
-                statuses[sid][name] = ratio["status"][0]
-                if ratio["status"][0] == b"ok":
-                    values[sid][name] = ratio["value"][0]
-                    sigmas[sid][name] = ratio["sigma"][0]
-            values[sid]["cloud_category"] = record["cloud_screen/category"][0]
+                ratio = f"column_ratios__{name}__"
+                statuses[sid][name] = file.label(ratio + "status", index)
+                if statuses[sid][name] == "ok":
+                    values[sid][name] = file[ratio + "value"][index]
+                    sigmas[sid][name] = file[ratio + "sigma"][index]
+            values[sid]["cloud_category"] = cloud_category(file, index)
             for window, band in zip(WINDOWS, (757, 771)):
-                fit = record.get(f"{window}/1")
+                fit = file.fit(index, window)
                 if fit is None:
                     continue
-                detectors[sid][window] = tuple(fit[key][:].tobytes()
+                detectors[sid][window] = tuple(fit.pixels(key).tobytes()
                                                for key in ("detector_pixel", "detector_nm", "mask"))
-                statuses[sid][window] = fit.attrs["status"]
-                if fit.attrs["status"] != b"converged":
+                statuses[sid][window] = fit.status
+                if fit.status != "converged":
                     continue
-                sif = fit[f"sif_products/{window}"]
-                if sif["usable"][()]:
+                if fit.window("sif_usable", window):
                     name = f"sif_{band}_percentage_points"
-                    values[sid][name] = 100 * sif["relative_amplitude"][()]
-                    sigmas[sid][name] = 100 * sif["relative_sigma"][()]
+                    values[sid][name] = 100 * fit.window("sif_relative_amplitude", window)
+                    sigmas[sid][name] = 100 * fit.window("sif_relative_sigma", window)
                 if band == 757:
-                    oxygen = fit[f"columns/{window}.O2"]
-                    ref = oxygen["reference_vertical_column"][()]
+                    oxygen = column_product(fit, f"{window}.O2")
+                    ref = oxygen["reference_vertical_column"]
                     if ref > 0:
-                        values[sid]["oxygen_757"] = oxygen["vertical_column"][()] / ref
-                        sigmas[sid]["oxygen_757"] = oxygen["vertical_column_sigma"][()] / ref
+                        values[sid]["oxygen_757"] = oxygen["vertical_column"] / ref
+                        sigmas[sid]["oxygen_757"] = oxygen["vertical_column_sigma"] / ref
         return (dict(zip(ids, footprints)), values, sigmas, statuses, detectors)
 
 

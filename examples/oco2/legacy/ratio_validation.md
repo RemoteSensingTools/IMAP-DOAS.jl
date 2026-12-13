@@ -8,10 +8,11 @@ per-detector measurements, model and uncertainty needed for this comparison.
 
 ```sh
 python examples/oco2/legacy/compare_ratios.py L1B.h5 L2IDP.h5 comparison \
-  --result four_window.h5
+  --result four_window.nc
 ```
 
-The scorer requires Python with NumPy and h5py. Matplotlib is used to export
+The scorer requires Python with NumPy, h5py (archive inputs) and netCDF4
+(the product, written with `[product] spectra = "all"`). Matplotlib is used to export
 the selected fit as PNG and PDF. The command writes a new comparison directory
 with a per-sounding table, a summary, the representative plot and its detector
 data. `--sounding ID` selects a specific two-band success. By default the
@@ -20,13 +21,13 @@ the two bands, with preference for instrument-clean soundings classified as
 probably or very clear by IDP. Omitting `--result` audits the full archive and
 writes its scalar reference fields for every sounding.
 
-For selective reprocessing, repeat `--overlay RERUN.h5` once per footprint
+For selective reprocessing, repeat `--overlay RERUN.nc` once per footprint
 and point `--result` at the frozen full result. The scorer checks that every
 baseline sounding with a stalled fit is present exactly once, that each
 rerun has the same measurements and science configuration, and that all four
 detector masks match. It replaces each complete scoring record by sounding
 ID. `--baseline-comparison DIR` reuses the checksum-verified baseline
-scores and reads the new HDF5 records plus the representative spectrum.
+scores and reads the new product rows plus the representative spectrum.
 The output records the source of each replaced row, unchanged and replaced
 sounding counts, and the footprint selections in its comparison manifest.
 

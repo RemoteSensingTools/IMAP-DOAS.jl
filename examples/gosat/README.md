@@ -30,13 +30,13 @@ julia --project=. examples/gosat/stage.jl "$WORK" \
   "$FIXTURE/acos_EcmB2900_tccon_5_good_qual.h5" "$STATIC" "$ABSCO" "$TOON"
 julia --project=. bin/imap-doas run "$WORK/run.toml"
 python examples/gosat/compare.py "$FIXTURE/acos_L1bB2900_tccon_5_good_qual.h5" \
-  "$STATIC" "$WORK/scene.h5" "$WORK/fit.h5" "$FIXTURE/expected" "$WORK/validation"
+  "$STATIC" "$WORK/scene.h5" "$WORK/fit.nc" "$FIXTURE/expected" "$WORK/validation"
 ```
 
 Staging writes the retained O₂ ABSCO slice, a prepared scene, the run and
 science TOMLs, and `inputs.toml` with path and SHA-256 for every external input.
 The Julia run uses the ordinary IMAP `prepare` and `retrieve` path. The Python
-comparison requires h5py, NumPy and Matplotlib. It writes per-fit statistics,
+comparison requires h5py, netCDF4, NumPy and Matplotlib. It writes per-fit statistics,
 the calibrated measurements and residuals at each original ACOS detector,
 and a two-polarization radiance and ±1σ residual figure in PNG and PDF.
 

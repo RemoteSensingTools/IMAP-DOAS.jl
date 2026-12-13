@@ -1,10 +1,13 @@
 """Plot native spectral fits and their radiance residuals on the same sounding."""
 import argparse
 from pathlib import Path
+import sys
 
-import h5py
 import matplotlib.pyplot as plt
 import numpy as np
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[2]))  # examples/imapdoas_product.py
+from imapdoas_product import Product  # noqa: E402
 
 
 WINDOWS = {
@@ -17,25 +20,19 @@ WINDOWS = {
 }
 
 
-def window_panels(record):
-    """Split joint native fits at the stored window boundaries and retain each radiance scale."""
+def window_panels(product, index):
+    """Split joint native fits at their windows' detector blocks and retain each radiance scale."""
     panels = []
-    for group in record:
-        path = f"{group}/1"
-        if path not in record or "radiance_scale_photons" not in record[path]:
+    for group in product.fit_groups:
+        fit = product.fit(index, group)
+        if fit is None:
             continue
-        fit = record[path]
-        sizes = fit["window_channel_count"][:].astype(int)
-        scales = fit["radiance_scale_photons"][:]
-        labels = group.split("+")
-        if len(labels) != len(sizes):
-            labels = [f"{group} (window {i+1})" for i in range(len(sizes))]
-        if len(sizes) != len(scales) or sizes.sum() != len(fit["detector_nm"]):
-            raise ValueError(f"inconsistent window boundaries or radiance scales in {path}")
-        start = 0
-        for name, size, scale in zip(labels, sizes, scales):
-            panels.append((name, fit, slice(start, start+size), scale))
-            start += size
+        if "radiance" not in fit:
+            raise ValueError(f"{product.path} keeps no spectra (product.spectra = \"all\")")
+        starts, sizes = fit.static("window_pixel_start"), fit["window_channel_count"].astype(int)
+        for name, start, size, scale in zip(fit.static("windows"), starts, sizes, fit["radiance_scale_photons"]):
+            if np.isfinite(scale):
+                panels.append((name, fit, slice(start, start+size), scale))
     order = {name: i for i, name in enumerate(WINDOWS)}
     return sorted(panels, key=lambda panel: (order.get(panel[0],len(order)), panel[0]))
 
@@ -44,18 +41,11 @@ def plot_fit(product, sounding_id, destination):
     # L1B measures one polarization. For photons per μm to mW per nm,
     # the two unit-prefix conversions cancel, leaving the photon energy.
     h, c = 6.62607015e-34, 299792458
-    with h5py.File(product) as file:
-        ids = file["prior_audit/sounding_ids"][:] if "prior_audit/sounding_ids" in file else None
-        if ids is None:
-            records = file["soundings"]
-            key = next((k for k in records if records[k].attrs["sounding_id"] == sounding_id), None)
-        else:
-            positions = np.flatnonzero(ids == sounding_id)
-            key = str(int(positions.item())+1) if len(positions) == 1 else None
-        if key is None:
+    with Product(product) as file:
+        positions = np.flatnonzero(file["sounding_id"] == sounding_id)
+        if len(positions) != 1:
             raise ValueError(f"sounding {sounding_id} absent or ambiguous")
-        record = file[f"soundings/{key}"]
-        windows = window_panels(record)
+        windows = window_panels(file, positions.item())
         if not windows:
             raise ValueError(f"sounding {sounding_id} has no native spectral fits")
         columns = min(2,len(windows))
@@ -75,7 +65,7 @@ def plot_fit(product, sounding_id, destination):
             lower = fig.add_subplot(axes[1], sharex=top)
             top.plot(wave, pred, color="#bd4c20", lw=1.3, label="Model")
             top.plot(wave, obs, ".", color="#142c4a", ms=2.9, label="L1B")
-            status = fit.attrs["status"].decode()
+            status = fit.status
             title = WINDOWS.get(window, window)
             if status != "converged":
                 title = f"{title} ({status})"

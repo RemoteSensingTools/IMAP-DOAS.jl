@@ -5,7 +5,7 @@ from pathlib import Path
 import h5py
 import numpy as np
 
-from compare_ratios import BANDS, archive_band, archive_reference, score_native, write_csv
+from compare_ratios import BANDS, Product, archive_band, archive_reference, score_native, write_csv
 
 
 def summarize(variants):
@@ -46,15 +46,15 @@ def summarize(variants):
 
 def relative_sif(product, rows):
     """Collect usable historical offsets and their fitted standard deviations."""
-    for i, sid in enumerate(product["prior_audit/sounding_ids"][:], 1):
+    for i, sid in enumerate(product["sounding_id"]):
         row = rows[int(sid)]
         for band in ("757", "771"):
             if row[f"native_{band}_status"] != "converged":
                 continue
             window = f"fluorescence_{band}nm"
-            sif = product[f"soundings/{i}/{window}/1/sif_products/{window}"]
-            if sif["usable"][()] and "relative_amplitude" in sif:
-                row[f"sif{band}"] = (sif["relative_amplitude"][()], sif["relative_sigma"][()])
+            fit = product.fit(i, window)
+            if fit.window("sif_usable", window) and "sif_relative_amplitude" in fit:
+                row[f"sif{band}"] = (fit.window("sif_relative_amplitude", window), fit.window("sif_relative_sigma", window))
 
 
 def summarize_sif(variants):
@@ -86,7 +86,7 @@ def compare(l1b, idp, products, destination, sif_summary=None):
         for product in products:
             if product.stem in variants:
                 raise ValueError("use a distinct filename for each variant")
-            with h5py.File(product) as native:
+            with Product(product) as native:
                 variants[product.stem] = {r["sounding_id"]: r for r, _ in score_native(native, ids, data, archive)}
                 if sif_summary is not None:
                     relative_sif(native,variants[product.stem])

@@ -26,21 +26,21 @@ function benchmark(recipe_file, outdir, inputs, backend)
     ispath(times) && error("choose a fresh benchmark directory")
     println("Julia ", VERSION, ", threads ", Threads.nthreads(), ", BLAS threads ", BLAS.get_num_threads(),
             ", CPU ", Sys.cpu_info()[1].model, ON_GPU ? ", GPU "*CUDA.name(CUDA.device()) : "")
-    # Warm the actual detector representation, including SpikeEOF and the HDF5 product writer.
+    # Warm the actual detector representation, including SpikeEOF and the product writer.
     warm = abspath(first(inputs))
     mktempdir(outdir) do tmp
-        run_retrieval(Run(recipe; scene=warm, output=joinpath(tmp,"warm.h5"), backend, precision=Float64))
+        run_retrieval(Run(recipe; scene=warm, output=joinpath(tmp,"warm.nc"), backend, precision=Float64))
     end
     open(times,"w") do io
         println(io,"orbit,backend,soundings,windows,rep,prepare_s,solve_s,prepare_fit_write_s")
         for file in inputs
             orbit = basename(dirname(abspath(file)))
-            job = Run(recipe; scene=abspath(file), output=joinpath(outdir,orbit*".h5"), backend, precision=Float64)
+            job = Run(recipe; scene=abspath(file), output=joinpath(outdir,orbit*".nc"), backend, precision=Float64)
             for rep in 1:3
                 scenes, t_prep = elapsed(() -> prepare(job), backend)
                 fits, t_solve = elapsed(() -> retrieve_batch(recipe, scenes; backend), backend)
                 count_fits = sum(length(group.fits) for s in fits for group in s)
-                # One pass additionally times the public prepared-HDF5 → result-HDF5 entry point.
+                # One pass additionally times the public prepared-HDF5 scene → columnar product entry point.
                 t_run = rep == 3 ? last(elapsed(() -> run_retrieval(job), backend)) : NaN
                 println(io, join((orbit,nameof(typeof(backend)),length(scenes),count_fits,rep,t_prep,t_solve,t_run),','))
                 flush(io)

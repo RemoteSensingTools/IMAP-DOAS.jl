@@ -2,8 +2,8 @@
 import argparse
 from contextlib import ExitStack
 from pathlib import Path
+import sys
 
-import h5py
 import numpy as np
 import pandas as pd
 import matplotlib.pyplot as plt
@@ -12,45 +12,64 @@ try:
 except ImportError:
     import tomli as tomllib
 
+sys.path.insert(0, str(Path(__file__).resolve().parents[2]))  # examples/imapdoas_product.py
+from imapdoas_product import Product  # noqa: E402
+
+# Observations and layout of a fit, which must not depend on the grid.
+PIXEL_INPUTS = ('detector_nm', 'mask', 'detector_pixel', 'radiance', 'noise_sigma')
+
 
 def settings(file):
     """The high-resolution spacing is the only allowed science setting change."""
-    config = tomllib.loads(file.attrs['oco_settings_toml'].decode())
+    config = tomllib.loads(file.attrs['oco_settings_toml'])
     assert 'window_grid_step_nm' not in config
     step_pm = 1000 * config.pop('grid_step_nm')
     return step_pm, config
 
 
-def same(a, b, field):
-    x, y = (np.asarray(g[field][()]) for g in (a,b))
+def same(x, y, label):
+    x, y = np.asarray(x), np.asarray(y)
     if not np.array_equal(x, y, equal_nan=np.issubdtype(x.dtype, np.inexact)):
-        raise ValueError(f'{a.name}/{field} differs between grids')
+        raise ValueError(f'{label} differs between grids')
+
+
+def inputs(fit):
+    """A fit's observations and layout (`Fit`): detector pixels, per-window scales, fit space and states."""
+    values = {key: fit.pixels(key) for key in PIXEL_INPUTS}
+    return dict(values, radiance_scale_photons=fit['radiance_scale_photons'], fit_space=fit.static('fit_space'),
+                names=fit.names)
+
+
+def location(fit):
+    return f'{fit.product.path.name} row {fit.row} {fit.group}'
 
 
 def sample(fit, ref, window):
-    """Report differences at the fitted state in the units of the reference product."""
-    mask = ref['mask'][:].astype(bool)
-    scale = ref['noise_sigma'][:][mask]
+    """Report differences at the fitted state in the units of the reference product.
+
+    Products store spectra and SIF in Float32, which bounds the smallest resolvable change."""
+    mask = ref.pixels('mask').astype(bool)
+    scale = ref.pixels('noise_sigma')[mask].astype(float)
     if not len(scale) or not np.isfinite(scale).all() or np.any(scale <= 0):
-        raise ValueError(f'{ref.name}: invalid fitted-channel noise')
-    model = (fit['modeled'][:][mask] - ref['modeled'][:][mask]) / scale
-    sif, target = (g[f'sif_products/{window}'] for g in (fit, ref))
-    names = ref['names'].asstr()[:].tolist()
-    state = fit['state'][:]
-    state_delta = state - ref['state'][:]
+        raise ValueError(f'{location(ref)}: invalid fitted-channel noise')
+    model = (fit.pixels('modeled')[mask].astype(float) - ref.pixels('modeled')[mask]) / scale
+    amplitude, target_amplitude = (float(g.window('sif_amplitude', window)) for g in (fit, ref))
+    sif_sigma, sigma = (float(g.window('sif_sigma', window)) for g in (fit, ref))
+    names = list(ref.names)
+    state = fit.state
+    state_delta = state - ref.state
     shift_index = names.index('shift'+window[1:])
     ancillary_index = names.index({'w758':'h2o758','w770':'pressure770'}[window])
-    sigma = target['sigma'][()]
-    if not np.isfinite(sigma) or sigma <= 0 or sif['sigma'][()] <= 0:
-        raise ValueError(f'{ref.name}: SIF comparison requires positive posterior uncertainties')
-    metrics = dict(sif=sif['amplitude'][()], sif_sigma=sif['sigma'][()],
+    if not np.isfinite(sigma) or sigma <= 0 or sif_sigma <= 0:
+        raise ValueError(f'{location(ref)}: SIF comparison requires positive posterior uncertainties')
+    metrics = dict(sif=amplitude, sif_sigma=sif_sigma,
                 spectral_rms_noise=np.sqrt(np.mean(model**2)),
-                sif_delta_sigma=(sif['amplitude'][()] - target['amplitude'][()]) / sigma,
+                sif_delta_sigma=(amplitude - target_amplitude) / sigma,
                 shift_pm=state[shift_index], shift_delta_pm=state_delta[shift_index],
                 ancillary=state[ancillary_index], ancillary_delta=state_delta[ancillary_index],
-                chi2=fit['chi2'][()], chi2_delta=fit['chi2'][()] - ref['chi2'][()])
+                chi2=float(fit['chi2']), chi2_delta=float(fit['chi2']) - float(ref['chi2']))
     if not np.isfinite(list(metrics.values())).all():
-        raise ValueError(f'{fit.name}: nonfinite quantity in a converged common fit')
+        raise ValueError(f'{location(fit)}: nonfinite quantity in a converged common fit')
     return metrics
 
 
@@ -60,10 +79,10 @@ def compare(directory):
     times = timing.groupby('step_pm').wall_s
     rows = []
     with ExitStack() as stack:
-        files = [stack.enter_context(h5py.File(directory/f'grid_{s}pm.h5')) for s in steps]
+        files = [stack.enter_context(Product(directory/f'grid_{s}pm.nc')) for s in steps]
         ref = files[0]
-        backend = ref.attrs['backend'].decode()
-        ids = ref['prior_audit/sounding_ids'][:]
+        backend = ref.attrs['backend']
+        ids = ref['sounding_id']
         assert len(np.unique(ids)) == len(ids)
         _,reference_settings = settings(ref)
         for step, f in zip(steps, files):
@@ -72,32 +91,29 @@ def compare(directory):
             hashes = {k for k in f.attrs if k.endswith('sha256')} - {'sequence_checkpoint_sha256'}
             assert hashes == {k for k in ref.attrs if k.endswith('sha256')} - {'sequence_checkpoint_sha256'}
             assert all(f.attrs[k] == ref.attrs[k] for k in hashes | {'backend','precision','native_fixed_inputs_toml'})
-            same(f,ref,'prior_audit/sounding_ids')
-            assert len(f['soundings']) == len(ids)
-        for i,sid in enumerate(ids,1):
-            scenes = [f[f'soundings/{i}'] for f in files]
-            assert all(s.attrs['sounding_id']==sid for s in scenes)
+            same(f['sounding_id'],ref['sounding_id'],f'{f.path.name} sounding_id')
+        for i,sid in enumerate(ids):
             for window in ('w758','w770'):
-                fits = [s.get(f'{window}/1') for s in scenes]
+                fits = [f.fit(i,window) for f in files]
                 baseline = next((fit for fit in fits if fit is not None),None)
-                statuses = ['missing' if g is None else g.attrs['status'].decode() for g in fits]
-                usable = [g is not None and bool(g[f'sif_products/{window}/usable'][()]) for g in fits]
+                statuses = ['missing' if g is None else g.status for g in fits]
+                usable = [g is not None and bool(g.window('sif_usable',window)) for g in fits]
                 common = all(status=='converged' for status in statuses) and all(usable)
                 for j,(step,fit) in enumerate(zip(steps,fits)):
                     ready = fit is not None
                     if ready:
-                        for key in ('detector_nm','mask','detector_pixel','radiance','noise_sigma',
-                                    'radiance_scale_photons','fit_space','names'):
-                            same(fit,baseline,key)
+                        expected = inputs(baseline)
+                        for key,value in inputs(fit).items():
+                            same(value,expected[key],f'{location(fit)} {key}')
                     paired = ready and fits[0] is not None
                     row = dict(backend=backend,step_pm=step,window=window,sounding_id=int(sid),
-                               footprint=int(scenes[0].attrs['footprint']),frame=int(scenes[0].attrs['frame']),
-                               scene_status=scenes[j].attrs['status'].decode(), ready=ready,
+                               footprint=int(ref['footprint'][i]),frame=int(ref['frame'][i]),
+                               scene_status=files[j].label('status',i), ready=ready,
                                ready_changed=ready!=(fits[0] is not None),status=statuses[j],
                                converged=statuses[j]=='converged',usable=usable[j],
                                status_changed=statuses[j]!=statuses[0],usable_changed=usable[j]!=usable[0],
-                               walking_changed=paired and fit.attrs['previous_frame_prior']!=fits[0].attrs['previous_frame_prior'],
-                               iterations=int(fit['iterations'][()]) if ready else np.nan)
+                               walking_changed=paired and fit['previous_frame_prior']!=fits[0]['previous_frame_prior'],
+                               iterations=int(fit['iterations']) if ready else np.nan)
                     if common:
                         row.update(sample(fit,fits[0],window))
                     rows.append(row)
@@ -162,11 +178,11 @@ def plot_spectrum(directory, pairs, dest):
                             gridspec_kw={'height_ratios':[2,1,1]})
     spectra = []
     for step in (coarse,fine):
-        with h5py.File(directory/f'grid_{step}pm.h5') as f:
-            slot, = np.flatnonzero(f['prior_audit/sounding_ids'][:]==sid) + 1
-            fit = f[f'soundings/{slot}/w770/1']
-            mask = fit['mask'][:].astype(bool)
-            wl,obs,noise,model = (fit[k][:][mask] for k in ('detector_nm','radiance','noise_sigma','modeled'))
+        with Product(directory/f'grid_{step}pm.nc') as f:
+            row, = np.flatnonzero(f['sounding_id']==sid)
+            fit = f.fit(row,'w770')
+            mask = fit.pixels('mask').astype(bool)
+            wl,obs,noise,model = (fit.pixels(k)[mask] for k in ('detector_nm','radiance','noise_sigma','modeled'))
             if not spectra:
                 axes[0].plot(wl,obs,'k.',label='L1B measurement')
                 axes[1].axhspan(-1,1,color='.88',label='±1σ measurement noise')

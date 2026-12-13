@@ -17,10 +17,10 @@ The staging step writes the example TOMLs to a new directory and obtains the Too
 For a result with native detector radiances, plot one sounding by its full ID.
 
 ```sh
-python examples/oco2/legacy/plot_four_window.py RESULT.h5 SOUNDING_ID spectral_fit
+python examples/oco2/legacy/plot_four_window.py my-orbit/native_result.nc SOUNDING_ID spectral_fit
 ```
 
-The PNG and PDF show measured and modeled single-polarization radiance above the residual and ±1σ detector noise. A joint fit has one panel per window, with its own calibrated radiance scale. The plotting script uses Python with h5py, NumPy and Matplotlib.
+The PNG and PDF show measured and modeled single-polarization radiance above the residual and ±1σ detector noise. A joint fit has one panel per window, with its own calibrated radiance scale. The example run keeps the spectra in its product (`[product] spectra = "all"`); the plotting script uses Python with netCDF4, NumPy and Matplotlib.
 
 ## Run settings
 
@@ -95,7 +95,7 @@ Golden L2H adapter, which expects a dry near-770 nm fit.
 
 ## Results and checks
 
-The HDF5 output has one group per attempted sounding, carrying native sounding ID, frame, footprint, the L1B quality flag and processing status. A rejected sounding retains that record, including when a requested band lacks a valid continuum or atmospheric profile. Missing Met for a selected, otherwise usable sounding is an input-pair error. Each fit has its own convergence status and the usual state, covariance, residual and averaging kernel. A native fit also stores normalized radiance and noise, one-based detector pixels, static detector flags and the radiance scale for each window. Multiply normalized radiance or a fitted apparent additive radiance by its window's scale to recover native photons s⁻¹ m⁻² sr⁻¹ µm⁻¹. A `columns` entry corresponds to a retrieved gas-profile scale. An apparent SIF amplitude from this example precedes any Raman or radiometric correction.
+The netCDF product has one row per attempted sounding along its `sounding` dimension, carrying native sounding ID, frame, footprint, the L1B quality flag and processing status. A rejected sounding retains that row, including when a requested band lacks a valid continuum or atmospheric profile. Missing Met for a selected, otherwise usable sounding is an input-pair error. Each fit group stores `<group>__<field>` variables with its own convergence status and the usual state, covariance and averaging kernel; `read_fit` returns one row's fit. A native fit also stores the radiance scale for each window (`<group>__radiance_scale_photons`) and, with the spectra kept, normalized radiance and noise, residuals, one-based detector pixels and static detector flags. Multiply normalized radiance or a fitted apparent additive radiance by its window's scale to recover native photons s⁻¹ m⁻² sr⁻¹ µm⁻¹. A `<group>__column_*` entry along `<group>__column_products` corresponds to a retrieved gas-profile scale. An apparent SIF amplitude from this example precedes any Raman or radiometric correction.
 
 Native fit groups also record the meteorological `surface_pressure_hpa` and
 the `h2o_anchor_kg_m2` slant column per window. These provide the physical
@@ -103,7 +103,7 @@ coordinates for the optional mission L2H bridge documented in the sibling
 checkout at `OCO2-SIF-Retrieval/docs/l2h_product.md`. The modern bridge
 expects two nonlinear coordinates per window, a common shift with H₂O at
 757 nm or with reflecting pressure at 771 nm. Recipes with an additional
-solar-stretch or residual solar velocity state use the native HDF5 output.
+solar-stretch or residual solar velocity state use the native IMAP-DOAS product.
 
 All 48 fits converged for the two example frames. The stored radiances and channel uncertainties matched an independent calculation from the L1B. For frame 5305, footprint 4, CPU and NVIDIA L40S state estimates agreed within 2 × 10⁻¹¹ posterior standard deviations. Reduced χ² was 1.63, 4.45 and 17.44 for the far-red, weak CO₂ and strong CO₂ fits, respectively. The strong CO₂ residuals exceed the channel noise in this example.
 
@@ -148,7 +148,7 @@ JULIA_LOAD_PATH="@:$PWD/../InstrumentOperator.jl:@stdlib" \
 GOLDEN="$OCO/SIF-Mechanistic/exact_golden_ggg758_dry770_deg3deg2_grid001_v2"
 TABLES="$GOLDEN/bias_correction/repeat_cycle_20210707_20210722/tables_mechanistic_raman_nbhd_pol_reflp"
 julia --project="$MISSION" "$MISSION/diagnostics/write_imap_l2h.jl" \
-    --input="$WORK/native.h5" --output="$WORK/native_l2h.nc" \
+    --input="$WORK/native.nc" --output="$WORK/native_l2h.nc" \
     --configuration="$MISSION/config/products/oco2_golden_l2h.toml" \
     --tables-root="$TABLES" --operational-idp="$IDP" \
     --cross-calibration-note="Trial using native layer optics, the surface pressure bound, and a sparse Raman neighborhood."
@@ -251,7 +251,7 @@ An OCO-3 mission bias or Raman calibration still requires independent data.
 
 ## Measure native processing speed
 
-For eight CPU workers, start Julia with `OPENBLAS_NUM_THREADS=1 julia -t 8`. This gives each small linear solve one BLAS thread. Native L1B and Met reads and HDF5 writes stay in acquisition order. Threads prepare spectra and fit independent soundings in memory. For a recipe with a walking shift prior, each footprint finishes a frame before fitting its next frame. Memory use for these spectra scales with the worker count.
+For eight CPU workers, start Julia with `OPENBLAS_NUM_THREADS=1 julia -t 8`. This gives each small linear solve one BLAS thread. Native L1B and Met reads and product writes stay in acquisition order. Threads prepare spectra and fit independent soundings in memory. For a recipe with a walking shift prior, each footprint finishes a frame before fitting its next frame. Memory use for these spectra scales with the worker count.
 
 Set `workers = 4` inside `[oco]` to process up to four soundings concurrently.
 Julia’s thread count limits this setting. The defaults use the available CPU
@@ -265,7 +265,7 @@ Use the same window, precision, spectroscopy and backend in the warmup and timed
 julia -t 8 --project=examples/oco2/native examples/oco2/native/benchmark.jl --stream warm.toml orbit.toml
 ```
 
-This measures the public run from input hashing through the final HDF5 write after Julia compilation. Omit `--stream` for small samples to measure preparation and the median of three in-memory solves separately. This diagnostic holds the selected scenes in memory. The [historical 757 nm example](../legacy/README.md) reports measured science and throughput on the same granule.
+This measures the public run from input hashing through the final product write after Julia compilation. Omit `--stream` for small samples to measure preparation and the median of three in-memory solves separately. This diagnostic holds the selected scenes in memory. The [historical 757 nm example](../legacy/README.md) reports measured science and throughput on the same granule.
 
 ### Time the native processing stages
 

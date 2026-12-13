@@ -2,6 +2,9 @@
 using IMAPDOAS, InstrumentOperator, LinearAlgebra
 include("four_window_stage.jl")
 
+# compare_sensitivity.py scores the stored spectra.
+const SPECTRA_PRODUCT = ColumnarOutput(IMAPDOAS.RetrievalIO.CDF5(), AllSpectra())
+
 function compare_four_solar(run_path, archive_root, jpl_dir, destination)
     job = read_run(run_path)
     job.recipe.solar isa ToonSolar || error("baseline recipe must synthesize the Toon solar spectrum")
@@ -37,9 +40,10 @@ function compare_four_solar(run_path, archive_root, jpl_dir, destination)
     for label in ("toon_lines","jpl_posted","julia_posted_grid","julia_fine_grid","v42_4_solar")
         source = label == "toon_lines" ? settings["solar"] : Dict("source"=>"tabulated","files"=>sources[label])
         trial = Recipe(merge(settings, Dict("solar"=>source)); directory=dirname(job.recipe_path))
-        output = joinpath(out,label*".h5")
+        output = joinpath(out,label*".nc")
         println(run_retrieval(Run(trial; scene=job.scene, output, backend=job.backend,
-                                  precision=job.precision, fire_sounding_ids=job.fire_sounding_ids)))
+                                  precision=job.precision, fire_sounding_ids=job.fire_sounding_ids,
+                                  product=SPECTRA_PRODUCT)))
     end
 end
 

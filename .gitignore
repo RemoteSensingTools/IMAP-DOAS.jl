@@ -1,5 +1,5 @@
 /Manifest.toml
-/examples/**/result*.h5
+/examples/**/result*.nc
 /test/Manifest.toml
 /examples/cuda/Manifest.toml
 /examples/oco2/native/Manifest.toml

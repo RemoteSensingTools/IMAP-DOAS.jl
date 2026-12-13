@@ -27,7 +27,7 @@ julia --project=. examples/tccon/run.jl /path/to/GGG \
 ```
 
 The output directory contains the generated scene and recipe, the run TOML,
-and the HDF5 fit with states, detector wavelengths, modeled
+and the netCDF product `result.nc` with states, detector wavelengths, modeled
 spectrum, residual, and input provenance.
 
 ## Model and reference

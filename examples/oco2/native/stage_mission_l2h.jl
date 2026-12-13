@@ -127,7 +127,9 @@ function write_mission_stage(work,l1b,met,solar,water,oxygen,options;effective_o
         "detector_pixel_map"=>detector_map)
     haskey(options,"frames") && (oco["frames"] = options["frames"])
     haskey(options,"footprints") && (oco["footprints"] = options["footprints"])
-    run = Dict{String,Any}("run_version"=>1,"recipe"=>"recipe.toml","output"=>"native.h5","oco"=>oco)
+    # Keep spectra and the prior trace for the grid-pair scorers and the L2H bridge.
+    run = Dict{String,Any}("run_version"=>1,"recipe"=>"recipe.toml","output"=>"native.nc","oco"=>oco,
+                           "product"=>Dict("spectra"=>"all","omit"=>String[]))
     haskey(options,"fire-sounding-ids") && (run["fire"] = Dict("sounding_ids"=>options["fire-sounding-ids"]))
     provenance = Dict(name=>Dict("path"=>path,"sha256"=>bytes2hex(open(sha256,path)))
         for (name,path) in (("toon_tabulation",solar),("ggg2020",water),("o2_absco",oxygen)))

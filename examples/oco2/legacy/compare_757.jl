@@ -1,5 +1,9 @@
 using HDF5, Statistics
-using IMAPDOAS: photon_to_mw_m2_sr_nm   # photon radiance per µm to mW m⁻² sr⁻¹ nm⁻¹, h c / λ
+import IMAPDOAS
+using IMAPDOAS: read_fit, photon_to_mw_m2_sr_nm   # photon radiance per µm to mW m⁻² sr⁻¹ nm⁻¹, h c / λ
+
+# The retrieval product: CDF-5 with all spectra.
+const FORMAT = IMAPDOAS.RetrievalIO.CDF5()
 
 const SIF_757 = (; id="fluorescence_757nm", nominal_nm=757, archived=30:92, official=38:89)
 const SIF_771 = (; id="fluorescence_771nm", nominal_nm=771, archived=780:833, official=780:833)
@@ -56,26 +60,29 @@ function comparison_inputs(l1b, archive, band)
     return (; l1_ids, idp_ids, calibration, idp)
 end
 
-function score_sif(fit, inputs, band; spectra=true, strict=true)
-    sid, frame, fp = (HDF5.read_attribute(fit,n) for n in ("sounding_id", "frame", "footprint"))
+# `fit` is the product's fit of `row` (`read_fit`), `column` reads a product
+# variable and `product` is the `IMAPDOAS.ColumnarProduct`.
+function score_sif(fit, row, column, product, inputs, band; spectra=true, strict=true)
+    sid, frame, fp = column("sounding_id")[row], Int(column("frame")[row]), Int(column("footprint")[row])
     inputs.l1_ids[fp,frame] == sid == inputs.idp_ids[fp,frame] || error("sounding ID mismatch")
     calibration = inputs.calibration[fp]
-    load(name) = read(fit,name)
-    only(load("fit_space")) == "log_radiance" || error("expected the historical log-radiance path")
     id = band.id
-    product = "sif_products/$id/"
-    pixels = load("detector_pixel")
-    reference_pixel = load(product*"reference_pixel")
+    # The band's fit group has the one window `id`: per-window values are its first entry.
+    window_value(name) = column("$(id)__$name")[1,row]
+    only(column("$(id)__fit_space")) == "log_radiance" || error("expected the historical log-radiance path")
+    isnothing(fit.spectra) && error("the product keeps no spectra (product.spectra = \"all\")")
+    pixels = Int.(IMAPDOAS.window_pixels(product,id,"detector_pixel",1,row))
+    reference_pixel = Int(window_value("sif_reference_pixel"))
     pixels in (band.archived,band.official) ||
         error("expected the archived $(band.archived) or official $(band.official) detector interval")
     reference_pixel == pixels[length(pixels) ÷ 2 + 1] ||
         error("continuum reference does not match the chosen detector interval")
-    wave = load("detector_nm")
+    wave = fit.spectra.detector_nm
     all(isapprox.(wave,calibration[pixels]; atol=1e-5, rtol=0)) || error("native detector map differs from L1B")
     unit_factor = photon_to_mw_m2_sr_nm(band.nominal_nm)
-    scale = only(load("radiance_scale_photons"))
-    measured, modeled, noise = (scale .* load(k) for k in ("radiance","modeled","noise_sigma"))
-    mask = Bool.(load("mask"))
+    scale = window_value("radiance_scale_photons")
+    measured, modeled, noise = (scale .* getproperty(fit.spectra,k) for k in (:radiance,:modeled,:noise_sigma))
+    mask = Bool.(fit.spectra.mask)
     idp = inputs.idp
     scalar(a) = Float64(a[fp,frame])
     flag = Int(idp.flag[fp,frame])
@@ -94,16 +101,16 @@ function score_sif(fit, inputs, band; spectra=true, strict=true)
     good = mask .& isfinite.(modeled)
     common = good .& isfinite.(idp_modeled) .& (flag == 0)
     common_pixels = pixels[common]
-    status = HDF5.read_attribute(fit,"status")
+    status = fit.status
     factor = photon_to_mw_m2_sr_nm.(wave)
     julia_residual = ifelse.(good, (measured.-modeled).*factor, NaN)
     idp_residual = ifelse.(common,(measured.-idp_modeled).*factor, NaN)
-    names = load("names")
-    state = load("state")
+    names = fit.names
+    state = fit.state
     coefficient(k) = state[only(findall(==("$id.P$k"),names))]
     archived_reference = band.archived[length(band.archived) ÷ 2 + 1]
     offset = archived_reference - reference_pixel
-    sif = scale*unit_factor*load(product*"amplitude")
+    sif = scale*unit_factor*window_value("sif_amplitude")
     sif_at_reference = sif*exp(coefficient(1)*offset + coefficient(2)*offset^2/1000)
     reference_product = NamedTuple{(Symbol("julia_sif_at_pixel_$(archived_reference)_mw"),)}((sif_at_reference,))
     example = (; sounding_id=sid, frame, footprint=fp, julia_status=status, idp_flag=flag,
@@ -116,11 +123,11 @@ function score_sif(fit, inputs, band; spectra=true, strict=true)
         julia_common_rms_sigma=rms((measured-modeled)[common]./noise[common]),
         idp_common_rms_sigma=rms((measured-idp_modeled)[common]./noise[common]),
         measured_difference_rms_sigma=rms((measured-idp_measured)[common]./noise[common]),
-        julia_chi2=load("chi2"), julia_chi2_nminus1=load("chi2_nminus1"),
+        julia_chi2=fit.chi2, julia_chi2_nminus1=column("$(id)__chi2_nminus1")[row],
         idp_chi2=flag == 0 ? scalar(idp.chi2) : NaN,
         julia_sif_mw=sif, reference_product...,
-        julia_sif_sigma_mw=scale*unit_factor*load(product*"sigma"),
-        julia_sif_sigma_legacy_mw=scale*unit_factor*load(product*"sigma_legacy"),
+        julia_sif_sigma_mw=scale*unit_factor*window_value("sif_sigma"),
+        julia_sif_sigma_legacy_mw=scale*unit_factor*window_value("sif_sigma_legacy"),
         idp_sif_mw=flag == 0 ? unit_factor*scalar(idp.sif) : NaN,
         idp_sif_sigma_mw=flag == 0 ? unit_factor*scalar(idp.uncertainty) : NaN)
     channels = spectra ? [(; sounding_id=sid, pixel=pixels[i], wavelength_nm=wave[i],
@@ -172,42 +179,36 @@ function summarize_sif(examples, attempts, footprint)
         idp_matched_using_radiance=count(r->r.idp_detector_match=="measured_radiance",rows))
 end
 
-"""Match a historical SIF fit by sounding ID and verify the IDP detector map."""
-function compare_sif(resultfile,idpfile,destination,band; spectra=true,strict=true)
+"""
+Match a historical SIF fit by sounding ID and verify the IDP detector map.
+The product records only the file name of its L1B, so `l1bfile` names the L1B
+the product was retrieved from.
+"""
+function compare_sif(resultfile,l1bfile,idpfile,destination,band; spectra=true,strict=true)
     ispath(destination) && throw(ArgumentError("choose a new comparison directory"))
+    recorded = IMAPDOAS.RetrievalIO.read_attributes(FORMAT,resultfile)["l1b"]
+    basename(l1bfile) == recorded || throw(ArgumentError("the product was retrieved from $recorded, not $(basename(l1bfile))"))
     examples, channels, attempts = NamedTuple[], NamedTuple[], NamedTuple[]
-    h5open(resultfile) do result
-        h5open(read(attributes(result)["l1b"])) do l1b
-            h5open(idpfile) do idp
-                inputs = comparison_inputs(l1b,idp,band)
-                group = result["soundings"]
-                try
-                    keys_by_index = sort(collect(keys(group)); by=k->parse(Int,k))
-                    for key in keys_by_index
-                        sounding = group[key]
-                        path = "$(band.id)/1"
-                        try
-                            if !haskey(sounding,path)
-                                push!(attempts,(; footprint=HDF5.read_attribute(sounding,"footprint"),
-                                                status=HDF5.read_attribute(sounding,"status")))
-                                continue
-                            end
-                            fit = sounding[path]
-                            example, detector_rows = try
-                                score_sif(fit,inputs,band;spectra,strict)
-                            finally
-                                close(fit)
-                            end
-                            push!(attempts,(; footprint=example.footprint,status=example.julia_status))
-                            push!(examples,example)
-                            append!(channels,detector_rows)
-                        finally
-                            close(sounding)
-                        end
-                    end
-                finally
-                    close(group)
+    variables = Dict{String,Any}()
+    column(name) = get!(() -> IMAPDOAS.RetrievalIO.read_variable(FORMAT,resultfile,name),variables,name)
+    product = IMAPDOAS.ColumnarProduct(FORMAT,resultfile)
+    rows = collect(eachindex(column("sounding_id")))
+    fits = read_fit(FORMAT,resultfile,rows,band.id)
+    h5open(l1bfile) do l1b
+        h5open(idpfile) do idp
+            inputs = comparison_inputs(l1b,idp,band)
+            for row in rows
+                fit = fits[row]
+                if isnothing(fit)
+                    # A sounding without this fit counts with its scene status.
+                    push!(attempts,(; footprint=Int(column("footprint")[row]),
+                                    status=IMAPDOAS.SCENE_STATUS_MEANINGS[column("status")[row]+1]))
+                    continue
                 end
+                example, detector_rows = score_sif(fit,row,column,product,inputs,band;spectra,strict)
+                push!(attempts,(; footprint=example.footprint,status=example.julia_status))
+                push!(examples,example)
+                append!(channels,detector_rows)
             end
         end
     end
@@ -220,10 +221,10 @@ function compare_sif(resultfile,idpfile,destination,band; spectra=true,strict=tr
     write_rows(joinpath(destination,"summary.csv"),rows)
 end
 
-compare_757(resultfile,idpfile,destination; kwargs...) =
-    compare_sif(resultfile,idpfile,destination,SIF_757;kwargs...)
+compare_757(resultfile,l1bfile,idpfile,destination; kwargs...) =
+    compare_sif(resultfile,l1bfile,idpfile,destination,SIF_757;kwargs...)
 
 if abspath(PROGRAM_FILE) == @__FILE__
-    length(ARGS) == 3 || error("usage: compare_757.jl RESULT.h5 IDP.h5 NEW_DIRECTORY")
+    length(ARGS) == 4 || error("usage: compare_757.jl RESULT.nc L1B.h5 IDP.h5 NEW_DIRECTORY")
     compare_757(ARGS...)
 end

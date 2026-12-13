@@ -4,19 +4,29 @@ import argparse
 import csv
 from contextlib import ExitStack
 from hashlib import sha256
+from pathlib import Path
 import sys
 
-import h5py
 import numpy as np
 try:
     import tomllib
 except ImportError:
     import tomli as tomllib
 
+sys.path.insert(0, str(Path(__file__).resolve().parents[2]))  # examples/imapdoas_product.py
+from imapdoas_product import Product, text_list  # noqa: E402
+
 
 WINDOWS = ("w758", "w770")
+# The record of each acquisition slot, identical in matched runs.
+SCENE_FIELDS = ("sounding_id", "frame", "footprint", "is_fire", "quality_flag", "status")
 GRID_SETTINGS = ("grid_step_nm", "window_grid_step_nm")
-SOURCE_FIELDS = {"mean_source", "sigma_source", "sequence_status", "initial_source"}
+# Attributes that differ between otherwise matched runs; the prior-audit labels are compared through their codes.
+RUN_ATTRIBUTES = {"oco_settings_toml", "sequence_checkpoint_sha256", "sequence_checkpoint_toml", "date_created",
+                  "prior_audit_sources"}
+SOURCE_FIELDS = {"prior_mean_source", "prior_sigma_source", "prior_sequence_status", "prior_initial_source"}
+TRACE_FIELDS = SOURCE_FIELDS | {"prior_base_mean", "prior_base_sigma", "prior_previous_frame",
+                                "prior_previous_sounding_id", "prior_warm_started"}
 FINGERPRINTS = {
     "l1b_sha256", "met_sha256", "recipe_sha256", "imapdoas_source_sha256",
     "instrument_operator_source_sha256", "optimal_estimation_source_sha256",
@@ -27,10 +37,12 @@ FIXED_INPUTS = {
     "surface_pressure_hpa", "h2o_anchor_kg_m2", "effective_oxygen_pressure_upper_hpa",
     "spike_eof_score",
 }
+# A product written with `[product] spectra = "all"` and `omit = []` holds all of these.
 REQUIRED_FIT_FIELDS = {
     "detector_nm", "detector_pixel", "mask", "fit_space", "radiance", "noise_sigma",
-    "radiance_scale_photons", "state", "covariance", "modeled", "residual", "prior_trace",
-    "nonlinear_prior_mean", "nonlinear_prior_sigma", "nonlinear_initial",
+    "radiance_scale_photons", "state", "covariance", "modeled", "residual", "prior_mean_source",
+    "nonlinear_prior_mean", "nonlinear_prior_sigma", "nonlinear_initial", "sif_amplitude", "sif_sigma",
+    "sif_usable", "status", "previous_frame_prior",
 }
 
 
@@ -46,10 +58,18 @@ def equal(x, y, location):
 
 
 def attributes(a, b, exclude=()):
+    """Equal global attributes of two products (`Product`)."""
     keys = set(a.attrs) - set(exclude)
-    require(keys == set(b.attrs) - set(exclude), f"{a.name}: attribute inventory differs")
+    require(keys == set(b.attrs) - set(exclude), f"{a.path.name}: attribute inventory differs")
     for key in sorted(keys):
-        equal(a.attrs[key], b.attrs[key], f"{a.name} attribute {key}")
+        equal(a.attrs[key], b.attrs[key], f"{a.path.name} attribute {key}")
+
+
+def variable_attributes(a, b, name):
+    x, y = a.dataset[name], b.dataset[name]
+    require(set(x.ncattrs()) == set(y.ncattrs()), f"{name}: attribute inventory differs")
+    for key in x.ncattrs():
+        equal(x.getncattr(key), y.getncattr(key), f"{name} attribute {key}")
 
 
 def non_grid_settings(config):
@@ -62,7 +82,7 @@ def as_text(value):
 
 def compare_settings(candidate, control, window):
     require(FINGERPRINTS <= set(candidate.attrs), "required native fingerprints are missing")
-    attributes(candidate, control, ("oco_settings_toml", "sequence_checkpoint_sha256"))
+    attributes(candidate, control, RUN_ATTRIBUTES)
     a, b = (tomllib.loads(as_text(f.attrs["oco_settings_toml"])) for f in (candidate, control))
     require(not b.get("window_grid_step_nm"), f"{window}: control must use a uniform grid")
     require(non_grid_settings(a) == non_grid_settings(b), f"{window}: non-grid OCO settings differ")
@@ -83,41 +103,39 @@ def floats(a, b, field, location, metrics, atol, rtol):
     row[2] += int(np.count_nonzero(d > atol + rtol * np.abs(b[valid])))
 
 
-def compare_fit(a, b, field, sources, record):
-    attributes(a, b)
-    require(set(a) == set(b), f"{a.name}: dataset or group inventory differs")
-    for key in sorted(a):
-        x, y = a[key], b[key]
-        label = f"{field}/{key}".lstrip("/")
-        require(isinstance(x, h5py.Group) == isinstance(y, h5py.Group),
-                f"{x.name}: group/dataset type differs")
-        if isinstance(x, h5py.Group):
-            compare_fit(x, y, label, sources, record)
-            continue
-        attributes(x, y)
-        require(x.shape == y.shape and x.dtype == y.dtype, f"{x.name}: dataset shape or type differs")
-        u, v = np.asarray(x[()]), np.asarray(y[()])
-        if key == "prior_trace":
-            for name in u.dtype.names:
-                if name in SOURCE_FIELDS:
-                    equal(sources[0][u[name] - 1], sources[1][v[name] - 1], f"{x.name}/{name}")
-                else:
-                    equal(u[name], v[name], f"{x.name}/{name}")
-        elif x.dtype.kind == "f" and key not in FIXED_INPUTS:
-            record(u, v, label, x.name)
+def source_labels(codes, sources):
+    """Prior-audit codes (1-based into `prior_audit_sources`) as labels; other codes (fill) stay codes."""
+    return np.array([sources[c - 1] if 1 <= c <= len(sources) else f"code {c}" for c in codes.ravel()])
+
+
+def compare_fit(a, b, window, sources, record):
+    """Compare every `<window>__*` variable of two products: exactly, or with `record` for computed floats."""
+    prefix = f"{window}__"
+    names = sorted(n for n in a.dataset.variables if n.startswith(prefix))
+    require(names == sorted(n for n in b.dataset.variables if n.startswith(prefix)),
+            f"{window}: variable inventory differs")
+    require({prefix + k for k in REQUIRED_FIT_FIELDS} <= set(names), f"{window}: required fit fields missing")
+    for name in names:
+        variable_attributes(a, b, name)
+        u, v = np.asarray(a[name]), np.asarray(b[name])
+        require(u.shape == v.shape and u.dtype == v.dtype, f"{name}: variable shape or type differs")
+        key = name[len(prefix):]
+        if key in SOURCE_FIELDS:
+            equal(source_labels(u, sources[0]), source_labels(v, sources[1]), name)
+        elif u.dtype.kind == "f" and key not in FIXED_INPUTS and key not in TRACE_FIELDS:
+            record(u, v, key, name)
         else:
-            equal(u, v, x.name)
+            equal(u, v, name)
 
 
-def checkpoint(file, state_names):
-    key = "sequence_checkpoint/toml"
-    if key not in file:
-        require("sequence_checkpoint_sha256" not in file.attrs, f"{file.filename}: missing checkpoint")
+def checkpoint(product, state_names):
+    if "sequence_checkpoint_toml" not in product.attrs:
+        require("sequence_checkpoint_sha256" not in product.attrs, f"{product.path.name}: missing checkpoint")
         return {}, [], {}
-    payload = file[key][()]
-    require(sha256(payload).hexdigest() == as_text(file.attrs["sequence_checkpoint_sha256"]),
-            f"{file.filename}: invalid checkpoint fingerprint")
-    data = tomllib.loads(payload.decode())
+    payload = product.attrs["sequence_checkpoint_toml"]
+    require(sha256(payload.encode()).hexdigest() == product.attrs["sequence_checkpoint_sha256"],
+            f"{product.path.name}: invalid checkpoint fingerprint")
+    data = tomllib.loads(payload)
     data["bindings"]["oco_settings"] = non_grid_settings(data["bindings"]["oco_settings"])
     footprints = data.pop("footprints")
     values = {}
@@ -132,14 +150,12 @@ def checkpoint(file, state_names):
 
 def compare_window(candidate, control, window, atol, rtol):
     step = compare_settings(candidate, control, window)
-    audits = [f["prior_audit"] for f in (candidate, control)]
-    attributes(*audits)
-    ids = audits[0]["sounding_ids"][:]
-    equal(ids, audits[1]["sounding_ids"][:], "ordered sounding IDs")
+    ids = candidate["sounding_id"]
+    equal(ids, control["sounding_id"], "ordered sounding IDs")
     require(len(np.unique(ids)) == len(ids), "soundings contain duplicate IDs")
-    require(all(len(f["soundings"]) == len(ids) for f in (candidate, control)),
-            "sounding groups and ordered ID list have different lengths")
-    sources = [g["sources"][:] if "sources" in g else np.array([]) for g in audits]
+    for name in SCENE_FIELDS:
+        equal(candidate[name], control[name], name)
+    sources = [text_list(f.attrs.get("prior_audit_sources", "")) for f in (candidate, control)]
     recipe = tomllib.loads(as_text(candidate.attrs["recipe_toml"]))
     states = set(recipe["windows"][window]["states"])
     for other in set(WINDOWS) - {window}:
@@ -150,22 +166,9 @@ def compare_window(candidate, control, window, atol, rtol):
     def record(a, b, field, location):
         floats(np.asarray(a), np.asarray(b), field, location, metrics, atol, rtol)
 
-    sif = f"sif_products/{window}"
-    fields = REQUIRED_FIT_FIELDS | {f"{sif}/{k}" for k in ("amplitude", "sigma", "usable")}
-    ready = 0
-    for i, sid in enumerate(ids, 1):
-        a, b = (f[f"soundings/{i}"] for f in (candidate, control))
-        attributes(a, b)
-        equal(a.attrs["sounding_id"], sid, f"{a.name} sounding ID")
-        require({"status", "frame", "footprint"} <= set(a.attrs), f"{a.name}: sounding metadata missing")
-        require((window in a) == (window in b), f"{a.name}/{window}: window readiness differs")
-        if window not in a:
-            continue
-        for fit in (a[f"{window}/1"], b[f"{window}/1"]):
-            require(all(k in fit for k in fields) and {"status", "previous_frame_prior"} <= set(fit.attrs),
-                    f"{fit.name}: required fit fields missing")
-        compare_fit(a[window], b[window], "", sources, record)
-        ready += 1
+    require(window in candidate.fit_groups and window in control.fit_groups, f"{window}: no fit group")
+    compare_fit(candidate, control, window, sources, record)
+    ready = int(np.count_nonzero(candidate[f"{window}__fit_present"] == 1))
     require(ready > 0, f"{window}: no fits to compare")
 
     (a, af, av), (b, bf, bv) = (checkpoint(f, states) for f in (candidate, control))
@@ -183,9 +186,9 @@ def compare_window(candidate, control, window, atol, rtol):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("mixed", help="candidate retrieval HDF5")
-    parser.add_argument("w758_control", help="uniform-grid HDF5 for the 758 nm window")
-    parser.add_argument("w770_control", help="uniform-grid HDF5 for the 770 nm window")
+    parser.add_argument("mixed", help="candidate retrieval product (netCDF)")
+    parser.add_argument("w758_control", help="uniform-grid product for the 758 nm window")
+    parser.add_argument("w770_control", help="uniform-grid product for the 770 nm window")
     parser.add_argument("--atol", type=float, default=1e-10, help="absolute tolerance (default 1e-10)")
     parser.add_argument("--rtol", type=float, default=1e-8, help="relative tolerance (default 1e-8)")
     args = parser.parse_args()
@@ -193,8 +196,8 @@ def main():
         parser.error("tolerances must be finite and nonnegative")
     try:
         with ExitStack() as stack:
-            mixed = stack.enter_context(h5py.File(args.mixed))
-            controls = [stack.enter_context(h5py.File(path)) for path in (args.w758_control, args.w770_control)]
+            mixed = stack.enter_context(Product(args.mixed))
+            controls = [stack.enter_context(Product(path)) for path in (args.w758_control, args.w770_control)]
             rows = [row for window, control in zip(WINDOWS, controls)
                     for row in compare_window(mixed, control, window, args.atol, args.rtol)]
     except (KeyError, ValueError, OSError) as error:

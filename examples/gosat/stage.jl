@@ -131,7 +131,9 @@ function stage_gosat(args)
         end
     end
     recipe = paired_recipe(solar_path)
-    run = Dict("run_version"=>1,"recipe"=>"recipe.toml","scene"=>"scene.h5","output"=>"fit.h5")
+    # compare.py checks the stored spectra.
+    run = Dict("run_version"=>1,"recipe"=>"recipe.toml","scene"=>"scene.h5","output"=>"fit.nc",
+               "product"=>Dict("spectra"=>"all"))
     provenance = Dict(String(name)=>Dict("path"=>path,"sha256"=>file_hash(path)) for (name,path) in pairs(paths))
     for (name,data) in (("recipe.toml",recipe),("run.toml",run),("inputs.toml",provenance))
         open(io -> TOML.print(io,data;sorted=true),joinpath(work,name),"w")

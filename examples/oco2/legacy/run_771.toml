@@ -1,8 +1,12 @@
 run_version = 1
 recipe = "recipe_771.toml"
-output = "result_771.h5"
+output = "result_771.nc"
 backend = "cpu"
 precision = "Float64"
+
+# compare_771.jl reads the spectra.
+[product]
+spectra = "all"
 
 [oco]
 l1b = "l1b.h5"

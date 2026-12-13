@@ -28,10 +28,12 @@ function replay_upper_co2_prior(source, output, sigma)
     end
 
     prefix, extension = splitext(abspath(output))
-    extension == ".h5" || error("expected an HDF5 output path ending in .h5")
+    extension == ".nc" || error("expected a netCDF output path ending in .nc")
     run_path = prefix * ".toml"
     run["recipe"] = prefix * "-recipe.toml"
     run["output"] = prefix * extension
+    # score_upper_co2_prior.py reads the spectra and the prior trace.
+    run["product"] = Dict("spectra" => "all", "omit" => String[])
     any(ispath, (run_path, run["recipe"], run["output"])) &&
         error("choose an unused output path: $output")
 
@@ -55,7 +57,7 @@ end
 
 function main(args)
     length(args) >= 3 && isodd(length(args)) ||
-        error("usage: replay_upper_co2_prior.jl SIGMA STAGED_BASE.toml OUT.h5 [STAGED_BASE.toml OUT.h5 ...]")
+        error("usage: replay_upper_co2_prior.jl SIGMA STAGED_BASE.toml OUT.nc [STAGED_BASE.toml OUT.nc ...]")
     sigma = parse(Float64, first(args))
     for i in 2:2:length(args)
         replay_upper_co2_prior(args[i], args[i+1], sigma)

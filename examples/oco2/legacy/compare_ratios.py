@@ -8,9 +8,13 @@ from dataclasses import dataclass
 from hashlib import sha256
 import json
 from pathlib import Path
+import sys
 
 import h5py
 import numpy as np
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[2]))  # examples/imapdoas_product.py
+from imapdoas_product import Product  # noqa: E402
 
 
 @dataclass(frozen=True)
@@ -180,23 +184,28 @@ def archive_band(l1b, reference, band, flags):
             "measured": measured, "modeled": modeled, "noise": noise, "present": present, "nominal": nominal, "chi2": chi2}
 
 
-def fit_series(fit, field):
-    return np.asarray(fit[field][()]).reshape(-1)
-
-
-def one(group, field):
-    return fit_series(group, field).item()
-
-
 def native_scalar(fit, field):
-    return float(one(fit, field)) if field in fit else np.nan
+    return float(fit[field]) if field in fit else np.nan
+
+
+COLUMN_FIELDS = ("vertical_column", "reference_vertical_column", "vertical_column_sigma", "dry_air_column",
+                 "dry_mole_fraction")
+
+
+def column_product(fit, name):
+    """The fit's column product `name` (`<group>__column_<field>` along `<group>__column_products`), or None."""
+    names = list(fit.static("column_products")) if "column_products" in fit else []
+    if name not in names:
+        return None
+    k = names.index(name)
+    return {field: float(fit[f"column_{field}"][k]) for field in COLUMN_FIELDS}
 
 
 def detector_mask_hash(fit):
     if fit is None:
         return ""
-    pixels = fit_series(fit, "detector_pixel").astype("<i4", copy=False)
-    mask = fit_series(fit, "mask").astype(np.uint8, copy=False)
+    pixels = fit.pixels("detector_pixel").astype("<i4")
+    mask = fit.pixels("mask").astype(np.uint8)
     return sha256(pixels.tobytes() + mask.tobytes()).hexdigest()
 
 
@@ -218,11 +227,11 @@ def score_band(fit, band, archive, frame, fp, row):
                     f"{key}_idp_only_samples": int(nominal.sum()), f"{key}_common_fit_samples": 0,
                     f"{key}_native_only_fit_samples": 0, f"{key}_idp_only_fit_samples": int(official_used.sum())})
         return None
-    pixels = fit_series(fit, "detector_pixel")
-    wave = fit_series(fit, "detector_nm")
-    scale = one(fit, "radiance_scale_photons")
-    measured, modeled, noise = (scale * fit_series(fit, field).astype(float) for field in ("radiance", "modeled", "noise_sigma"))
-    used = fit_series(fit, "mask").astype(bool)
+    pixels = fit.pixels("detector_pixel").astype(int)
+    wave = fit.pixels("detector_nm")
+    scale = fit.window("radiance_scale_photons", band.window)
+    measured, modeled, noise = (scale * fit.pixels(field).astype(float) for field in ("radiance", "modeled", "noise_sigma"))
+    used = fit.pixels("mask").astype(bool)
     offset = pixels - band.first
     in_idp = (offset >= 0) & (offset < len(nominal))
     i = np.flatnonzero(in_idp)
@@ -234,12 +243,12 @@ def score_band(fit, band, archive, frame, fp, row):
     check(np.allclose(measured[i], archive["l1b"][idx][j], atol=0, rtol=2e-6, equal_nan=True),
           f"Native {key} measured radiance differs from L1B")
     if "detector_flag" in fit:
-        check(np.array_equal(fit_series(fit, "detector_flag")[i], archive["detector_flag"][fp, j]),
+        check(np.array_equal(fit.pixels("detector_flag")[i], archive["detector_flag"][fp, j]),
               f"Native {key} detector quality mask differs from L1B")
     fit_valid = used & positive(noise) & np.isfinite(measured) & np.isfinite(modeled)
     common = fit_valid[i] & nominal[j]
     common_fit = fit_valid[i] & official_used[j]
-    status = string(fit.attrs["status"])
+    status = fit.status
     row.update({f"native_{key}_status": status, f"native_{key}_samples": int(fit_valid.sum()),
                 f"{key}_common_samples": int(common.sum()),
                 f"{key}_native_only_samples": int(fit_valid.sum() - common.sum()),
@@ -261,58 +270,55 @@ def score_band(fit, band, archive, frame, fp, row):
     row[f"{key}_noise_rel_delta_rms"] = rms(noise[i] / idp_noise - 1)
     row[f"{key}_idp_wavelength_delta_rms_pm"] = rms(1e3 * (idp_wavelength - wave[i]))
     for gas in GASES:
-        group = fit.get(f"columns/{band.window}.{gas.upper()}")
-        if group is not None:
+        column = column_product(fit, f"{band.window}.{gas.upper()}")
+        if column is not None:
             for field in ("vertical_column", "reference_vertical_column", "vertical_column_sigma", "dry_air_column"):
-                row[f"native_{key}_{gas}_{field}_m2"] = CM2_TO_M2 * native_scalar(group, field)
-            row[f"native_{key}_{gas}_ppm"] = 1e6 * native_scalar(group, "dry_mole_fraction")
+                row[f"native_{key}_{gas}_{field}_m2"] = CM2_TO_M2 * column[field]
+            row[f"native_{key}_{gas}_ppm"] = 1e6 * column["dry_mole_fraction"]
     return {"pixel": pixels[i], "wave": wave[i], "idp_wavelength_nm": idp_wavelength,
             "measured": measurement, "native": modeled[i],
             "idp": idp_model, "noise": idp_noise, "native_noise": noise[i]}
 
 
+def cloud_category(result, index):
+    """The IDP cloud category of a stored cloud class (`idp_category_values`)."""
+    return int(result.dataset["cloud_screen__category"].idp_category_values[result["cloud_screen__category"][index]])
+
+
 def score_native(result, ids, data, archive, sounding_id=None):
+    """Score the rows of a columnar product (`Product`), or the row of `sounding_id`."""
     seen = set()
-    soundings = result["soundings"]
-    if sounding_id is not None and "prior_audit/sounding_ids" in result:
-        positions = np.flatnonzero(fit_series(result, "prior_audit/sounding_ids") == sounding_id)
-        names = [str(i + 1) for i in positions]
-    else:
-        names = sorted(soundings, key=int)
-    for name in names:
-        sounding = soundings[name]
-        frame, fp = (int(sounding.attrs[name]) - 1 for name in ("frame", "footprint"))
-        sid = int(sounding.attrs["sounding_id"])
-        if sounding_id is not None and sid != sounding_id:
-            continue
+    all_ids = result["sounding_id"]
+    indices = range(len(result)) if sounding_id is None else np.flatnonzero(all_ids == sounding_id)
+    for index in indices:
+        frame, fp = (int(result[name][index]) - 1 for name in ("frame", "footprint"))
+        sid = int(all_ids[index])
         check(0 <= frame < ids.shape[0] and 0 <= fp < ids.shape[1] and ids[frame, fp] == sid and sid not in seen,
               f"Unknown or repeated native sounding ID {sid}")
         seen.add(sid)
         row = {"sounding_id": sid, "frame": frame + 1, "footprint": fp + 1,
-               "native_sounding_status": string(sounding.attrs["status"]),
-               "native_sounding_quality_flag": int(sounding.attrs["quality_flag"])}
+               "native_sounding_status": result.label("status", index),
+               "native_sounding_quality_flag": int(result["quality_flag"][index])}
         row.update({k: a[frame, fp].item() for k, a in data.items()})
         check(row["native_sounding_quality_flag"] == row["instrument_sounding_flag"],
               f"Native sounding quality differs from the archived L1B for {sid}")
         spectra = {}
         for band in BANDS:
-            fit = sounding.get(f"{band.window}/1")
+            fit = result.fit(index, band.window)
             row[f"{band.name}_detector_mask_sha256"] = detector_mask_hash(fit)
-            if fit is not None:
-                identity = tuple(int(fit.attrs[k]) for k in ("sounding_id", "frame", "footprint"))
-                check(identity == (sid, frame + 1, fp + 1), f"Native fit sounding identity differs from {sid}")
             spectra[band.name] = score_band(fit, band, archive[band.name], frame, fp, row)
-        for gas, name in RATIOS.items():
-            product = sounding.get(f"column_ratios/{name}")
-            if product is not None:
+        for gas, ratio in RATIOS.items():
+            prefix = f"column_ratios__{ratio}__"
+            if prefix + "status" in result and result.label(prefix + "status", index) is not None:
                 for field in ("value", "sigma", "status", "numerator_status", "denominator_status",
                               "numerator_column", "denominator_column"):
-                    value = one(product, field)
                     name = f"native_{gas}_ratio_{field}"
                     if field.endswith("_column"):
-                        row[f"{name}_m2"] = CM2_TO_M2 * float(value)
+                        row[f"{name}_m2"] = CM2_TO_M2 * float(result[prefix + field][index])
+                    elif "status" in field:
+                        row[name] = result.label(prefix + field, index)
                     else:
-                        row[name] = string(value) if "status" in field else float(value)
+                        row[name] = float(result[prefix + field][index])
                 value = row[f"native_{gas}_ratio_value"]
                 check(np.isfinite(value) == (row[f"native_{gas}_ratio_status"] == "ok"),
                       f"Inconsistent ratio value and status for {sid} and {gas}")
@@ -328,25 +334,25 @@ def score_native(result, ids, data, archive, sounding_id=None):
                     verify_quotient(value, row[f"native_{gas}_ratio_sigma"], weak, strong, sig_w, sig_s, f"{sid} {gas}")
             else:
                 row[f"native_{gas}_ratio_status"] = "no_product"
-        o2_fit = sounding.get("fluorescence_771nm/1")
-        row["native_771_status"] = string(o2_fit.attrs["status"]) if o2_fit is not None else "no_fit"
-        sif_fit = sounding.get("fluorescence_757nm/1")
-        row["native_757_status"] = string(sif_fit.attrs["status"]) if sif_fit is not None else "no_fit"
+        o2_fit = result.fit(index, "fluorescence_771nm")
+        row["native_771_status"] = o2_fit.status if o2_fit is not None else "no_fit"
+        sif_fit = result.fit(index, "fluorescence_757nm")
+        row["native_757_status"] = sif_fit.status if sif_fit is not None else "no_fit"
         row["771_detector_mask_sha256"] = detector_mask_hash(o2_fit)
         row["757_detector_mask_sha256"] = detector_mask_hash(sif_fit)
         if np.isfinite(row.get("native_o2_ratio_value", np.nan)):
-            col = o2_fit["columns/fluorescence_771nm.O2"]
-            reference = native_scalar(col, "reference_vertical_column")
-            retrieved = native_scalar(col, "vertical_column")
+            col = column_product(o2_fit, "fluorescence_771nm.O2")
+            reference = col["reference_vertical_column"]
+            retrieved = col["vertical_column"]
             check(row["native_771_status"] == "converged", f"O₂ ratio with unavailable 771 fit for {sid}")
             check(row["native_o2_ratio_numerator_column_m2"] == CM2_TO_M2 * retrieved and
                   row["native_o2_ratio_denominator_column_m2"] == CM2_TO_M2 * reference,
                   f"O₂ ratio operands differ from stored fit columns for {sid}")
             verify_quotient(row["native_o2_ratio_value"], row["native_o2_ratio_sigma"],
-                            retrieved, reference, native_scalar(col, "vertical_column_sigma"), 0, f"{sid} O₂")
-        screen = sounding.get("cloud_screen")
-        row["native_cloud_status"] = string(one(screen, "status")) if screen is not None else "no_product"
-        row["native_cloud_flag"] = int(one(screen, "category")) if screen is not None else -127
+                            retrieved, reference, col["vertical_column_sigma"], 0, f"{sid} O₂")
+        screen = result.label("cloud_screen__status", index) if "cloud_screen__status" in result else None
+        row["native_cloud_status"] = screen if screen is not None else "no_product"
+        row["native_cloud_flag"] = cloud_category(result, index) if screen is not None else -127
         if screen is not None and row["native_sounding_status"] != "ready":
             expected = (-2,) if row["native_sounding_status"] == "solar_zenith_limit" else (-2, -127)
             check(row["native_cloud_flag"] in expected, f"Scene exclusion lost its cloud status for {sid}")
@@ -411,8 +417,8 @@ def read_cached_rows(directory, identities, native):
 
     with path.open() as handle:
         rows = [{k: parse_value(k, v) for k, v in row.items() if v} for row in csv.DictReader(handle)]
-    check(np.array_equal(fit_series(native, "prior_audit/sounding_ids"), [row["sounding_id"] for row in rows]),
-          "Cached scoring data and native audit index differ")
+    check(np.array_equal(native["sounding_id"], [row["sounding_id"] for row in rows]),
+          "Cached scoring data and native product rows differ")
     return rows
 
 
@@ -423,7 +429,7 @@ def overlay_rows(rows, native, reruns, ids, data, archive):
     bands = "757", "771", "weak", "strong"
     stalled = {row["sounding_id"] for row in rows if any(row[f"native_{b}_status"] == "no_descent" for b in bands)}
     for result in reruns:
-        check(science_settings(result) == settings, f"Rerun uses different measurement, recipe or settings: {result.filename}")
+        check(science_settings(result) == settings, f"Rerun uses different measurement, recipe or settings: {result.path}")
         counts = Counter()
         for row, _ in score_native(result, ids, data, archive):
             sid = row["sounding_id"]
@@ -436,13 +442,13 @@ def overlay_rows(rows, native, reruns, ids, data, archive):
                       (old[f"native_{b}_status"] != "converged" or row[f"native_{b}_status"] == "converged") for b in bands) and
                   all(row[f"native_{gas}_ratio_status"] != "no_product" for gas in RATIOS) and
                   row["native_cloud_status"] != "no_product", f"Incomplete, ineligible or changed-mask rerun for {sid}")
-            row["rerun_source"] = str(Path(result.filename).resolve())
+            row["rerun_source"] = str(result.path.resolve())
             rows[positions[sid]] = row
             replacements[sid] = result
             counts[row["footprint"]] += 1
-        source = file_identity(result.filename)
+        source = file_identity(result.path)
         source["soundings_by_footprint"] = dict(counts)
-        selector = Path(result.filename).with_suffix(".toml")
+        selector = result.path.with_suffix(".toml")
         if selector.is_file():
             source["selector"] = {**file_identity(selector), "sha256": file_digest(selector)}
         provenance.append(source)
@@ -621,8 +627,8 @@ def main():
     parser.add_argument("l1b", type=Path)
     parser.add_argument("idp", type=Path)
     parser.add_argument("output", type=Path, help="new directory for comparison tables and the representative fit")
-    parser.add_argument("--result", type=Path, help="optional native four-window HDF5 result")
-    parser.add_argument("--overlay", action="append", default=[], type=Path, help="HDF5 rerun with complete records for stalled soundings")
+    parser.add_argument("--result", type=Path, help="optional native four-window columnar product (CDF-5)")
+    parser.add_argument("--overlay", action="append", default=[], type=Path, help="rerun product with complete records for stalled soundings")
     parser.add_argument("--baseline-comparison", type=Path, help="reuse a validated baseline comparison directory with --overlay")
     parser.add_argument("--sounding", type=int, help="select a specific both-band success for plotting")
     args = parser.parse_args()
@@ -644,7 +650,7 @@ def main():
         paths = {"l1b": args.l1b, "idp": args.idp, "baseline": args.result}
         identities = {label: file_identity(path) for label, path in paths.items()}
         with ExitStack() as open_files:
-            native = open_files.enter_context(h5py.File(args.result))
+            native = open_files.enter_context(Product(args.result))
             if args.baseline_comparison is None:
                 rows = []
                 for row, _ in score_native(native, ids, data, archive):
@@ -654,10 +660,9 @@ def main():
             else:
                 rows = read_cached_rows(args.baseline_comparison, identities, native)
             check(bool(rows), "No soundings in the native result")
-            if "prior_audit/sounding_ids" in native:
-                check(np.array_equal(fit_series(native, "prior_audit/sounding_ids"), [row["sounding_id"] for row in rows]),
-                      "Native audit index and per-sounding records differ")
-            reruns = [open_files.enter_context(h5py.File(path)) for path in args.overlay]
+            check(np.array_equal(native["sounding_id"], [row["sounding_id"] for row in rows]),
+                  "Native product rows and per-sounding records differ")
+            reruns = [open_files.enter_context(Product(path)) for path in args.overlay]
             replacements, provenance = overlay_rows(rows, native, reruns, ids, data, archive)
             manifest = {"inputs": identities, "baseline_science": science_settings(native), "reruns": provenance,
                         "attempted_soundings": len(rows), "replaced_soundings": len(replacements)}

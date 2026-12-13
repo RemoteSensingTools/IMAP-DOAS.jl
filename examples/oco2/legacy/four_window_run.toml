@@ -1,8 +1,13 @@
 run_version = 1
 recipe = "four_window_recipe.toml"
-output = "four_window_pilot.h5"
+output = "four_window_pilot.nc"
 backend = "cpu"
 precision = "Float64"
+
+# The comparison scripts read the spectra; score_upper_co2_prior.py reads the prior trace.
+[product]
+spectra = "all"
+omit = []
 
 [oco]
 geometry = "oco_v42_4"

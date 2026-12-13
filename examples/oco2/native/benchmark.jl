@@ -6,7 +6,7 @@ function benchmark_native(warm, job; stream=false)
     mktempdir() do dir
         # The warm-up keeps its own inputs and takes every execution setting of the timed run.
         run_retrieval(IMAPDOAS.with_fields(job;recipe=warm.recipe,recipe_path=warm.recipe_path,scene=warm.scene,
-                                           fire_sounding_ids=warm.fire_sounding_ids,output=joinpath(dir,"warm.h5")))
+                                           fire_sounding_ids=warm.fire_sounding_ids,output=joinpath(dir,"warm.nc")))
     end
     GC.gc()
     if stream

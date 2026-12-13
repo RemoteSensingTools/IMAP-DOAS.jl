@@ -70,14 +70,16 @@ function replay_absco(source, output, name, carbon, water; frames=nothing, gas_s
     trial_path = joinpath(root, "$name.toml")
     recipe_path = joinpath(root, "$name-recipe.toml")
     run["recipe"] = recipe_path
-    run["output"] = joinpath(root, "$name.h5")
+    run["output"] = joinpath(root, "$name.nc")
+    # The scorers read the spectra and, for the upper-CO2 prior replays, the prior trace.
+    run["product"] = Dict("spectra" => "all", "omit" => String[])
     any(ispath, (trial_path, recipe_path, run["output"])) && error("choose a new trial name in $root")
     for (path, contents) in ((recipe_path, recipe), (trial_path, run))
         open(io -> TOML.print(io, contents; sorted=true), path, "w")
     end
     job = read_run(trial_path)
     seconds = @elapsed println(run_retrieval(job))
-    println("Retrieval wall time, including preparation and HDF5 output (s) = $seconds")
+    println("Retrieval wall time, including preparation and product output (s) = $seconds")
 end
 
 function replay_absco_cli(args)

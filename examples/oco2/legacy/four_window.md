@@ -29,8 +29,8 @@ The archived detector policy admits finite signed radiance in the gas fits
 and keeps spatial-only O₂ flag 2 through detector 100. The
 CO₂ and H₂O ratios divide the respective weak-band retrieved column by the
 strong-band column. The 771 nm O₂ ratio divides its fitted column by its
-reference column. The HDF5 file also carries the archived postprocessor's
-cloud-screen fields. See the [ratio validation](ratio_validation.md) for
+reference column. The product also carries the archived postprocessor's
+cloud-screen fields (`cloud_screen__*`). See the [ratio validation](ratio_validation.md) for
 field definitions and the IDP comparison.
 
 ## Run the example
@@ -52,7 +52,8 @@ OPENBLAS_NUM_THREADS=1 julia -t 16 --project=examples/oco2/native \
 ```
 
 The staged [run](four_window_run.toml) selects frames 2348, 4189, 5305 and
-5306 at footprint 4. For the orbit, remove the `frames` and `footprints`
+5306 at footprint 4. Its product keeps the spectra and the prior trace
+for the comparison scripts below. For the orbit, remove the `frames` and `footprints`
 selections and choose a new output filename. For CUDA, set
 `backend = "cuda"` in a copy of the staged run, give it a new output
 filename and run it with `--project=examples/cuda`.
@@ -78,7 +79,7 @@ the frozen manifest.
 ## Timing the native pipeline
 
 The [pipeline profiler](../native/profile_pipeline.jl) uses the streaming run
-and includes the L1B and Met reads, preparation, retrieval and HDF5 writes.
+and includes the L1B and Met reads, preparation, retrieval and product writes.
 Give it a small warm-up run and a larger run with the same science and
 backend. Source loading is measured once per run. Stage times sum work
 across threads and can exceed elapsed wall time.
@@ -223,7 +224,7 @@ stored in each product.
 julia -t 16 --project=examples/oco2/native examples/oco2/legacy/continuum_sensitivity.jl \
     RUN.toml trials
 python examples/oco2/legacy/compare_sensitivity.py "$L1B" "$IDP" degrees.csv \
-    baseline.h5 trials/legendre_{2,3,4}.h5
+    baseline.nc trials/legendre_{2,3,4}.nc
 ```
 
 The comparison uses common successful sounding IDs per band. It reports
@@ -233,13 +234,13 @@ official dry-air column for both fits. To check fine-grid convergence, vary
 the relevant `[oco.window_grid_step_nm]` entry or the common spacing for
 windows without an override in copies of the run file and pass their products to
 the same comparison. For a four-window CPU/CUDA check on identical science
-inputs, run `compare_backends.py CPU.h5 CUDA.h5 backend_differences.csv`.
+inputs, run `compare_backends.py CPU.nc CUDA.nc backend_differences.csv`.
 Use `--workers 8` for a full orbit. The report includes state changes in
 posterior standard deviations, spectral changes in detector-noise units,
 and paired fit and cloud statuses. Use `--compare-revisions` for a change
 to IMAPDOAS itself. Spectroscopy, observations, recipe and dependency
 fingerprints must still agree.
-Plot a matched sounding with `plot_four_window.py RESULT.h5 SOUNDING_ID figure`
+Plot a matched sounding with `plot_four_window.py RESULT.nc SOUNDING_ID figure`
 to obtain measured and modeled spectral radiance and a residual panel with its
 per-channel noise for each window.
 
@@ -254,7 +255,7 @@ Toon list.
 julia -t 16 --project=examples/oco2/native examples/oco2/legacy/compare_four_solar.jl \
     RUN.toml "$IMAP_DOAS_TRUNK" "$JPL_DIR" solar-trials
 python examples/oco2/legacy/compare_sensitivity.py "$L1B" "$IDP" solar.csv \
-    solar-trials/{julia_fine_grid,toon_lines,jpl_posted,julia_posted_grid,v42_4_solar}.h5 \
+    solar-trials/{julia_fine_grid,toon_lines,jpl_posted,julia_posted_grid,v42_4_solar}.nc \
     --sif-summary relative_sif.csv
 ```
 
@@ -300,7 +301,7 @@ SIF fits retained their status.
 
 Pass `--tabulate-toon` to the staging command to generate the 0.0025 cm⁻¹
 tables once from a local line list. Each band header identifies the generator,
-line-list digest, spacing and disk fraction. The output HDF5 records the
+line-list digest, spacing and disk fraction. The product records the
 table digests. Three interleaved warm runs on 512 slots and 16 CPU threads
 took a median 60.19 s with direct synthesis and 63.93 s with the fine table
 on the shared host. Direct line synthesis remains the default.

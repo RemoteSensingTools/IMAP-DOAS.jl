@@ -6,28 +6,27 @@ from pathlib import Path
 import h5py
 import numpy as np
 
-from compare_ratios import check, one, write_csv, CM2_TO_M2
+from compare_ratios import Product, check, column_product, write_csv, CM2_TO_M2
 from gas_grid_sensitivity import fixed_inputs, tomllib
 
 
 def read_weak(path):
-    with h5py.File(path) as file:
+    with Product(path) as file:
         controls = fixed_inputs(file)
         frames = controls["oco_settings_toml"].pop("frames")
-        steps = tomllib.loads(file.attrs["oco_settings_toml"].decode())["window_grid_step_nm"]
+        steps = tomllib.loads(file.attrs["oco_settings_toml"])["window_grid_step_nm"]
         records = {}
-        for index, sid in enumerate(file["prior_audit/sounding_ids"][:], 1):
-            scene = file[f"soundings/{index}"]
-            check(int(scene.attrs["sounding_id"]) == sid and sid not in records, f"unmatched ID {sid} in {path}")
-            record = {"frame": int(scene.attrs["frame"]), "footprint": int(scene.attrs["footprint"]), "status": "no_fit"}
-            fit = scene.get("weak_co2_band/1")
+        for index, sid in enumerate(file["sounding_id"]):
+            check(int(sid) not in records, f"repeated ID {sid} in {path}")
+            record = {"frame": int(file["frame"][index]), "footprint": int(file["footprint"][index]), "status": "no_fit"}
+            fit = file.fit(index, "weak_co2_band")
             if fit is not None:
-                record.update(status=fit.attrs["status"].decode())
-                for field in ("detector_pixel", "detector_nm", "mask", "state", "covariance", "modeled", "residual"):
-                    record[field] = fit[field][:]
-                column = fit["columns/weak_co2_band.CO2"]
-                record["column"] = CM2_TO_M2 * one(column, "vertical_column")
-                record["sigma"] = CM2_TO_M2 * one(column, "vertical_column_sigma")
+                record.update(status=fit.status, state=fit.state, covariance=fit.covariance)
+                for field in ("detector_pixel", "detector_nm", "mask", "modeled", "residual"):
+                    record[field] = fit.pixels(field)
+                column = column_product(fit, "weak_co2_band.CO2")
+                record["column"] = CM2_TO_M2 * column["vertical_column"]
+                record["sigma"] = CM2_TO_M2 * column["vertical_column_sigma"]
             records[int(sid)] = record
     return records, frames, controls, steps
 

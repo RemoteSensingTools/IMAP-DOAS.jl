@@ -7,6 +7,9 @@ using LinearAlgebra: diag, dot
 using Statistics: mean
 using TOML
 
+# The retrieval product: CDF-5 with all spectra (written by `evaluate`).
+const FORMAT = IMAPDOAS.RetrievalIO.CDF5()
+
 attr(group, name) = read(attributes(group)[name])
 identity_key(group) = (Int(attr(group,"frame")), Int(attr(group,"footprint")), Int64(attr(group,"sounding_id")))
 function groups_by_identity(parent)
@@ -15,6 +18,16 @@ function groups_by_identity(parent)
         id = identity_key(parent[key])
         haskey(result,id) && error("duplicate frame, footprint and sounding ID: $id")
         result[id] = key
+    end
+    result
+end
+"""Product rows by frame, footprint and sounding ID."""
+function rows_by_identity(column)
+    result = Dict{Tuple{Int,Int,Int64},Int}()
+    for row in eachindex(column("sounding_id"))
+        id = (Int(column("frame")[row]), Int(column("footprint")[row]), Int64(column("sounding_id")[row]))
+        haskey(result,id) && error("duplicate frame, footprint and sounding ID: $id")
+        result[id] = row
     end
     result
 end
@@ -50,35 +63,37 @@ function reference_state(ref, data, id)
     (; state, covariance=read(ref["posterior_covariance"]) .* (jac * jac'), initial_gas)
 end
 
-function compare_fit(fit, data, ref, window, shift)
+# `fit` is the product's fit (`read_fit`), `stored_pixel` its detector pixels and
+# `previous_prior` its `previous_frame_prior` flag.
+function compare_fit(fit, stored_pixel, previous_prior, data, ref, window, shift)
     id = window.id
     y, noise, wavelength = (vec(read(data[k])) for k in ("radiance","noise_sigma","detector_nm"))
-    mask = Bool.(read(fit["mask"]))
+    isnothing(fit.spectra) && error("the product keeps no spectra (product.spectra = \"all\")")
+    mask = Bool.(fit.spectra.mask)
     mask_source = haskey(ref,"mask") ? "reference" : "scene"
     reference_mask = haskey(ref,"mask") ? Bool.(read(ref["mask"])) : isfinite.(y) .& isfinite.(noise) .& (noise .> 0)
     mask == reference_mask || error("$id detector mask mismatch")
     n = length(mask)
     mask_count = count(mask)
     all(isfinite,noise[mask]) && all(>(0),noise[mask]) && mask_count>0 || error("$id invalid reference weights")
-    actual_wave = read(fit["detector_nm"])
+    actual_wave = fit.spectra.detector_nm
     actual_wave == wavelength || error("$id wavelength mismatch (recipe may clip retained channels)")
     pixels_available = haskey(data,"detector_pixel")
     if pixels_available
         pixel = read(data["detector_pixel"])
-        haskey(fit,"detector_pixel") && pixel == read(fit["detector_pixel"]) &&
-            all(>(0),diff(pixel)) || error("$id detector pixel mismatch")
+        pixel == stored_pixel && all(>(0),diff(pixel)) || error("$id detector pixel mismatch")
     end
-    state = read(fit["state"])
-    names = read(fit["names"])
+    state = fit.state
+    names = fit.names
     expected_names = vcat(["$id.P$k" for k in 0:window.degree], ["$id.sif"], window.states)
     names == expected_names || error("$id unexpected state layout: $names")
     # States by name; the reference uses the same order (checked above and in `reference_state`).
     shift_index = only(findall(==(shift.id),names))
     gas_index = only(findall(==(last(window.states)),names))
-    model, ref_model = read(fit["modeled"]), read(ref["fitted_radiance"])
+    model, ref_model = fit.spectra.modeled, read(ref["fitted_radiance"])
     length(ref_model) == n || error("$id reference fitted spectrum length differs")
     x = reference_state(ref,data,id)
-    cov = read(fit["covariance"])
+    cov = fit.covariance
     reference_sigma = sqrt.(diag(x.covariance))
     posterior_positive = all(>(0),reference_sigma)
     rel = relative_sif(state,cov,window)
@@ -86,29 +101,29 @@ function compare_fit(fit, data, ref, window, shift)
     ref_sif = read(ref["relative_sif"])
     isfinite(ref_rel.relative) && !isapprox(ref_rel.relative,ref_sif;atol=5e-12,rtol=1e-10) &&
         error("$id reporting wavelength or reference continuum differs")
-    chi2, ref_chi2 = read(fit["chi2"]), read(ref["reduced_chi2"])
-    dof, ref_dof = read(fit["dof"]), read(ref["effective_parameter_count"])
+    chi2, ref_chi2 = fit.chi2, read(ref["reduced_chi2"])
+    dof, ref_dof = fit.dof, read(ref["effective_parameter_count"])
     delta = (model[mask] .- ref_model[mask]) ./ noise[mask]
     ref_prior_sigma = 1000*read(ref["shift_sigma_nm"])
-    prior, sigma, initial = (read(fit[k]) for k in ("nonlinear_prior_mean","nonlinear_prior_sigma","nonlinear_initial"))
-    status = attr(fit,"status")
+    prior, sigma, initial = fit.nonlinear_prior_mean, fit.nonlinear_prior_sigma, fit.nonlinear_initial
+    status = fit.status
     # The nonlinear prior and initial vectors follow the window's nonlinear states.
     shift_state, gas_state = (only(findall(==(s),window.states)) for s in (shift.id,last(window.states)))
     upper = IMAPDOAS.quantity(data,"prior_upper/$(shift.id)",shift.upper)
     # The walking prior's rule: the recipe's fit acceptance, the χ² ceiling and the bound margin.
-    accepted = Bool(read(fit["accepted"])) && chi2 <= shift.accept_chi2 &&
+    accepted = fit.accepted && chi2 <= shift.accept_chi2 &&
                IMAPDOAS.inside_walk_bounds(state[shift_index],shift.lower,upper)
     (; window=id, channels=n, used=mask_count, mask_source, mask_equal=true, wavelength_equal=true,
        detector_pixel_checked=pixels_available, status, reference_converged=Bool(read(ref["converged"])),
-       iterations=read(fit["iterations"]), reference_iterations=read(ref["iterations"]),
+       iterations=fit.iterations, reference_iterations=read(ref["iterations"]),
        chi2, reference_chi2=ref_chi2, delta_chi2=chi2-ref_chi2, dof, reference_dof=ref_dof,
        relative_sif=rel.relative, reference_relative_sif=ref_sif, delta_relative_sif=rel.relative-ref_sif,
        relative_sif_sigma=rel.sigma, reference_relative_sif_sigma=ref_rel.sigma,
        state_max_sigma=posterior_positive ? maximum(abs,(state-x.state)./reference_sigma) : NaN,
        covariance_max_scaled=posterior_positive ? maximum(abs,(cov-x.covariance)./(reference_sigma*reference_sigma')) : NaN,
-       ak_diag_max=maximum(abs,diag(read(fit["averaging_kernel"]))-read(ref["averaging_kernel_diagonal"])),
+       ak_diag_max=maximum(abs,diag(fit.averaging_kernel)-read(ref["averaging_kernel_diagonal"])),
        model_rms_sigma=sqrt(mean(abs2,delta)), model_max_sigma=maximum(abs,delta),
-       previous_prior=Bool(attr(fit,"previous_frame_prior")), reference_previous_prior=isfinite(ref_prior_sigma),
+       previous_prior, reference_previous_prior=isfinite(ref_prior_sigma),
        next_prior_accepted=accepted, reference_next_prior_accepted=Bool(read(ref["shift_chain_accepted"])),
        shift_prior_pm=prior[shift_state], reference_shift_prior_pm=1000*read(ref["shift_prior_nm"]),
        shift_prior_sigma_pm=sigma[shift_state], reference_shift_prior_sigma_pm=ref_prior_sigma,
@@ -118,26 +133,33 @@ function compare_fit(fit, data, ref, window, shift)
 end
 
 function compare(scene, result, recipe, dest)
+    variables = Dict{String,Any}()
+    column(name) = get!(() -> IMAPDOAS.RetrievalIO.read_variable(FORMAT,result,name),variables,name)
+    product = IMAPDOAS.ColumnarProduct(FORMAT,result)
+    solutions = rows_by_identity(column)
+    rows = collect(eachindex(column("sounding_id")))
+    fits = Dict(w.id => read_fit(FORMAT,result,rows,w.id) for w in recipe.windows)
     h5open(scene,"r") do source
-        h5open(result,"r") do output
-            inputs, fits = source["soundings"], output["soundings"]
-            scenes, solutions = groups_by_identity(inputs), groups_by_identity(fits)
-            keys(scenes) == keys(solutions) || error("sounding identities differ")
-            for (oracle, filename) in (("reference","paired.csv"),("historical","historical.csv"))
-                open(joinpath(dest,filename),"w") do io
-                    firstrow = true
-                    for ident in sort(collect(keys(scenes)))
-                        node = inputs[scenes[ident]]
-                        for w in recipe.windows
-                            fit = fits["$(solutions[ident])/$(w.id)/1"]
-                            identity_key(fit) == ident || error("fit identity differs from input $ident")
-                            shift = only(s for s in IMAPDOAS.window_states(recipe,w) if s.kind isa Shift)
-                            fields = compare_fit(fit,node["windows/$(w.id)"],node["$oracle/$(w.id)"],w,shift)
-                            row = (; frame=ident[1], footprint=ident[2], sounding_id=ident[3], fields...)
-                            firstrow && println(io,join(keys(row),','))
-                            println(io,join(values(row),','))
-                            firstrow = false
-                        end
+        inputs = source["soundings"]
+        scenes = groups_by_identity(inputs)
+        keys(scenes) == keys(solutions) || error("sounding identities differ")
+        for (oracle, filename) in (("reference","paired.csv"),("historical","historical.csv"))
+            open(joinpath(dest,filename),"w") do io
+                firstrow = true
+                for ident in sort(collect(keys(scenes)))
+                    node = inputs[scenes[ident]]
+                    r = solutions[ident]
+                    for w in recipe.windows
+                        fit = fits[w.id][r]
+                        isnothing(fit) && error("$(w.id) has no fit for input $ident")
+                        shift = only(s for s in IMAPDOAS.window_states(recipe,w) if s.kind isa Shift)
+                        pixel = IMAPDOAS.window_pixels(product,w.id,"detector_pixel",1,r)
+                        previous_prior = Bool(column("$(w.id)__previous_frame_prior")[r])
+                        fields = compare_fit(fit,pixel,previous_prior,node["windows/$(w.id)"],node["$oracle/$(w.id)"],w,shift)
+                        row = (; frame=ident[1], footprint=ident[2], sounding_id=ident[3], fields...)
+                        firstrow && println(io,join(keys(row),','))
+                        println(io,join(values(row),','))
+                        firstrow = false
                     end
                 end
             end
@@ -161,8 +183,10 @@ function evaluate(scene, destination, recipe_path=joinpath(@__DIR__,"recipe.toml
     end
     mktempdir(dirname(root)) do temp
         runfile = joinpath(temp,"run.toml")
+        # compare_fit and compare_idp.jl read the spectra.
         settings = Dict("run_version"=>1,"recipe"=>abspath(recipe_path),"scene"=>abspath(scene),
-                        "output"=>"result_cpu.h5","backend"=>"cpu","precision"=>"Float64")
+                        "output"=>"result_cpu.nc","backend"=>"cpu","precision"=>"Float64",
+                        "product"=>Dict("spectra"=>"all"))
         open(io -> TOML.print(io,settings;sorted=true),runfile,"w")
         result = run_retrieval(read_run(runfile))
         compare(scene,result,recipe,temp)

@@ -3,9 +3,13 @@
 import argparse
 import csv
 from pathlib import Path
+import sys
 
 import h5py
 import numpy as np
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))  # examples/imapdoas_product.py
+from imapdoas_product import Product  # noqa: E402
 
 RADIANCE = "SoundingSpectra/radiance_o2"
 
@@ -72,12 +76,15 @@ def check_ils(static, window):
 
 
 def retrieve_records(raw, static, staged, fitted, expected_folder):
+    """Check each fit of the product `fitted` (`Product`, spectra kept) against L1B, the scene and upstream L2.
+
+    The product stores spectra in Float32; radiances, noise and residuals are compared at that precision."""
     ids = raw["SoundingHeader/sounding_id"][:]
     pairs = np.full((ids.size, 2), False)
     records, spectra = [], {}
     checked_coadd = {}
-    for scene in fitted["soundings"].values():
-        sounding, frame = (int(scene.attrs[k]) for k in ("sounding_id", "frame"))
+    for row in range(len(fitted)):
+        sounding, frame = int(fitted["sounding_id"][row]), int(fitted["frame"][row])
         i = frame - 1
         check(sounding == int(ids[i]) and not pairs[i].any(), "Duplicate or out-of-order GOSAT sounding")
         entry = staged[f"soundings/{sounding}"]
@@ -85,37 +92,40 @@ def retrieve_records(raw, static, staged, fitted, expected_folder):
             window_id = f"a_band_{polarization.lower()}"
             pairs[i, p] = True
             window = entry[f"windows/{window_id}"]
-            fit = scene[f"{window_id}/1"]
+            fit = fitted.fit(row, window_id)
+            check(fit is not None, f"No {window_id} fit for GOSAT sounding {sounding}")
             pixels = window["acos_detector_pixel"][:]
             check(np.array_equal(pixels, np.arange(627, 556, -1)), "Unexpected ACOS detector selection")
             check(polarization == as_text(window.attrs["polarization"]), "Prepared polarization label disagrees with ACOS slot")
             coefficients = raw["SoundingHeader/wavenumber_coefficients"][i, 0, p]
             centers = np.polynomial.polynomial.polyval(pixels, coefficients)
-            check(np.max(abs(1e7 / fit["detector_nm"][:] - centers)) < 3e-12, "Wrong calibrated detector wavenumber")
-            check(np.array_equal(fit["detector_pixel"][:], raw[RADIANCE].shape[-1] + 1 - pixels), "Wrong wavelength-ordered pixel IDs")
+            check(np.max(abs(1e7 / fit.pixels("detector_nm") - centers)) < 3e-12, "Wrong calibrated detector wavenumber")
+            check(np.array_equal(fit.pixels("detector_pixel"), raw[RADIANCE].shape[-1] + 1 - pixels), "Wrong wavelength-ordered pixel IDs")
             # Read the full band once because h5py requires increasing fancy indices.
             measured = raw[RADIANCE][i, p][pixels - 1].astype(np.float64)
             gain = raw["SoundingHeader/gain_swir"][i, p].decode().strip()
             field = {"H": "highgain", "M": "medgain"}[gain]
             cnv = raw[f"InstrumentHeader/cnv_coef_{field}_o2"][i, p][pixels - 1].astype(np.float64)
             sigma = cnv * float(raw["SoundingSpectra/noise_o2_l1b"][i, p])
-            check(np.array_equal(fit["radiance"][:], measured) and np.array_equal(window["noise_sigma"][:], sigma)
-                  and np.array_equal(fit["noise_sigma"][:], sigma),
+            check(np.array_equal(fit.pixels("radiance"), measured.astype(np.float32))
+                  and np.array_equal(window["noise_sigma"][:], sigma)
+                  and np.array_equal(fit.pixels("noise_sigma"), sigma.astype(np.float32)),
                   "Prepared/fit radiance or native nominal noise differs from L1B")
-            usable = fit["mask"][:].astype(bool)
+            usable = fit.pixels("mask").astype(bool)
             check(usable.all(), "Expected finite positive noise for every selected source sample")
-            mode = fit["modeled"][:]
+            mode = fit.pixels("modeled").astype(np.float64)
             residual = (measured - mode) / sigma
-            check(np.allclose(residual, fit["residual"][:] / sigma, atol=2e-12, rtol=2e-12),
+            stored = fit.pixels("residual").astype(np.float64)
+            check(np.all(abs(measured - mode - stored) <= np.finfo(np.float32).eps * (abs(mode) + abs(stored))),
                   "IMAP residual does not reproduce measured minus modeled radiance")
             if not records:
                 check_ils(static, window)
             if sounding not in checked_coadd:
                 checked_coadd[sounding] = check_coadd(expected_folder, raw, sounding, i, pixels)
-            coefficients = dict(zip(fit["names"].asstr()[:], fit["state"][:]))
+            coefficients = dict(zip(fit.names, fit.state))
             units = as_text(window.attrs["radiance_units"])
             records.append({"sounding_id": sounding, "polarization": polarization, "detectors": len(pixels),
-                            "status": as_text(fit.attrs["status"]), "reduced_chi2": float(fit["chi2"][()]),
+                            "status": fit.status, "reduced_chi2": float(fit["chi2"]),
                             "rms_sigma": float(np.sqrt(np.mean(residual**2))),
                             "oxygen_scale": coefficients[f"oxygen_{polarization.lower()}"],
                             "shift_pm": coefficients[f"shift_{polarization.lower()}"],
@@ -123,7 +133,7 @@ def retrieve_records(raw, static, staged, fitted, expected_folder):
                             "surface_pressure_hpa": float(window["pressure_edges_hpa"][-1]),
                             "upstream_coadd_pixels": checked_coadd[sounding]})
             spectra[(sounding, polarization)] = (centers, measured, mode, residual, sigma, pixels,
-                                                  fit["detector_pixel"][:], units)
+                                                  fit.pixels("detector_pixel"), units)
     check(pairs.all(), "GOSAT fixture must include both polarizations for all five soundings")
     return records, spectra, sum(checked_coadd.values())
 
@@ -164,7 +174,7 @@ def main():
     for field in ("l1b", "static", "scene", "fit", "expected", "output"):
         parser.add_argument(field, type=Path)
     args = parser.parse_args()
-    with h5py.File(args.l1b) as raw, h5py.File(args.static) as static, h5py.File(args.scene) as staged, h5py.File(args.fit) as fitted:
+    with h5py.File(args.l1b) as raw, h5py.File(args.static) as static, h5py.File(args.scene) as staged, Product(args.fit) as fitted:
         records, spectra, coadd = retrieve_records(raw, static, staged, fitted, args.expected)
     args.output.mkdir(parents=True, exist_ok=False)
     with (args.output / "fits.csv").open("w", newline="") as f:

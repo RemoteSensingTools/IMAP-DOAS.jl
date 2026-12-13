@@ -38,6 +38,10 @@ Halving the reference spacing again to 0.03125 pm on the L40S preserved all fit 
 The mixed-grid trial uses the same modern recipe and detector pixels. Set its spacings in the run file as follows.
 
 ```toml
+[product]
+spectra = "all"
+omit = []
+
 [oco]
 grid_step_nm = 0.001
 
@@ -45,12 +49,14 @@ grid_step_nm = 0.001
 w770 = 0.000125
 ```
 
+The checks below read the spectra and the prior trace, which `grid_benchmark.jl` and `stage_mission_l2h.jl` also keep.
+
 On the same 96 slots, the mixed run took **15.64 s on CPU and 4.01 s on the L40S** in three warmed trials, compared with **95.64 s and 9.20 s** for uniform 0.125 pm. On the mixed-grid CPU profile, fitting took 68.8 cumulative worker-seconds and layer spectroscopy took 37.4. The corresponding GPU values were 6.43 and 4.25. Workers overlap, so these totals exceed individual wall times. Across all six uniform grids, CPU and GPU had identical fit statuses and SIF usability on the same IDs and detectors. Their largest paired SIF difference was 1.91 × 10⁻⁷ CPU posterior standard deviations.
 
 We also compared each window in the mixed product to the uniform run that used its spacing. Every stored CPU fit field matched exactly. On CUDA the largest SIF change was 8.3 × 10⁻¹¹ posterior standard deviations and the largest modeled sample change was 1.9 × 10⁻⁹ detector-noise standard deviations. With the checker’s strict absolute tolerance, five CUDA entries exceeded the threshold. They were one detector shift (4.9 × 10⁻¹⁰ pm), its two symmetric covariance entries with pressure, and the shift carried into the next frame’s initial value and prior mean. The following CUDA invocation accepts these numerical differences while requiring exact discrete fields.
 
 ```sh
-python examples/oco2/native/check_mixed_grid.py mixed.h5 grid_1.0pm.h5 grid_0.125pm.h5 \
+python examples/oco2/native/check_mixed_grid.py mixed.nc grid_1.0pm.nc grid_0.125pm.nc \
     --atol 1e-9 --rtol 1e-8
 ```
 
@@ -64,7 +70,7 @@ For an independent check, we applied the mixed grid and a uniform 0.0625 pm grid
 The mixed and fine runs agreed on readiness, solver status, SIF usability, previous-frame prior use, and the native quality gates for all 1,536 window fits. The mixed-minus-fine mean raw SIF difference at 758 nm was −0.00010 over glint and −0.00329 over the Sahara, in equivalent unpolarized mW m⁻² sr⁻¹ nm⁻¹. To compare two such products, run the scorer with the mission quality policy used for that processing version.
 
 ```sh
-python examples/oco2/native/score_grid_pair.py mixed.h5 uniform_fine.h5 \
+python examples/oco2/native/score_grid_pair.py mixed.nc uniform_fine.nc --l1b "$L1B" \
     --configuration ../OCO2-SIF-Retrieval/config/products/oco2_golden_l2h.toml \
     --soundings sounding_pairs.tsv > window_summary.tsv
 ```
@@ -101,6 +107,6 @@ within 7 × 10⁻⁹σ on both grids. This attributes the change to additional
 samples within the O₂ lines. The dry O₂ LUTs for this effective-pressure model
 span 12960–13010 cm⁻¹ and preserve the source Float64 wavenumbers.
 
-Compare a pair with `score_grid_pair.py fine.h5 public.h5 --oxygen-table` and
+Compare a pair with `score_grid_pair.py fine.nc public.nc --l1b "$L1B" --oxygen-table` and
 the same mission `--configuration` used for the grid study above. These
 figures describe raw SIF before zero-level calibration.

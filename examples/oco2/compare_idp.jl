@@ -1,6 +1,9 @@
 # Score new and operational SIF spectra on the same detector pixels.
 using HDF5, Statistics, IMAPDOAS
 
+# The retrieval product: CDF-5 with all spectra (`evaluate_replay.jl` writes it).
+const FORMAT = IMAPDOAS.RetrievalIO.CDF5()
+
 """Compare one retrieval window with matching operational IDP log-radiance samples."""
 function score_idp(scene, fit, archive, calibration, frame, fp, window, label)
     group = archive["DOASFluorescence"]
@@ -10,16 +13,16 @@ function score_idp(scene, fit, archive, calibration, frame, fp, window, label)
     flag = Int(group["fluorescence_$(label)nm_processing_flag_idp"][fp,frame])
     input = scene["windows/$window"]
     pixels = read(input["detector_pixel"])
-    x = read(fit["detector_nm"])
+    isnothing(fit.spectra) && error("the product keeps no spectra (product.spectra = \"all\")")
+    x = fit.spectra.detector_nm
     x == read(input["detector_nm"]) || error("retrieval changed its detector grid")
     all(isapprox.(x,calibration[pixels];atol=1e-5,rtol=0)) || error("wrong L1B detector map")
-    mask = Bool.(read(fit["mask"]))
-    status = read(attributes(fit)["status"])
-    names = read(fit["names"])
-    k = only(findall(==("$window.sif"),names))
-    sif = read(fit["state"])[k]
+    mask = Bool.(fit.spectra.mask)
+    status = fit.status
+    k = only(findall(==("$window.sif"),fit.names))
+    sif = fit.state[k]
     scale = read(input["radiance_scale_photons"])
-    new_chi = read(fit["chi2"])
+    new_chi = fit.chi2
     # SIF in mW m⁻² sr⁻¹ nm⁻¹ at the IDP label wavelength from native photon radiance.
     base = (; window=label, imap_status=status, idp_flag=flag, imap_pixels=count(mask),
               imap_chi2=new_chi, imap_sif_mw=IMAPDOAS.sif_mw_m2_sr_nm(sif,scale,label))
@@ -44,7 +47,7 @@ function score_idp(scene, fit, archive, calibration, frame, fp, window, label)
     end
     Set(keys(lookup)) == Set(pixels) || error("archived and requested detector masks differ at $label nm")
     measured = read(input["radiance"])
-    fitted = read(fit["modeled"])
+    fitted = fit.spectra.modeled
     ni = findall(mask)
     ai = [lookup[pixels[i]] for i in ni]
     old = (obs .- model) ./ σ
@@ -61,33 +64,34 @@ end
 
 function compare_idp(scenefile, resultfile, l1file, idpfile, destination)
     ispath(destination) && error("choose a new output file")
+    column(name) = IMAPDOAS.RetrievalIO.read_variable(FORMAT,resultfile,name)
+    sids,frames,footprints = column("sounding_id"),column("frame"),column("footprint")
+    fits = Dict(w=>read_fit(FORMAT,resultfile,collect(eachindex(sids)),w) for w in ("w758","w770"))
     h5open(scenefile) do scenes
-        h5open(resultfile) do results
-            h5open(l1file) do l1
-                h5open(idpfile) do archive
-                    ids = read(archive["SoundingGeometry/sounding_id"])
-                    raw_ids = read(l1["SoundingGeometry/sounding_id"])
-                    keys_by_id = Dict(read(attributes(f)["sounding_id"])=>k for k in keys(scenes["soundings"])
-                                      for f in (scenes["soundings/$k"],))
-                    rows = NamedTuple[]
-                    for key in sort(collect(keys(results["soundings"]));by=x->parse(Int,x))
-                        rs = results["soundings/$key"]
-                        a = attributes(rs)
-                        sid,frame,fp = (read(a[n]) for n in ("sounding_id","frame","footprint"))
-                        raw_ids[fp,frame] == sid == ids[fp,frame] || error("L1B / IDP identity mismatch")
-                        scene = scenes["soundings/$(keys_by_id[sid])"]
-                        coeff = l1["InstrumentHeader/dispersion_coef_samp"][:,fp,1]
-                        calibration = [1000*evalpoly(p,coeff) for p in 1:size(l1["SoundingMeasurements/radiance_o2"],1)]
-                        for (window,label) in (("w758",757),("w770",771))
-                            score = score_idp(scene, rs["$window/1"], archive, calibration, frame, fp, window, label)
-                            push!(rows,merge((;sounding_id=sid,frame,footprint=fp),score))
-                        end
+        h5open(l1file) do l1
+            h5open(idpfile) do archive
+                ids = read(archive["SoundingGeometry/sounding_id"])
+                raw_ids = read(l1["SoundingGeometry/sounding_id"])
+                keys_by_id = Dict(read(attributes(f)["sounding_id"])=>k for k in keys(scenes["soundings"])
+                                  for f in (scenes["soundings/$k"],))
+                rows = NamedTuple[]
+                for row in eachindex(sids)
+                    sid,frame,fp = sids[row],Int(frames[row]),Int(footprints[row])
+                    raw_ids[fp,frame] == sid == ids[fp,frame] || error("L1B / IDP identity mismatch")
+                    scene = scenes["soundings/$(keys_by_id[sid])"]
+                    coeff = l1["InstrumentHeader/dispersion_coef_samp"][:,fp,1]
+                    calibration = [1000*evalpoly(p,coeff) for p in 1:size(l1["SoundingMeasurements/radiance_o2"],1)]
+                    for (window,label) in (("w758",757),("w770",771))
+                        fit = fits[window][row]
+                        isnothing(fit) && error("sounding $sid has no $window fit")
+                        score = score_idp(scene, fit, archive, calibration, frame, fp, window, label)
+                        push!(rows,merge((;sounding_id=sid,frame,footprint=fp),score))
                     end
-                    open(destination,"w") do io
-                        println(io,join(keys(first(rows)),','))
-                        for r in rows
-                            println(io,join(values(r),','))
-                        end
+                end
+                open(destination,"w") do io
+                    println(io,join(keys(first(rows)),','))
+                    for r in rows
+                        println(io,join(values(r),','))
                     end
                 end
             end
@@ -96,6 +100,6 @@ function compare_idp(scenefile, resultfile, l1file, idpfile, destination)
 end
 
 if abspath(PROGRAM_FILE) == @__FILE__
-    length(ARGS)==5 || error("usage: compare_idp.jl SCENE.h5 RESULT.h5 L1B.h5 IDP.h5 NEW.csv")
+    length(ARGS)==5 || error("usage: compare_idp.jl SCENE.h5 RESULT.nc L1B.h5 IDP.h5 NEW.csv")
     compare_idp(ARGS...)
 end

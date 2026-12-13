@@ -163,7 +163,7 @@ function main(args)
 
     mkpath(output)
     scene_path, recipe_path, run_path = joinpath.(Ref(output), ("scene.h5", "recipe.toml", "run.toml"))
-    all(!ispath, (scene_path, recipe_path, run_path, joinpath(output, "result.h5"))) ||
+    all(!ispath, (scene_path, recipe_path, run_path, joinpath(output, "result.nc"))) ||
         error("Choose an output directory without a previous TCCON run")
     h5open(scene_path, "w") do file
         info = attributes(file)
@@ -193,21 +193,22 @@ function main(args)
     run_version = 1
     recipe = "recipe.toml"
     scene = "scene.h5"
-    output = "result.h5"
+    output = "result.nc"
+
+    [product]
+    spectra = "all"
     """)
     result_path = I.run_retrieval(I.read_run(run_path))
-    h5open(result_path, "r") do result
-        fit = result["soundings/1/$WINDOW/1"]
-        state, names = read(fit["state"]), read(fit["names"])
-        residual = read(fit["residual"])
-        scale = state[only(findall(==("co2"), names))]
-        @printf("Prior dry-air column CO₂ %.2f ppm; fitted scale %.5f (%.2f ppm)\n",
-                1e6*xco2_prior, scale, 1e6*xco2_prior*scale)
-        @printf("RMS residual %.3f%% of normalized continuum over %d detector samples\n",
-                100*sqrt(sum(abs2, residual) / length(residual)), length(residual))
-        @printf("GGG full-window CO₂ scale %.5f; IMAP status %s\n",
-                reference_co2(column_path), read(attributes(fit)["status"]))
-    end
+    fit = I.read_fit(I.RetrievalIO.CDF5(), result_path, 1, WINDOW)
+    isnothing(fit) && error("$result_path has no $WINDOW fit")
+    residual = fit.spectra.residual
+    scale = fit.state[only(findall(==("co2"), fit.names))]
+    @printf("Prior dry-air column CO₂ %.2f ppm; fitted scale %.5f (%.2f ppm)\n",
+            1e6*xco2_prior, scale, 1e6*xco2_prior*scale)
+    @printf("RMS residual %.3f%% of normalized continuum over %d detector samples\n",
+            100*sqrt(sum(abs2, residual) / length(residual)), length(residual))
+    @printf("GGG full-window CO₂ scale %.5f; IMAP status %s\n",
+            reference_co2(column_path), fit.status)
     return result_path
 end
 

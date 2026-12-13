@@ -3,7 +3,7 @@
 run_version = 1
 recipe = "potassium_detection.toml"
 scene = "scene.h5"
-output = "fire-products.h5"
+output = "fire-products.nc"
 
 [fire]
 # Aqua MODIS active-fire centers fall inside the L1B polygons of frames 134–136.

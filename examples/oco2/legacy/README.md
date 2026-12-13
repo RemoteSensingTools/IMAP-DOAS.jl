@@ -60,7 +60,7 @@ NumPy and Matplotlib renders the optional plot.
 ```sh
 julia --project=examples/oco2/native examples/oco2/legacy/stage_757.jl L1B.h5 L2Met.nc4 ./historical-757
 julia --project=examples/oco2/native bin/imap-doas run ./historical-757/run_757.toml
-julia --project=. examples/oco2/legacy/compare_757.jl ./historical-757/result_757.h5 IDP.h5 ./historical-757/official
+julia --project=. examples/oco2/legacy/compare_757.jl ./historical-757/result_757.nc L1B.h5 IDP.h5 ./historical-757/official
 python examples/oco2/legacy/plot_757.py ./historical-757/official/spectra.csv 2025071511271934 ./historical-757/fit.png
 ```
 
@@ -273,7 +273,7 @@ frozen solar-reference control.
 ```sh
 julia --project=examples/oco2/native examples/oco2/legacy/stage_771.jl L1B.h5 L2Met.nc4 o2_v52.hdf solar_merged.108.gz ./historical-771
 julia -t 8 --project=examples/oco2/native bin/imap-doas run ./historical-771/run_771.toml
-julia --project=. examples/oco2/legacy/compare_771.jl ./historical-771/result_771.h5 IDP.h5 ./historical-771/official
+julia --project=. examples/oco2/legacy/compare_771.jl ./historical-771/result_771.nc L1B.h5 IDP.h5 ./historical-771/official
 python examples/oco2/legacy/plot_757.py ./historical-771/official/spectra.csv 2025071511271934 ./historical-771/fit.png --nominal-nm 771
 ```
 

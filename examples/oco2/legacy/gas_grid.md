@@ -152,7 +152,7 @@ fluorescence_771nm = 0.000125
 
 The sweep takes gas spacings in pm. It warms the retrieval in the same process
 and records one elapsed wall time for each trial, including input loading,
-preparation, retrieval and HDF5 writing. The comparison uses h5py and NumPy.
+preparation, retrieval and HDF5 writing. The comparison uses h5py (archive inputs), netCDF4 and NumPy.
 For Python versions earlier than 3.11, it also uses tomli.
 
 ```sh
@@ -160,8 +160,8 @@ OPENBLAS_NUM_THREADS=1 julia -t 16 --project=examples/oco2/native \
     examples/oco2/legacy/gas_grid_sensitivity.jl RUN.toml gas-grid \
     0.5 2 1 0.25 0.125 4
 python examples/oco2/legacy/gas_grid_sensitivity.py "$L1B" "$IDP" gas-grid \
-    gas-grid/grid_0.125pm.h5 gas-grid/grid_0.25pm.h5 gas-grid/grid_0.5pm.h5 \
-    gas-grid/grid_1.0pm.h5 gas-grid/grid_2.0pm.h5 gas-grid/grid_4.0pm.h5
+    gas-grid/grid_0.125pm.nc gas-grid/grid_0.25pm.nc gas-grid/grid_0.5pm.nc \
+    gas-grid/grid_1.0pm.nc gas-grid/grid_2.0pm.nc gas-grid/grid_4.0pm.nc
 ```
 
 The comparison checks input fingerprints, sounding order, detector intervals
@@ -191,8 +191,8 @@ OPENBLAS_NUM_THREADS=1 julia -t16 --project=examples/oco2/native -e '
     ' SUBSET.toml weak-refinement
 python examples/oco2/legacy/gas_grid_weak_refinement.py \
     gas-grid/gas_grid_clear_land.csv "$IDP" weak-refinement \
-    gas-grid/grid_0.125pm.h5 weak-refinement/grid_0.125pm.h5 \
-    weak-refinement/grid_0.0625pm.h5 gas-grid/grid_0.25pm.h5 gas-grid/grid_0.5pm.h5
+    gas-grid/grid_0.125pm.nc weak-refinement/grid_0.125pm.nc \
+    weak-refinement/grid_0.0625pm.nc gas-grid/grid_0.25pm.nc gas-grid/grid_0.5pm.nc
 ```
 
 Replay both fitted states on both grids using the two subset products.

@@ -7,7 +7,7 @@ chain. The 758 nm fit retrieves an H₂O slant-column scale and uses a cubic
 continuum. The 770 nm fit retrieves the dry O₂ reflecting pressure and uses
 a quadratic continuum. Apparent SIF is a flat additive term in each fit.
 
-The [science recipe](recipe.toml) records the reference and uncertainty for each nonlinear state. In the output, `explain_prior(file, "shift758"; sounding_index=2)` shows the first frame’s contribution to the second fit.
+The [science recipe](recipe.toml) records the reference and uncertainty for each nonlinear state. In the output, `explain_prior(IMAPDOAS.RetrievalIO.CDF5(), file, "shift758"; sounding_index=2)` shows the first frame’s contribution to the second fit.
 
 From the package root, run the included fixture and check the fit against
 the reference.
@@ -15,7 +15,7 @@ the reference.
 ```sh
 julia --project=. bin/imap-doas validate examples/oco2/run.toml
 julia --project=. bin/imap-doas run examples/oco2/run.toml
-julia --project=. examples/oco2/compare_golden.jl examples/oco2/result_cpu.h5
+julia --project=. examples/oco2/compare_golden.jl examples/oco2/result_cpu.nc
 ```
 
 For an NVIDIA GPU, instantiate the CUDA example project and run the same
@@ -24,7 +24,7 @@ scene and recipe through its CUDA run file.
 ```sh
 julia --project=examples/cuda -e 'using Pkg; Pkg.instantiate()'
 julia --project=examples/cuda bin/imap-doas run examples/oco2/run_nvidia.toml
-julia --project=. examples/oco2/compare_golden.jl examples/oco2/result_nvidia.h5
+julia --project=. examples/oco2/compare_golden.jl examples/oco2/result_nvidia.nc
 ```
 
 `golden_scene.h5` contains the calibrated detector spectra and uncertainty,
@@ -85,7 +85,7 @@ cp examples/oco2/{potassium_detection.toml,fire_case.toml} "$CASE/"
 julia --project=. bin/imap-doas run "$CASE/fire_case.toml"
 ```
 
-Inspect `potassium_screen/w770/status` for each 770 nm fit. For an active line, `potassium_products/w770` contains the area, FWHM, uncertainties and width-quality diagnostics. The [scene interface](../../docs/scene.md) defines the fields.
+Inspect `w770__potassium_screen_status` in `fire-products.nc` for each 770 nm fit. For an active line, the `w770__potassium_*` variables (`w770__potassium_area`, `w770__potassium_intrinsic_fwhm_nm`, …) contain the area, FWHM, uncertainties and width-quality diagnostics. The [scene interface](../../docs/scene.md) defines the fields.
 
 Prepared inputs need raw SpikeEOF scores, nominal uncertainty, detector IDs and hard eligibility to reproduce the protection study. The diagnostic script below explicitly enables potassium on all soundings and tests unconditional protection.
 
@@ -100,7 +100,7 @@ The output contains the per-sounding state, formal line-area uncertainty, SIF–
 ```sh
 julia --project=. examples/oco2/check_replay_water.jl --spectra examples/oco2/recipe.toml WATER_DIR ORBIT ORBIT/scene.h5
 julia --project=. examples/oco2/evaluate_replay.jl ORBIT/scene.h5 PARITY_DIR
-julia --project=. examples/oco2/compare_idp.jl ORBIT/scene.h5 PARITY_DIR/result_cpu.h5 L1B.h5 IDP.h5 idp.csv
+julia --project=. examples/oco2/compare_idp.jl ORBIT/scene.h5 PARITY_DIR/result_cpu.nc L1B.h5 IDP.h5 idp.csv
 ```
 
 ## Calibrating protected detector pixels across footprints

@@ -1,6 +1,10 @@
 run_version = 1
 recipe = "recipe.toml"
-output = "native_result.h5"
+output = "native_result.nc"
+
+# plot_four_window.py reads the spectra.
+[product]
+spectra = "all"
 
 [oco]
 l1b = "l1b.h5"

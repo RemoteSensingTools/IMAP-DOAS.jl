@@ -3,8 +3,8 @@ manifest_version = 1
 [bundled_files]
 "golden_scene.h5" = "0e65baafc042de54c44301c2cfde8f325b1182b8197d8c9cebfc792a890ae077"
 "recipe.toml" = "4aa16872938e08b5afcb6ee2c496b72961377a6e8e3ae0a9d6cd97486bc43b60"
-"run.toml" = "e18230e8b979b09f4d7fa2cba8b8d194e360a063ce524f794d09beb520df123c"
-"run_nvidia.toml" = "bd2f472279ed8de45791297281f7aa8c7873d29563e648692f27b11faa3de3f8"
+"run.toml" = "9ebd90803dcd76879baa03749600de785528e22d81ec2d7021273fa858301718"
+"run_nvidia.toml" = "29a0354bedd3b9431924de61c97129705f4a639300e9add86ee241d60767017e"
 
 # Copied from the root attributes of the bundled HDF5 file.
 [fixture.attributes]

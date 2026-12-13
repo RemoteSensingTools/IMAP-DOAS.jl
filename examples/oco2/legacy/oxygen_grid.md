@@ -8,7 +8,7 @@ the full-disk Toon 20240731 line list. For this controlled experiment, set the c
 `[oco]` to 0.002 nm for both CO₂ windows. Only the spacings of the 757 and 771 nm
 fluorescence windows vary.
 
-For each trial, copy the same staged run, choose a distinct HDF5 output
+For each trial, copy the same staged run, choose a distinct netCDF output
 filename and set the per-window grid spacing. For example, the finest
 wavelength grid tested uses the following settings.
 
@@ -29,7 +29,7 @@ pair only converged, usable values for each metric.
 
 ```sh
 python examples/oco2/legacy/oxygen_grid_sensitivity.py \
-    OUTPUT_DIR oxygen_0.0000625.h5 oxygen_0.000125.h5 oxygen_0.00025.h5 \
+    OUTPUT_DIR oxygen_0.0000625.nc oxygen_0.000125.nc oxygen_0.00025.nc \
     --idp-csv soundings.csv
 ```
 

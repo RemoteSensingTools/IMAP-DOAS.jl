@@ -10,7 +10,7 @@ import h5py
 import numpy as np
 
 from compare_ratios import (
-    BANDS, archive_band, archive_reference, check, file_digest, fit_series, score_native, string, write_csv,
+    BANDS, Product, archive_band, archive_reference, check, file_digest, score_native, string, write_csv,
 )
 from fine_absco_replay import METRICS, OXYGEN_WINDOWS, sounding_pairs
 from gas_grid_sensitivity import clean_and_clear, successful, tomllib
@@ -18,8 +18,8 @@ from gas_grid_sensitivity import clean_and_clear, successful, tomllib
 
 WIDTHS = {"archive": None, "2pct": .02, "3pct": .03}
 PRODUCTS = {
-    f"{lut}_{width}": (baseline if width == "archive" else f"{lut}_{width}.h5")
-    for lut, baseline in (("public", "standard_f64.h5"), ("fine", "fine_both.h5"))
+    f"{lut}_{width}": (baseline if width == "archive" else f"{lut}_{width}.nc")
+    for lut, baseline in (("public", "standard_f64.nc"), ("fine", "fine_both.nc"))
     for width in WIDTHS
 }
 CONTRASTS = [
@@ -33,9 +33,14 @@ FIXED_ATTRS = {
 FIT_INPUTS = (
     "detector_nm", "detector_pixel", "mask", "detector_flag", "detector_usable", "radiance",
     "noise_sigma", "noise_sigma_nominal", "radiance_scale_photons", "surface_pressure_hpa",
-    "h2o_anchor_kg_m2", "fit_space", "names", "nonlinear_prior_mean", "nonlinear_initial",
+    "h2o_anchor_kg_m2", "state_fitted", "nonlinear_prior_mean", "nonlinear_initial",
 )
-COLUMNS = ("dry_air_column", "reference_vertical_column")
+COLUMNS = ("column_dry_air_column", "column_reference_vertical_column")
+# The per-row prior trace (`<group>__prior_<field>`, kept with `product.omit = []`).
+TRACE_FIELDS = (
+    "base_mean", "base_sigma", "lower", "upper", "previous_frame", "previous_sounding_id", "mean_source",
+    "sigma_source", "sequence_status", "initial_source", "warm_started",
+)
 PROFILE_METRICS = (
     "upper_multiplier", "middle_multiplier", "lower_multiplier", "upper_posterior_sigma", "upper_self_kernel",
     "upper_prior_pull_sigma",
@@ -43,9 +48,10 @@ PROFILE_METRICS = (
 
 
 def same(left, right, field):
-    a, b = (f[field][()] for f in (left, right))
+    """`field` of two fits of the same row and fit group, fill included."""
+    a, b = left[field], right[field]
     check(a.dtype == b.dtype and np.array_equal(a, b, equal_nan=a.dtype.kind == "f"),
-          f"{left.file.filename}, {right.file.filename}, {left.name}: differing {field}")
+          f"{left.product.path}, {right.product.path}, {left.group}/{left.row}: differing {field}")
 
 
 def recipe_settings(product, width):
@@ -62,88 +68,86 @@ def recipe_settings(product, width):
         covariance = np.array(prior["covariance"])
         expected = WIDTHS[width] if width != "archive" else (1e-5 if band.name == "weak" else .01)
         check(np.isclose(covariance[0, 0], expected**2, rtol=1e-14, atol=0),
-              f"wrong upper prior variance for {band.name} in {product.filename}")
+              f"wrong upper prior variance for {band.name} in {product.path}")
         sigmas[band.name] = np.sqrt(covariance[0, 0])
         prior["covariance"][0][0] = None
         del prior["reason"]  # Text updated to document the new prior width.
     fixed = {key: string(attrs[key]) for key in attrs
              if ((key.endswith("_sha256") and key not in ("recipe_sha256", "run_sha256")) or key in FIXED_ATTRS)}
     settings = tomllib.loads(string(attrs["oco_settings_toml"]))
-    check(attrs["precision"] == b"Float64" and attrs["backend"] == b"CPU" and
+    check(attrs["precision"] == "Float64" and attrs["backend"] == "CPU" and
           all(settings["window_grid_step_nm"][band.window] == .000125 for band in BANDS),
-          f"unexpected backend, precision, or gas grid in {product.filename}")
+          f"unexpected backend, precision, or gas grid in {product.path}")
     return recipe, settings, fixed, sigmas
 
 
 def audit_fits(reference, trial, reference_sigmas, trial_sigmas):
     """Check populations, raw detector inputs, and effective priors on co-present fits."""
-    same(reference, trial, "prior_audit/sounding_ids")
-    same(reference, trial, "prior_audit/sources")
-    for slot in reference["soundings"]:
-        a, b = (f["soundings"][slot] for f in (reference, trial))
+    check(np.array_equal(reference["sounding_id"], trial["sounding_id"]),
+          f"{reference.path}, {trial.path}: differing sounding IDs")
+    check(reference.attrs["prior_audit_sources"] == trial.attrs["prior_audit_sources"],
+          f"{reference.path}, {trial.path}: differing prior audit sources")
+    for slot in range(len(reference)):
         for band, window in [(band.name, band.window) for band in BANDS] + list(OXYGEN_WINDOWS.items()):
-            left, right = (scene.get(f"{window}/1") for scene in (a, b))
+            left, right = (f.fit(slot, window) for f in (reference, trial))
             if left is None or right is None:
                 continue
-            for field in FIT_INPUTS:
+            check(np.array_equal(left.static("states"), right.static("states")), f"declared states differ for {window}")
+            check("prior_base_sigma" in left and "prior_base_sigma" in right,
+                  f"{window}: the products leave out the prior trace (product.omit = [] keeps it)")
+            for field in (*FIT_INPUTS, *COLUMNS):
                 same(left, right, field)
-            for key in left["columns"]:
-                if key in right["columns"]:
-                    for field in COLUMNS:
-                        same(left, right, f"columns/{key}/{field}")
 
-            prior_sigmas = [fit_series(f, "nonlinear_prior_sigma") for f in (left, right)]
-            traces = [f["prior_trace"][:] for f in (left, right)]
+            # Copies: the products keep the variables they read.
+            prior_sigmas = [f["nonlinear_prior_sigma"].copy() for f in (left, right)]
+            traces = [{field: f[f"prior_{field}"].copy() for field in TRACE_FIELDS} for f in (left, right)]
             if band in reference_sigmas:
-                names = left["names"].asstr()[:].tolist()
-                # Nonlinear states are the suffix after the unconstrained linear coefficients.
-                index = names.index(f"carbon_{band}_layer1") - (len(names) - len(prior_sigmas[0]))
-                check(index >= 0, f"incorrect prior layout for {window}/{slot}")
+                index = list(left.static("nonlinear_states")).index(f"carbon_{band}_layer1")
                 for values, trace, expected in zip(prior_sigmas, traces, (reference_sigmas, trial_sigmas)):
                     observed = [values[index], trace["base_sigma"][index]]
                     check(np.allclose(observed, expected[band], rtol=1e-14, atol=0),
                           f"effective upper prior differs from recipe for {window}/{slot}")
                     values[index] = trace["base_sigma"][index] = 0
-            check(np.array_equal(*prior_sigmas), f"other effective prior sigmas differ for {window}/{slot}")
-            for field in traces[0].dtype.names:
-                check(np.array_equal(traces[0][field], traces[1][field]),
+            check(np.array_equal(*prior_sigmas, equal_nan=True), f"other effective prior sigmas differ for {window}/{slot}")
+            for field in TRACE_FIELDS:
+                a, b = traces[0][field], traces[1][field]
+                check(np.array_equal(a, b, equal_nan=a.dtype.kind == "f"),
                       f"effective prior trace {field} differs for {window}/{slot}")
 
 
 def profile_values(fit, band):
-    names = fit["names"].asstr()[:].tolist()
+    names = list(fit.names)
     indices = [names.index(f"carbon_{band}_layer{layer}") for layer in (1, 2, 3)]
     upper = indices[0]
-    states = fit_series(fit, "state")[indices]
-    prior_sigmas = fit_series(fit, "nonlinear_prior_sigma")
-    prior_index = upper - (len(names) - len(prior_sigmas))
-    prior_mean = fit_series(fit, "nonlinear_prior_mean")[prior_index]
-    variance = fit["covariance"][upper, upper]
+    states = fit.state[indices]
+    prior_index = list(fit.static("nonlinear_states")).index(f"carbon_{band}_layer1")
+    prior_sigma = fit["nonlinear_prior_sigma"][prior_index]
+    prior_mean = fit["nonlinear_prior_mean"][prior_index]
+    variance = fit.covariance[upper, upper]
     values = [
-        *states, np.sqrt(variance) if variance >= 0 else np.nan, fit["averaging_kernel"][upper, upper],
-        (states[0] - prior_mean) / prior_sigmas[prior_index],
+        *states, np.sqrt(variance) if variance >= 0 else np.nan, fit.averaging_kernel[upper, upper],
+        (states[0] - prior_mean) / prior_sigma,
     ]
     return dict(zip(PROFILE_METRICS, values))
 
 
 def read_product(product, ids, archive_data, spectra, settings):
     rows, bands = {}, {}
-    for index, (row, aligned) in enumerate(score_native(product, ids, archive_data, spectra), 1):
+    for index, (row, aligned) in enumerate(score_native(product, ids, archive_data, spectra)):
         sid = row["sounding_id"]
-        scene = product[f"soundings/{index}"]
         for band, window in OXYGEN_WINDOWS.items():
-            usable = scene.get(f"{window}/1/sif_products/{window}/usable")
-            row[f"native_{band}_sif_usable"] = int(usable[()]) if usable is not None else -1
+            fit = product.fit(index, window)
+            row[f"native_{band}_sif_usable"] = int(fit.window("sif_usable", window)) if fit is not None else -1
         for band in BANDS:
-            fit = scene.get(f"{band.window}/1")
+            fit = product.fit(index, band.window)
             if fit is not None:
-                check(np.array_equal(fit_series(fit, "detector_pixel"), band.pixels),
+                check(np.array_equal(fit.pixels("detector_pixel"), band.pixels),
                       f"incorrect {band.name} detector range for {sid}")
                 row.update({f"{band.name}_{key}": value for key, value in profile_values(fit, band.name).items()})
         rows[sid], bands[sid] = row, aligned
     expected = ids[np.ix_(np.asarray(settings["frames"]) - 1, np.asarray(settings["footprints"]) - 1)].ravel()
-    check(np.array_equal(product["prior_audit/sounding_ids"][:], expected) and list(rows) == list(expected),
-          f"slot IDs differ from the configured frame and footprint list in {product.filename}")
+    check(np.array_equal(product["sounding_id"], expected) and list(rows) == list(expected),
+          f"slot IDs differ from the configured frame and footprint list in {product.path}")
     return rows, bands
 
 
@@ -284,11 +288,11 @@ def analyze(base, output, ids, data, spectra, l1b_digest, kind, selection):
     trials, metadata, provenance = {}, {}, {}
     paths = {name: (base if name.endswith("_archive") else output / kind) / filename
              for name, filename in PRODUCTS.items()}
-    with h5py.File(paths["public_archive"]) as public, h5py.File(paths["fine_archive"]) as fine:
+    with Product(paths["public_archive"]) as public, Product(paths["fine_archive"]) as fine:
         baselines = {"public": public, "fine": fine}
         for name, path in paths.items():
             lut, width = name.split("_")
-            with h5py.File(path) as product:
+            with Product(path) as product:
                 recipe, settings, fixed, sigmas = recipe_settings(product, width)
                 check(fixed["l1b_sha256"] == l1b_digest, f"wrong L1B input in {path}")
                 if width != "archive":

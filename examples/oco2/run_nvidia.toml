@@ -1,6 +1,11 @@
 run_version = 1
 recipe = "recipe.toml"
 scene = "golden_scene.h5"
-output = "result_nvidia.h5"
+output = "result_nvidia.nc"
 backend = "cuda"
 precision = "Float64"
+
+# compare_golden.jl reads the spectra, explain_prior the prior trace.
+[product]
+spectra = "all"
+omit = []

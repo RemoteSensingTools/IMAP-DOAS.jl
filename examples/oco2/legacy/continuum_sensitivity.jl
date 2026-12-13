@@ -1,6 +1,9 @@
 # Compare gas-window continua on the same OCO soundings and detector channels.
 using IMAPDOAS, InstrumentOperator, LinearAlgebra, TOML
 
+# compare_sensitivity.py scores the stored spectra.
+const SPECTRA_PRODUCT = ColumnarOutput(IMAPDOAS.RetrievalIO.CDF5(), AllSpectra())
+
 function continuum_sensitivity(run_path, output_dir)
     job = read_run(run_path)
     template = TOML.parsefile(job.recipe_path)
@@ -11,9 +14,9 @@ function continuum_sensitivity(run_path, output_dir)
             settings["windows"][id]["polynomial"] = Dict("basis"=>"legendre", "degree"=>degree)
         end
         model = Recipe(settings; directory=dirname(job.recipe_path))
-        output = joinpath(output_dir,"legendre_$degree.h5")
+        output = joinpath(output_dir,"legendre_$degree.nc")
         trial = Run(model; scene=job.scene, output, backend=job.backend,
-                    precision=job.precision, fire_sounding_ids=job.fire_sounding_ids)
+                    precision=job.precision, fire_sounding_ids=job.fire_sounding_ids, product=SPECTRA_PRODUCT)
         println(run_retrieval(trial))
     end
 end

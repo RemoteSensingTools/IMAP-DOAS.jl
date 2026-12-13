@@ -37,7 +37,7 @@ function stage_trace_band(directory, band, l1b, met, absco_dir, toon)
                "grid_step_nm"=>0.002, "pixel_ranges"=>Dict(band.id=>band.pixels),
                "gas_vmr"=>Dict("CO2"=>379.01358e-6))
     run = Dict("run_version"=>1, "recipe"=>"native_recipe.toml", "oco"=>oco,
-               "output"=>"native_result.h5")
+               "output"=>"native_result.nc")
     for (name, table) in (("native_recipe.toml", recipe), ("native_run.toml", run))
         open(io -> TOML.print(io, table; sorted=true), joinpath(dir, name), "w")
     end

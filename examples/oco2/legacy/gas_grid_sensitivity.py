@@ -6,7 +6,7 @@ from pathlib import Path
 import h5py
 import numpy as np
 
-from compare_ratios import BANDS, archive_band, archive_reference, check, fit_series, score_native, write_csv
+from compare_ratios import BANDS, Product, archive_band, archive_reference, check, score_native, write_csv
 
 try:
     import tomllib
@@ -16,7 +16,7 @@ except ModuleNotFoundError:
 
 def fixed_inputs(native):
     attrs = native.attrs
-    settings = tomllib.loads(attrs["oco_settings_toml"].decode())
+    settings = tomllib.loads(attrs["oco_settings_toml"])
     steps = settings["window_grid_step_nm"]
     for band in BANDS:
         del steps[band.window]
@@ -26,17 +26,17 @@ def fixed_inputs(native):
 
 
 def read_trial(path, archive_ids, data, archive):
-    with h5py.File(path) as native:
+    with Product(path) as native:
         rows, spectra = {}, {}
-        for index, (row, bands) in enumerate(score_native(native, archive_ids, data, archive), 1):
+        for index, (row, bands) in enumerate(score_native(native, archive_ids, data, archive)):
             sid = row["sounding_id"]
             rows[sid], spectra[sid] = row, bands
             for band in BANDS:
-                fit = native.get(f"soundings/{index}/{band.window}/1")
+                fit = native.fit(index, band.window)
                 if fit is not None:
-                    check(np.array_equal(fit_series(fit, "detector_pixel"), band.pixels),
+                    check(np.array_equal(fit.pixels("detector_pixel"), band.pixels),
                           f"expected the fixed IDP {band.name} interval for {sid} in {path}")
-        ids = [int(sid) for sid in native["prior_audit/sounding_ids"][:]]
+        ids = [int(sid) for sid in native["sounding_id"]]
         check(ids == list(rows) and ids, f"unexpected sounding IDs or order in {path}")
         return rows, spectra, fixed_inputs(native)
 

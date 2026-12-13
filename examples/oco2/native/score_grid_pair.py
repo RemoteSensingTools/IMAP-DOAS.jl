@@ -8,8 +8,11 @@ import h5py
 import numpy as np
 import pandas as pd
 
-from check_mixed_grid import FINGERPRINTS, WINDOWS, as_text, attributes, non_grid_settings, require, tomllib
-from grid_convergence import same, sample
+from check_mixed_grid import FINGERPRINTS, RUN_ATTRIBUTES, WINDOWS, as_text, attributes, non_grid_settings, require, tomllib
+from grid_convergence import inputs, location, same, sample
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[2]))  # examples/imapdoas_product.py
+from imapdoas_product import Product, text_list  # noqa: E402
 
 
 PAIRED_METRICS = (
@@ -27,30 +30,33 @@ def quality_policy(configuration, window):
             0.95 * rules.get("shift_bound_pm", 5.0))
 
 
-def decisions(scene, fit, window, sources, maximum_signal, policy):
-    ready = as_text(scene.attrs["status"]) == "ready" and fit is not None
+def decisions(product, row, fit, window, sources, maximum_signal, policy):
+    """Status, SIF usability, quality gate and sequence-prior use of `fit` (`Fit`) in `row` of `product`."""
+    ready = product.label("status", row) == "ready" and fit is not None
     if not ready:
         return "missing", False, False, None
-    status = as_text(fit.attrs["status"])
-    product = fit[f"sif_products/{window}"]
-    usable = bool(product["usable"][()])
+    status = fit.status
+    usable = bool(fit.window("sif_usable", window))
     scale = fit["radiance_scale_photons"][0]
-    shift = fit["state"][fit["names"].asstr()[:].tolist().index("shift" + window[1:])]
-    chi2 = fit["chi2"][()]
+    shift = fit.state[list(fit.names).index("shift" + window[1:])]
+    chi2 = float(fit["chi2"])
     min_signal, max_chi2, shift_margin = policy
-    screened = any(scene.attrs.get(k, 0) for k in ("is_fire", "potassium_candidate", "potassium_ambiguous"))
+    screened = any(k in product and product[k][row] == 1 for k in ("is_fire", "potassium_candidate", "potassium_ambiguous"))
     gate = bool(usable and status == "converged" and not screened and min_signal <= scale <= maximum_signal
                 and np.isfinite(chi2) and chi2 <= max_chi2 and abs(shift) < shift_margin)
-    trace = fit["prior_trace"][:]
-    sequence = (bool(fit.attrs["previous_frame_prior"]), tuple(sources[trace["sequence_status"] - 1]),
+    require(f"{window}__prior_sequence_status" in product,
+            f"{product.path.name}: no prior trace; write the product with [product] omit = []")
+    trace = {k: fit[f"prior_{k}"][fit.nonlinear]
+             for k in ("sequence_status", "previous_sounding_id", "previous_frame", "warm_started")}
+    sequence = (bool(fit["previous_frame_prior"]), tuple(sources[c - 1] for c in trace["sequence_status"]),
                 tuple(trace["previous_sounding_id"]), tuple(trace["previous_frame"]), tuple(trace["warm_started"]))
     return status, usable, gate, sequence
 
 
-def score(candidate, fine, configuration, *, oxygen_table=False):
+def score(candidate, fine, configuration, l1b, *, oxygen_table=False):
     if oxygen_table:
-        return score_oxygen_tables(candidate, fine, configuration)
-    attributes(candidate, fine, ("oco_settings_toml", "sequence_checkpoint_sha256"))
+        return score_oxygen_tables(candidate, fine, configuration, l1b)
+    attributes(candidate, fine, RUN_ATTRIBUTES)
     settings = [tomllib.loads(as_text(f.attrs["oco_settings_toml"])) for f in (candidate, fine)]
     require(non_grid_settings(settings[0]) == non_grid_settings(settings[1]), "non-grid OCO settings differ")
     require(not settings[1].get("window_grid_step_nm"), "fine control must use a uniform grid")
@@ -59,13 +65,13 @@ def score(candidate, fine, configuration, *, oxygen_table=False):
     overrides = settings[0].get("window_grid_step_nm", {})
     steps = {w: 1000 * overrides.get(w, settings[0]["grid_step_nm"]) for w in WINDOWS}
     require(all(step >= reference_pm for step in steps.values()), "fine control uses a coarser window grid")
-    return score_matched(candidate, fine, configuration, recipe, steps, dict.fromkeys(WINDOWS, reference_pm))
+    return score_matched(candidate, fine, configuration, l1b, recipe, steps, dict.fromkeys(WINDOWS, reference_pm))
 
 
-def score_oxygen_tables(candidate, reference, configuration):
+def score_oxygen_tables(candidate, reference, configuration, l1b):
     """Allow the oxygen LUT and the w770 integration step to vary in a matched experiment."""
-    attributes(candidate, reference, ("oco_settings_toml", "sequence_checkpoint_sha256", "recipe_path",
-                                      "recipe_sha256", "recipe_toml", "spectroscopy_O2_sha256"))
+    attributes(candidate, reference, RUN_ATTRIBUTES | {"recipe_path", "recipe_sha256", "recipe_toml",
+                                                       "spectroscopy_O2_sha256"})
     configs, recipes, steps = [], [], []
     for product in (candidate, reference):
         require(FINGERPRINTS | {"spectroscopy_O2_sha256"} <= set(product.attrs), "missing input or software fingerprint")
@@ -80,48 +86,49 @@ def score_oxygen_tables(candidate, reference, configuration):
     require(configs[0] == configs[1] and steps[0]["w758"] == steps[1]["w758"],
             "OCO settings differ outside the w770 grid")
     require(recipes[0] == recipes[1], "science recipes differ outside the O2 LUT")
-    return score_matched(candidate, reference, configuration, recipes[0], *steps)
+    return score_matched(candidate, reference, configuration, l1b, recipes[0], *steps)
 
 
-def score_matched(candidate, fine, configuration, recipe, steps, reference_steps):
-    ids = candidate["prior_audit/sounding_ids"][:]
-    same(candidate, fine, "prior_audit/sounding_ids")
-    require(len(np.unique(ids)) == len(ids) and all(len(f["soundings"]) == len(ids) for f in (candidate, fine)),
-            "sounding inventory does not match the unique ID list")
-    sources = [f["prior_audit/sources"][:] for f in (candidate, fine)]
-    with h5py.File(as_text(candidate.attrs["l1b"])) as l1b:
-        maximum_signal = np.asarray(l1b["Metadata/MaxMS"][()]).flat[0]
+def score_matched(candidate, fine, configuration, l1b, recipe, steps, reference_steps):
+    ids = candidate["sounding_id"]
+    same(ids, fine["sounding_id"], "sounding_id")
+    require(len(np.unique(ids)) == len(ids), "sounding inventory does not match the unique ID list")
+    sources = [text_list(f.attrs["prior_audit_sources"]) for f in (candidate, fine)]
+    # Products record the L1B by file name only.
+    require(l1b.name == as_text(candidate.attrs["l1b"]), f"{l1b.name} is not the products' L1B {candidate.attrs['l1b']}")
+    with h5py.File(l1b) as file:
+        maximum_signal = np.asarray(file["Metadata/MaxMS"][()]).flat[0]
     require(np.isfinite(maximum_signal) and maximum_signal > 0, "invalid measured L1B maximum signal")
 
     policies = {w: quality_policy(configuration, w) for w in WINDOWS}
     rows = []
-    for slot, sid in enumerate(ids, 1):
-        scenes = [f[f"soundings/{slot}"] for f in (candidate, fine)]
-        a, b = (s.attrs for s in scenes)
-        require(a["sounding_id"] == b["sounding_id"] == sid and all(a[k] == b[k] for k in ("frame", "footprint")),
-                f"slot {slot}: sounding ID or geometry differs")
+    for slot, sid in enumerate(ids):
+        require(all(candidate[k][slot] == fine[k][slot] for k in ("frame", "footprint")),
+                f"row {slot}: sounding geometry differs")
+        frame, footprint = int(candidate["frame"][slot]), int(candidate["footprint"][slot])
         for window in WINDOWS:
-            fits = [s.get(f"{window}/1") for s in scenes]
-            mixed, reference = (decisions(scene, fit, window, labels, maximum_signal, policies[window])
-                                for scene, fit, labels in zip(scenes, fits, sources))
+            fits = [f.fit(slot, window) for f in (candidate, fine)]
+            mixed, reference = (decisions(product, slot, fit, window, labels, maximum_signal, policies[window])
+                                for product, fit, labels in zip((candidate, fine), fits, sources))
             mixed_status, mixed_usable, mixed_gate, mixed_walk = mixed
             fine_status, fine_usable, fine_gate, fine_walk = reference
             row = dict(window=window, step_pm=steps[window], fine_pm=reference_steps[window], sounding_id=int(sid),
-                       frame=int(a["frame"]), footprint=int(a["footprint"]), scene_status_changed=a["status"] != b["status"],
+                       frame=frame, footprint=footprint,
+                       scene_status_changed=candidate["status"][slot] != fine["status"][slot],
                        mixed_status=mixed_status, fine_status=fine_status, status_changed=mixed_status != fine_status,
                        mixed_usable=mixed_usable, fine_usable=fine_usable, usable_changed=mixed_usable != fine_usable,
                        mixed_gate=mixed_gate, fine_gate=fine_gate, gate_changed=mixed_gate != fine_gate,
                        walk_changed=mixed_walk is not None and fine_walk is not None and mixed_walk != fine_walk)
             fit, ref = fits
             if fit is not None and ref is not None:
-                for key in ("detector_nm", "detector_pixel", "mask", "radiance", "noise_sigma", "names",
-                            "fit_space", "radiance_scale_photons", "surface_pressure_hpa"):
-                    same(fit, ref, key)
+                expected = dict(inputs(ref), surface_pressure_hpa=ref["surface_pressure_hpa"])
+                for key, value in dict(inputs(fit), surface_pressure_hpa=fit["surface_pressure_hpa"]).items():
+                    same(value, expected[key], f"{location(fit)} {key}")
             if mixed_status == fine_status == "converged" and mixed_usable and fine_usable:
                 values = sample(fit, ref, window)
                 ancillary = "pressure_delta_hpa" if window == "w770" else "h2o_log_scale_delta"
                 values[ancillary] = values.pop("ancillary_delta")
-                amplitude_delta = values["sif"] - ref[f"sif_products/{window}/amplitude"][()]
+                amplitude_delta = values["sif"] - float(ref.window("sif_amplitude", window))
                 reference_nm = recipe["windows"][window]["reference_nm"]
                 photon_energy = 6.62607015e-34 * 299792458 / (reference_nm * 1e-9)
                 values["sif_delta_equiv_unpol_mw"] = amplitude_delta * ref["radiance_scale_photons"][0] * 2 * photon_energy
@@ -157,13 +164,14 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("mixed", type=Path)
     parser.add_argument("fine", type=Path)
+    parser.add_argument("--l1b", type=Path, required=True, help="the L1B file both products were retrieved from")
     parser.add_argument("--configuration", type=Path, help="mission quality policy TOML (default production thresholds)")
     parser.add_argument("--oxygen-table", action="store_true", help="allow the O2 LUT and w770 grid to differ")
     parser.add_argument("--soundings", type=Path, help="write individual sounding pairs as TSV")
     args = parser.parse_args()
     settings = tomllib.loads(args.configuration.read_text()) if args.configuration else {}
-    with h5py.File(args.mixed) as a, h5py.File(args.fine) as b:
-        pairs = score(a, b, settings, oxygen_table=args.oxygen_table)
+    with Product(args.mixed) as a, Product(args.fine) as b:
+        pairs = score(a, b, settings, args.l1b, oxygen_table=args.oxygen_table)
     summarize(pairs).to_csv(sys.stdout, sep="\t", index=False, float_format="%.9g")
     if args.soundings:
         pairs.to_csv(args.soundings, sep="\t", index=False, float_format="%.9g")

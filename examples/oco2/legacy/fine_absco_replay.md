@@ -173,7 +173,7 @@ Use the B11.2 staging commands in [the four-window guide](four_window.md)
 and configure the 0.125 pm `RUN.toml` as in [the gas grid study](gas_grid.md).
 Use one BLAS thread and 16 Julia CPU workers. Set `PUBLIC_RAW_DIR` to the
 public table directory, `FINE_RAW_DIR` to the downloaded fine v5.2 files,
-and `TABLES` and `OUT` to local output directories. The scorer uses h5py,
+and `TABLES` and `OUT` to local output directories. The scorer uses netCDF4,
 NumPy and tomli on Python versions before 3.11. Point `L1B` and `IDP` to
 the full orbit inputs for 58704a.
 
@@ -202,16 +202,16 @@ run "$OUT/subset" fine_half "$fine/CO2.jls" "$fine/H2O.jls" --frames="$frames" -
 score() {
     python examples/oco2/legacy/fine_absco_replay.py "$L1B" "$IDP" "$@"
 }
-score "$OUT/full" "$OUT/standard.h5" "$OUT/fine_co2.h5" "$OUT/fine_h2o.h5" "$OUT/fine_both.h5"
-score "$OUT/controls" "$OUT/subset/standard.h5" "$OUT/subset/fine_on_public.h5" \
-    "$OUT/subset/fine_both.h5" "$OUT/subset/standard_half.h5" "$OUT/subset/fine_half.h5" \
+score "$OUT/full" "$OUT/standard.nc" "$OUT/fine_co2.nc" "$OUT/fine_h2o.nc" "$OUT/fine_both.nc"
+score "$OUT/controls" "$OUT/subset/standard.nc" "$OUT/subset/fine_on_public.nc" \
+    "$OUT/subset/fine_both.nc" "$OUT/subset/standard_half.nc" "$OUT/subset/fine_half.nc" \
     --frames="$frames" --grid-variant=standard_half=standard --grid-variant=fine_half=fine_both
-score "$OUT/source_sampling" "$OUT/subset/fine_on_public.h5" "$OUT/subset/fine_both.h5" --frames="$frames"
+score "$OUT/source_sampling" "$OUT/subset/fine_on_public.nc" "$OUT/subset/fine_both.nc" --frames="$frames"
 
 water_frames=156,4478,4486,4495,4503,4511,4519,4527,4536,4545,4558,4579,4709,4872,5750,6100
 run "$OUT/water" standard "$public/CO2.jls" "$public/H2O.jls" --frames="$water_frames"
 run "$OUT/water" fine_both "$fine/CO2.jls" "$fine/H2O.jls" --frames="$water_frames"
-score "$OUT/water/score" "$OUT/water/standard.h5" "$OUT/water/fine_both.h5" --frames="$water_frames"
+score "$OUT/water/score" "$OUT/water/standard.nc" "$OUT/water/fine_both.nc" --frames="$water_frames"
 ```
 
 The scores include per-sounding and cohort CSVs, a full status transition
@@ -238,7 +238,7 @@ science TOML that includes the new covariance and records the reason.
 
 ```sh
 OPENBLAS_NUM_THREADS=1 julia -t16 --project=examples/oco2/native \
-    examples/oco2/legacy/replay_upper_co2_prior.jl 0.02 "$BASE_RUN" "$OUT/fine_2pct.h5"
+    examples/oco2/legacy/replay_upper_co2_prior.jl 0.02 "$BASE_RUN" "$OUT/fine_2pct.nc"
 ```
 
 The fine-ABSCO results below use the same 61 clean, clear-land soundings and

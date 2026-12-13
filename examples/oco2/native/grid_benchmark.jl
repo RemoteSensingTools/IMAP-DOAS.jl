@@ -20,6 +20,8 @@ function grid_run(source, output, step_pm, windows; warm_frames=nothing)
         oco["frames"] = first(frames,min(length(frames),warm_frames))
     end
     settings["output"] = output
+    # The grid comparisons read the spectra and the prior trace.
+    settings["product"] = Dict("spectra" => "all", "omit" => String[])
     mktemp(dirname(abspath(source))) do path, io
         TOML.print(io,settings)
         flush(io)
@@ -31,12 +33,12 @@ function benchmark_grids(source, directory, steps; windows=(), repeats=3, warm_f
     all(s -> isfinite(s) && s > 0,steps) && allunique(steps) || error("Use distinct, positive grid spacings in pm.")
     repeats > 0 || error("Use at least one timed run.")
     mkpath(directory)
-    jobs = [grid_run(source,abspath(directory,"grid_$(s)pm.h5"),s,windows) for s in steps]
+    jobs = [grid_run(source,abspath(directory,"grid_$(s)pm.nc"),s,windows) for s in steps]
     timing = joinpath(directory,"timings.csv")
     any(ispath,[timing; [job.output for job in jobs]]) && error("Choose a fresh output directory.")
     BLAS.set_num_threads(1)
     mktempdir(directory) do scratch
-        trial = joinpath(abspath(scratch),"trial.h5")
+        trial = joinpath(abspath(scratch),"trial.nc")
         run_retrieval(grid_run(source,trial,first(steps),windows;warm_frames))
         rm(trial)
         open(timing,"w") do io

@@ -3,6 +3,7 @@ import IMAPDOAS as I
 using InstrumentOperator, LinearAlgebra, Statistics, TOML
 BLAS.set_num_threads(1)
 const BAND = "weak_co2_band"
+const FORMAT = I.RetrievalIO.CDF5()
 
 function select_run(template, step_nm)
     settings = TOML.parsefile(template)
@@ -16,19 +17,24 @@ function select_run(template, step_nm)
     end
 end
 
+# The product stores spectra in Float32: replays are compared at that precision.
 function saved_fits(product, scenes)
-    I.h5open(product, "r") do file
-        ids = read(file, "prior_audit/sounding_ids")
-        Dict(scene.sounding_id => begin
-            i = only(findall(==(scene.sounding_id),ids))
-            fit = file["soundings/$i/$BAND/1"]
-            read(I.attributes(fit)["status"]) == "converged" || error("unsuccessful fit")
-            fields = (:state,:names,:modeled,:radiance,:noise_sigma,:detector_pixel,:detector_nm,:mask)
-            values = NamedTuple{fields}(Tuple(read(fit,string(key)) for key in fields))
-            merge(values,(ref=only(read(fit,"columns/$BAND.CO2/reference_vertical_column")),
-                          dry=only(read(fit,"columns/$BAND.CO2/dry_air_column"))))
-        end for scene in scenes)
-    end
+    variable(name) = I.RetrievalIO.read_variable(FORMAT, product, name)
+    ids = variable("sounding_id")
+    rows = [only(findall(==(scene.sounding_id), ids)) for scene in scenes]
+    k = only(findall(==("$BAND.CO2"), variable("$(BAND)__column_products")))
+    ref, dry = variable("$(BAND)__column_reference_vertical_column"), variable("$(BAND)__column_dry_air_column")
+    table = I.ColumnarProduct(FORMAT, product)
+    fits = I.read_fit(FORMAT, product, rows, BAND)
+    Dict(scene.sounding_id => begin
+        isnothing(fit) && error("no $BAND fit for sounding $(scene.sounding_id)")
+        fit.status == "converged" || error("unsuccessful fit")
+        isnothing(fit.spectra) && error("$(basename(product)) stores no spectra; write it with spectra = \"all\"")
+        spectra = fit.spectra
+        (; fit.state, fit.names, spectra.modeled, spectra.radiance, spectra.noise_sigma,
+           detector_pixel=I.window_pixels(table, BAND, "detector_pixel", 1, row), spectra.detector_nm, spectra.mask,
+           ref=ref[k,row], dry=dry[k,row])
+    end for (scene, row, fit) in zip(scenes, rows, fits))
 end
 
 function forward(scene, fit)
@@ -41,8 +47,8 @@ function forward(scene, fit)
     @assert linear == ["$BAND.P$i" for i in 0:3]
     @assert window.window.continuum isa I.AfterILS
     args = I.group_inputs(group, scene, Dict();acceptance=I.DEFAULT_FIT_ACCEPTANCE)
-    @assert vec(args.y) == fit.radiance
-    @assert vec(args.noise) == fit.noise_sigma
+    @assert Float32.(vec(args.y)) == fit.radiance
+    @assert Float32.(vec(args.noise)) == fit.noise_sigma
     @assert vec(I.valid_channel.(args.y,args.noise)) == Bool.(fit.mask)
     I.simulate(scene,fit.state[1:p],fit.state[p+1:end];group=j)
 end
@@ -52,7 +58,7 @@ cosine(a,b) = dot(a,b)/(norm(a)*norm(b))
 
 function check(template, directory)
     scenes = [I.prepare(select_run(template, step)) for step in (0.000125,0.0000625)]
-    fits = [saved_fits(joinpath(directory,"grid_$(pm)pm.h5"),group) for (group,pm) in zip(scenes,(0.125,0.0625))]
+    fits = [saved_fits(joinpath(directory,"grid_$(pm)pm.nc"),group) for (group,pm) in zip(scenes,(0.125,0.0625))]
     open(joinpath(directory,"weak_grid_forward.csv"),"w") do summary
       open(joinpath(directory,"weak_grid_forward_channels.csv"),"w") do channels
         println(summary,"sounding_id,frame,footprint,channels,max_replay_error_coarse_sigma,max_replay_error_fine_sigma,grid_at_coarse_state_rms_sigma,state_on_fine_grid_rms_sigma,path_coarse_cosine,path_coarse_pearson,path_coarse_opposite_fraction,grid_at_fine_state_rms_sigma,state_on_coarse_grid_rms_sigma,path_fine_cosine,path_fine_pearson,path_fine_opposite_fraction,reoptimized_spectrum_rms_sigma,coarse_residual_rms_sigma,fine_residual_rms_sigma")
@@ -69,7 +75,8 @@ function check(template, directory)
           m = Bool.(x.mask)
           normalize(v) = v[m]./x.noise_sigma[m]
           ea,ed = maximum(abs,normalize(A-x.modeled)), maximum(abs,normalize(D-y.modeled))
-          max(ea,ed)<1e-6 || error("same-grid reproduction failed at $id: $((ea,ed))")
+          matches_stored(Z,fit) = all(abs.(Z[m]-fit.modeled[m]) .<= eps(Float32)*abs.(fit.modeled[m]))
+          matches_stored(A,x) && matches_stored(D,y) || error("same-grid reproduction failed at $id: $((ea,ed))")
           gc,sf,gf,sc,total = normalize(B-A), normalize(D-B), normalize(D-C), normalize(C-A), normalize(D-A)
           @assert isapprox(gc+sf,total;atol=1e-10) && isapprox(gf+sc,total;atol=1e-10)
           stats = (id,coarse.frame,coarse.footprint,count(m),ea,ed,

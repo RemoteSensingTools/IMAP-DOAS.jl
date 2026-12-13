@@ -1,6 +1,11 @@
 run_version = 1
 recipe = "recipe.toml"
 scene = "golden_scene.h5"
-output = "result_cpu.h5"
+output = "result_cpu.nc"
 backend = "cpu"
 precision = "Float64"
+
+# compare_golden.jl reads the spectra, explain_prior the prior trace.
+[product]
+spectra = "all"
+omit = []
