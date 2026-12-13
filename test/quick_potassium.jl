@@ -1,7 +1,5 @@
 using Test, IMAPDOAS
 using SparseArrays: sparse
-isdefined(Main, :TestFixtures) || Base.include(Main, joinpath(@__DIR__, "fixtures.jl"))
-using Main.TestFixtures
 
 function quick_potassium_fixture(::Type{T}) where T
     ref = 770.0
@@ -46,13 +44,12 @@ function quick_potassium_fixture(::Type{T}) where T
     return (;w,fit,rows,signature)
 end
 
-# Float64 here; the extended group repeats the precision-typed checks in Float32.
 @testset "Quick potassium on calibrated detector residuals" begin
     for terms in ([0.04],[0.04,0.20],[0.04,0.20,-0.07])
         center = IMAPDOAS.quick_potassium_center(0.10,terms,0.5,-0.5,0.5)
         @test center+evalpoly(center/0.5,terms) ≈ 0.10 atol=3e-10
     end
-    for T in comparison_precisions()
+    for T in (Float32,Float64)
         (;w,fit,rows,signature) = quick_potassium_fixture(T)
         @test IMAPDOAS.quick_potassium_covers(w)
         direct = (;w...,window=Window(:sun;range_nm=w.window.range_nm,path=DirectSun()))
@@ -191,7 +188,7 @@ end
 end
 
 @testset "Native quick potassium template interpolation" begin
-    for T in comparison_precisions()
+    for T in (Float32,Float64)
         (;w,fit,rows) = quick_potassium_fixture(T)
         w = (;w...,states=(first(w.states),))
         cache = IMAPDOAS.QuickPotassiumCache()

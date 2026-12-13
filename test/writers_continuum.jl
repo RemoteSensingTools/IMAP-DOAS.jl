@@ -175,15 +175,17 @@ end
             withheld = setdiff(CONTINUUM_FRAMES, kept)
             @test (name == "all" ? isempty(withheld) : name == "none" ? isempty(kept) : !isempty(kept) && !isempty(withheld))
             h5open(h5) do f
-                for window in ("a", "b")
-                    same_continuum(continuum_model(hdf5_fit(f, 1, window), window), continuum_model(output.format, path, 1, window))
+                # Every row: each row reads its own coefficients and covariance.
+                for row in CONTINUUM_FRAMES, window in ("a", "b")
+                    same_continuum(continuum_model(hdf5_fit(f, row, window), window), continuum_model(output.format, path, row, window))
                 end
                 # The detector polynomial needs the row's stored spectra.
-                if !isempty(kept)
-                    row = first(kept)
+                for row in kept
                     same_continuum(continuum_model(hdf5_fit(f, row, "c"), "c"), continuum_model(output.format, path, row, "c"))
                 end
-                isempty(withheld) || @test_throws "detector samples" continuum_model(output.format, path, first(withheld), "c")
+                for row in withheld
+                    @test_throws "detector samples" continuum_model(output.format, path, row, "c")
+                end
             end
         end
 

@@ -14,6 +14,9 @@ using Main.TestFixtures
     # Independently normalized Gaussian (zero Lorentz width), attenuated on the upward leg.
     profile = @. sqrt(log(2)/π)/width * exp(-log(2)*((λ/factor-center)/width)^2)
     tau = 0.22
+    sun, view = 2.0, 1.2
+    # Photon radiance per fit radiance unit, and h, c (SI, exact) for the energy product.
+    scale, h, c = 1e19, 6.62607015e-34, 299792458.0
     sunny = @. 1 - 0.4*exp(-((λ-770.03)/0.02)^2)
     # The continuum after the ILS with surface K emission; the width and screen
     # fits check a line before the ILS on the apparent plane. The extended
@@ -25,13 +28,13 @@ using Main.TestFixtures
             "emission"=>"apparent", "fixed_gases"=>["O2"], "potassium"=>Dict(
             "center_nm"=>center,"gaussian_hwhm_nm"=>width,"lorentz_hwhm_nm"=>0,"plane"=>plane))
         recipe = Recipe(Dict("recipe_version"=>1,"windows"=>Dict("red"=>data)))
-        measured = R*(0.82*exp(-3tau).*sunny .+ 0.012 .+ 0.0008 .* profile .* (plane=="surface" ? exp(-tau) : 1))
+        measured = R*(0.82*exp(-(sun+view)*tau).*sunny .+ 0.012 .+ 0.0008 .* profile .* (plane=="surface" ? exp(-view*tau) : 1))
         # Cancel the spacecraft factor only for the solar spectrum; K is terrestrial.
         inputs = Dict("red"=>Dict("wavelength_nm"=>λ,"detector_nm"=>λ[ids],"response"=>R,
             "solar"=>sunny,"radiance"=>measured,"noise_sigma"=>fill(1e-4,length(ids)),
             "telluric_doppler_factor"=>factor,"solar_doppler_factor"=>1/factor,
             "pressure_hpa"=>[800.0],"optical_depth/O2"=>fill(tau,length(λ),1),
-            "incident_airmass"=>2.0,"viewing_airmass"=>1.0))
+            "incident_airmass"=>sun,"viewing_airmass"=>view,"radiance_scale_photons"=>scale))
         scene=prepare(recipe,inputs)
         @test simulate(scene,[0.82,0.012,0.0008],Float64[]) ≈ measured atol=3e-10
         fit=only(only(retrieve(recipe,scene)).fits)
@@ -42,7 +45,9 @@ using Main.TestFixtures
         k = fit.potassium_products["red"]
         @test k.area ≈ 0.0008 atol=1e-9
         @test k.sigma == sqrt(fit.covariance[3,3])
-        @test isnan(k.area_mw_m2_sr)  # this synthetic scene has no photon calibration
+        # Photon line area times the photon energy h c / λ at the line center.
+        @test k.area_mw_m2_sr ≈ k.area*scale*h*c/(center*1e-9)
+        @test k.sigma_mw_m2_sr ≈ k.sigma*scale*h*c/(center*1e-9)
     end
 end
 

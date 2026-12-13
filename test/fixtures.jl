@@ -20,8 +20,8 @@ using Printf: @sprintf
 include("test_groups.jl")
 
 export drop_testsets, extended_tests, comparison_precisions, TEST_GROUP, DefaultTests, ExtendedTests
-export rich_window_input, rich_window_scene, dense_covariance_mixed_fixture, stacked_scenes,
-       effective_surface_setup, effective_surface_scenes, mixed_fit_scene, profile_mode_problem,
+export rich_window_input, rich_window_scene, dense_covariance_mixed_input, dense_covariance_mixed_fixture, stacked_scenes,
+       effective_surface_setup, effective_surface_scenes, curved_reflector_scene, mixed_fit_scene, profile_mode_problem,
        archived_subcolumn_problem, width_observation
 export DENSE_MIXED_WAVELENGTH, DENSE_MIXED_OFFSET_SHAPE, DENSE_MIXED_NOISE,
        DENSE_MIXED_SIF_SHAPE_WAVELENGTH, DENSE_MIXED_SIF_SHAPE
@@ -97,9 +97,10 @@ A joint log-radiance and radiance group with finite nonlinear priors, a
 relative SIF in the log window and a SIF and a tabulated detector offset in
 the radiance window: the fitted joint covariance includes the prior rows of
 the nonlinear states and orders the radiance window's linear terms P, sif,
-offset.
+offset. Returns the recipe and its inputs by window; `dense_covariance_mixed_fixture`
+returns the recipe and the prepared scene.
 """
-function dense_covariance_mixed_fixture(;transform=identity)
+function dense_covariance_mixed_input(;transform=identity)
     λ = DENSE_MIXED_WAVELENGTH
     recipe = transform(Recipe(Dict("recipe_version"=>1,"solver"=>Dict("tolerance"=>1e-9,"max_iter"=>40),
         "states"=>Dict("o2"=>Dict("kind"=>"scale","species"=>"O2","mean"=>1.0,"sigma"=>0.05),
@@ -121,7 +122,11 @@ function dense_covariance_mixed_fixture(;transform=identity)
         "solar"=>solar,"noise_sigma"=>fill(DENSE_MIXED_NOISE,n),"pressure_hpa"=>[750.],"optical_depth/O2"=>reshape(tau,:,1))
     a = 0.8 .* (beam .+ 0.02) .* exp.(DENSE_MIXED_NOISE .* perturbation)
     b = 2 .* beam .+ 0.01 .+ 0.004 .* DENSE_MIXED_OFFSET_SHAPE .+ DENSE_MIXED_NOISE .* reverse(perturbation)
-    return recipe, prepare(recipe,Dict("a"=>merge(table,Dict("radiance"=>a)),"b"=>merge(table,Dict("radiance"=>b))))
+    return recipe, Dict("a"=>merge(table,Dict("radiance"=>a)),"b"=>merge(table,Dict("radiance"=>b)))
+end
+function dense_covariance_mixed_fixture(;transform=identity)
+    recipe, inputs = dense_covariance_mixed_input(;transform)
+    return recipe, prepare(recipe,inputs)
 end
 const DENSE_MIXED_WAVELENGTH = collect(range(758.,759.;length=24))
 const DENSE_MIXED_OFFSET_SHAPE = cos.(range(0,3π;length=24))
@@ -232,20 +237,10 @@ end
 # geometry fit an effective O₂ reflecting boundary, surface SIF and a K I line.
 # The window, tables and recipe are those of `effective_surface_setup`.
 function effective_surface_scenes(; precision=Float64)
-    (; λ, detector, R, solar_shape, receding, solar_grid, p_state, recipe) = effective_surface_setup(; precision)
+    setup = effective_surface_setup(; precision)
+    (; detector, receding, recipe) = setup
     scenes = map(1:3) do k
-        met = 980. + 15k
-        upper = p_state.kind.policy.maximum_pressure_factor * met
-        q = [0.001,0.010+0.002k]
-        sun, view = 1.25 + 0.1k, 1.05 + 0.03k
-        detector_noise = fill(5e-5,length(detector))
-        k == 2 && (detector_noise[5:7] .= Inf)
-        input = Dict("wavelength_nm"=>λ,"detector_nm"=>detector,"response"=>R,"solar"=>solar_shape.(solar_grid),
-            "solar_wavelength_nm"=>solar_grid,"pressure_hpa"=>[450.,800.],"temperature_k"=>[254.,281.],
-            "pressure_edges_hpa"=>[200.,600.,met],"dry_air_column"=>[1e24,1.4e24] .* (1 .- q),
-            "prior_vmr/O2"=>fill(0.2095,2),"incident_airmass"=>sun,"viewing_airmass"=>view,
-            "surface_pressure_hpa"=>met,"near_surface_specific_humidity"=>last(q),
-            "prior_upper/pressure"=>upper,"prior_mean/pressure"=>met,"noise_sigma"=>detector_noise)
+        input, met = effective_surface_input(setup,k)
         scene = prepare(recipe,Dict("red"=>merge(input,Dict("radiance"=>zeros(length(detector)))));precision)
         truth = [0.92-0.01k,0.018+0.002k,0.0015]
         modeled = simulate(scene,truth,[met-200+150k,17.0+k,receding-30k])
@@ -253,6 +248,51 @@ function effective_surface_scenes(; precision=Float64)
         prepare(recipe,Dict("red"=>merge(input,Dict("radiance"=>noisy)));precision,frame=k,footprint=2,sounding_id=10+k)
     end
     return recipe, IMAPDOAS.SpectralScene[scenes...]
+end
+
+# Inputs of sounding `k` of `effective_surface_scenes`, without radiance, and its Met surface pressure.
+function effective_surface_input(setup,k)
+    (; λ, detector, R, solar_shape, solar_grid, p_state) = setup
+    met = 980. + 15k
+    upper = p_state.kind.policy.maximum_pressure_factor * met
+    q = [0.001,0.010+0.002k]
+    sun, view = 1.25 + 0.1k, 1.05 + 0.03k
+    detector_noise = fill(5e-5,length(detector))
+    k == 2 && (detector_noise[5:7] .= Inf)
+    input = Dict("wavelength_nm"=>λ,"detector_nm"=>detector,"response"=>R,"solar"=>solar_shape.(solar_grid),
+        "solar_wavelength_nm"=>solar_grid,"pressure_hpa"=>[450.,800.],"temperature_k"=>[254.,281.],
+        "pressure_edges_hpa"=>[200.,600.,met],"dry_air_column"=>[1e24,1.4e24] .* (1 .- q),
+        "prior_vmr/O2"=>fill(0.2095,2),"incident_airmass"=>sun,"viewing_airmass"=>view,
+        "surface_pressure_hpa"=>met,"near_surface_specific_humidity"=>last(q),
+        "prior_upper/pressure"=>upper,"prior_mean/pressure"=>met,"noise_sigma"=>detector_noise)
+    return input, met
+end
+
+"""Height of the `curved_reflector_scene` state above the Met surface (hPa), inside the lowest layer."""
+const CURVED_REFLECTOR_HEIGHT_HPA = 150.0
+"""O₂ `optical_depth_quadratic` of each layer in `curved_reflector_scene`, as a fraction of its depth."""
+const CURVED_REFLECTOR_CURVATURE_FRACTION = 0.3
+
+"""
+The first sounding of `effective_surface_scenes` with O₂ absorption that is
+not uniform in pressure within each layer (a nonzero `optical_depth_quadratic`),
+and a state (pressure, K I width, solar velocity) whose reflector lies
+`CURVED_REFLECTOR_HEIGHT_HPA` above the Met surface, inside the atmosphere:
+there the reflector pressure derivative has its curvature term. Returns the
+recipe, the scene and that state.
+"""
+function curved_reflector_scene(; precision=Float64)
+    setup = effective_surface_setup(; precision)
+    (; detector, receding, recipe) = setup
+    input, met = effective_surface_input(setup,1)
+    dark = Dict("radiance"=>zeros(length(detector)))
+    depth = only(only(prepare(recipe,Dict("red"=>merge(input,dark))).groups)).reflector_layer_depth
+    # The input layers; the prepared depth adds the effective slab beyond the surface as its last column.
+    input["optical_depth_quadratic/O2"] = CURVED_REFLECTOR_CURVATURE_FRACTION .* Array(depth)[:,1:end-1]
+    scene = prepare(recipe,Dict("red"=>merge(input,dark));precision)
+    state = [met-CURVED_REFLECTOR_HEIGHT_HPA,18.0,receding-30]
+    modeled = simulate(scene,[0.91,0.02,0.0015],state)
+    return recipe, prepare(recipe,Dict("red"=>merge(input,Dict("radiance"=>modeled)));precision), reshape(state,:,1)
 end
 
 # A shared absorber is evaluated once in two likelihoods with different units.

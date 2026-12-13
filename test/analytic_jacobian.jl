@@ -17,7 +17,8 @@ const SMOOTHED_SLOPE_ULPS = 8
 
 # Fixtures for every analytic derivative, as functions of the scene precision:
 # each state kind, emission, placement and fit space once, and each continuum
-# basis. Before the ILS the continuum is evaluated at the shifted and
+# basis. A fixture returns the recipe and scene, and may add the state at which
+# to check (otherwise the initial state, a little off its kinks). Before the ILS the continuum is evaluated at the shifted and
 # calibrated wavelengths, so its derivative enters the wavelength columns.
 function analytic_jacobian_cases()
     cases = Pair{String,Function}[]
@@ -31,6 +32,7 @@ function analytic_jacobian_cases()
     push!(cases,"AfterILS shift and log water" => (T -> ((r,s) = stacked_scenes(;precision=T); (r,first(s)))))
     push!(cases,"reflector, potassium width, solar velocity" =>
                 (T -> ((r,s) = effective_surface_scenes(;precision=T); (r,first(s)))))
+    push!(cases,"reflector inside the atmosphere, curved layer depths" => (T -> curved_reflector_scene(;precision=T)))
     push!(cases,"profile modes and log scale" => (T -> ((;recipe,scene) = profile_mode_problem(;precision=T); (recipe,scene))))
     push!(cases,"archived OCO subcolumns" => (T -> ((;model,scene) = archived_subcolumn_problem(;precision=T); (model,scene))))
     return cases
@@ -63,7 +65,8 @@ end
 
 function check_jacobian_case(name,make,scheme,offset,backend,precision,rtol)
     @testset "$name, $(IJac.interpolation_name(scheme))$(offset == 0 ? " on kinks" : "")" begin
-        recipe, scene = make(precision)
+        recipe, scene, at... = make(precision)
+        state = isempty(at) ? nothing : only(at)
         kinds = Dict(s.id => s.kind for s in recipe.states)
         checked = 0
         function check(errors,selected)
@@ -77,12 +80,12 @@ function check_jacobian_case(name,make,scheme,offset,backend,precision,rtol)
             # Exact derivatives of the forward model of `scheme`; the wavelength
             # slopes of a linear interpolant against its box-smoothed model.
             reference = slope_reference(scheme)
-            check(analytic_jacobian_errors(recipe,scene;backend,offset,interpolant=scheme),
+            check(analytic_jacobian_errors(recipe,scene;backend,offset,state,interpolant=scheme),
                   reference === scheme ? Returns(true) : !wavelength_state)
             reference === scheme || !any(wavelength_state,values(kinds)) ||
-                check(analytic_jacobian_errors(recipe,scene;backend,offset,interpolant=reference),wavelength_state)
+                check(analytic_jacobian_errors(recipe,scene;backend,offset,state,interpolant=reference),wavelength_state)
         else
-            check(analytic_jacobian_errors(recipe,scene;backend,reference_scene=last(make(Float64)),offset,interpolant=scheme),
+            check(analytic_jacobian_errors(recipe,scene;backend,reference_scene=make(Float64)[2],offset,state,interpolant=scheme),
                   Returns(true))
         end
         @test checked == length(recipe.states)

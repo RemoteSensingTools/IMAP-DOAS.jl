@@ -20,21 +20,31 @@ function screened_observation()
     return (;table,inputs,center,background)
 end
 
+# Accuracy of the screened intrinsic FWHM (an independent scipy Voigt
+# half-maximum root): the Float64 screen fit, and Float32 at its resolution.
+screened_fwhm_tolerance(::Type{Float64}) = (rtol=2e-4, atol=0.0)
+screened_fwhm_tolerance(::Type{Float32}) = (rtol=0.0, atol=3e-5)
+
 # The public model switch on a line, its no-line control and an unusable
-# spectrum, with the K core channel masked in every spectrum.
+# spectrum, with the K core channel masked in every spectrum. A second window
+# without the line, fitted in a group of its own, loses its SIF to the candidate.
 function check_screened_width(backend,T)
     (;table,inputs,center,background) = screened_observation()
     table["solver"]["tolerance"] = 1e-5
+    table["windows"]["other"] = Dict("range_nm"=>table["windows"]["red"]["range_nm"],"emission"=>"apparent")
     obs = inputs["red"]
     noise = repeat(obs["noise_sigma"],1,3)
     noise[:,3] .= Inf
     noise[center,:] .= Inf
+    no_line = 0.8 .* (obs["response"]*obs["solar"])
     obs["radiance"] = hcat(obs["radiance"],background,background)
     obs["noise_sigma"] = noise
+    inputs["other"] = merge(obs,Dict("radiance"=>hcat(no_line,no_line,no_line)))
     model = Recipe(table)
     scene = prepare(model,inputs;precision=T)
     groups = @inferred retrieve(model,scene;backend)
-    fits = only(groups).fits
+    red, other = (only(g for g in groups if only(g.windows) == id) for id in ("red","other"))
+    fits = red.fits
     line,control,masked = fits
     @test getproperty.(fits,:status) == [:converged,:converged,:no_measurements]
     @test line.potassium_candidate && !only(line.sif_products).usable
@@ -50,7 +60,8 @@ function check_screened_width(backend,T)
     product = line.potassium_products["red"]
     @test product.area ≈ T(0.001) rtol=0.002
     @test product.lorentz_hwhm_nm ≈ 0.015 rtol=0.002
-    @test product.intrinsic_fwhm_nm ≈ 0.030564791958215706 atol=3e-5
+    fwhm = screened_fwhm_tolerance(T)
+    @test isapprox(product.intrinsic_fwhm_nm,0.030564791958215706;rtol=fwhm.rtol,atol=fwhm.atol)
     @test product.width_usable && product.area_fwhm_covariance > 0
     @test isfinite(product.intrinsic_fwhm_sigma_nm)
     @test product.width_measurement_response isa T
@@ -59,16 +70,24 @@ function check_screened_width(backend,T)
         @test fit.state[offset_index] ≈ POTASSIUM_OFFSET_AMPLITUDE rtol=0.002
         @test !fit.mask[center] && count(fit.mask) == size(noise,1)-1
     end
+    candidate, clean = other.fits
+    @test candidate.status === clean.status === :converged
+    @test candidate.potassium_candidate && !only(candidate.sif_products).usable
+    @test only(candidate.sif_products).reason === :potassium_candidate
+    @test !clean.potassium_candidate && only(clean.sif_products).usable
     return model,scene,groups
 end
 
-# The screen in Float64 here; in Float32 on the GPU and in the extended group.
+# The screen in production Float32 and in Float64; in Float32 also on the GPU.
 @testset "Screened fire-only K I line" begin
     model,scene,groups = check_screened_width(CPU(),Float64)
-    extended_tests(() -> check_screened_width(CPU(),Float32))
-    template = only(only(scene.groups)).potassium_template
-    JET.@test_opt target_modules=(IMAPDOAS,) skip_noncompileable_calls=false IMAPDOAS.potassium_screen(
-        template,only(model.windows),model.detection["red"],scene,model.algorithm,CPU();jacobian=AnalyticJacobian(),model.acceptance)
+    _,single,_ = check_screened_width(CPU(),Float32)
+    window = only(w for w in model.windows if w.id == "red")
+    for s in (scene,single)
+        template = only(w for g in s.groups for w in g if w.window.id == "red").potassium_template
+        JET.@test_opt target_modules=(IMAPDOAS,) skip_noncompileable_calls=false IMAPDOAS.potassium_screen(
+            template,window,model.detection["red"],s,model.algorithm,CPU();jacobian=AnalyticJacobian(),model.acceptance)
+    end
     @test !scene.is_fire
     mktempdir() do dir
         h5open(joinpath(dir,"screened.h5"),"w") do f
@@ -79,14 +98,17 @@ end
             @test read(sounding["red/1/potassium_screen/red/status"]) == "candidate"
             @test read(sounding["red/1/potassium_products/red/intrinsic_fwhm_sigma_nm"]) > 0
             @test read(sounding["red/1/sif_products/red/usable"]) == 0
+            @test read(sounding["other/1/sif_products/other/usable"]) == 0
+            @test read(sounding["other/2/sif_products/other/usable"]) == 1
             @test read(sounding["red/2/potassium_screen/red/status"]) == "not_detected"
             @test !haskey(sounding,"red/2/potassium_products")
         end
     end
     # An externally labeled observation still receives a fit if the spectrum gives no detection.
     (;table,inputs,background) = screened_observation()
-    flagged = prepare(model,Dict("red"=>merge(inputs["red"],Dict("radiance"=>background)));is_fire=true)
-    raw = only(only(retrieve(model,flagged)).fits)
+    unlabeled = merge(inputs["red"],Dict("radiance"=>background))
+    flagged = prepare(model,Dict("red"=>unlabeled,"other"=>unlabeled);is_fire=true)
+    raw = only(only(g for g in retrieve(model,flagged) if only(g.windows) == "red").fits)
     @test !raw.potassium_candidate && haskey(raw.potassium_products,"red")
     @test only(raw.sif_products).reason === :fire
     # Explicit always-on science mode can still study the fitted line on a

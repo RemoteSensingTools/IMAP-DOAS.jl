@@ -48,7 +48,7 @@ function check_profile_prior(backend)
             @test fit.state[3] ≈ 1 + S[2,1]/S[1,1]*(fit.state[2]-1)
         end
         check_batch(Float64)
-        extended_tests(() -> check_batch(Float32))
+        check_batch(Float32)
     end
     comparison = compare_models((layers=full,modes),Dict("fts"=>g);backend)
     rows = comparison.summary

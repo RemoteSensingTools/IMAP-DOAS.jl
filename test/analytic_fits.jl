@@ -82,27 +82,27 @@ function check_external_interpolant_fits()
     @test maximum(abs.(analytic.state .- difference.state) ./ σ) <= ANALYTIC_FIT_TOLERANCE
 end
 
-# A product written with an external scheme records only its name: the reader
-# takes the scheme and rebuilds the tabulated SIF shape from the stored samples,
-# and without it, or with another scheme, names the recorded one.
+# A product written by `run_retrieval` with an external scheme records only its
+# name: the reader takes the scheme and rebuilds the tabulated SIF shape from
+# the stored samples, and without it, or with another scheme, names the recorded one.
 function check_external_scheme_product(scheme)
-    recipe, scene = dense_covariance_mixed_fixture(;transform=r -> with_spectral_interpolant(r,scheme))
+    recipe, inputs = dense_covariance_mixed_input(;transform=r -> with_spectral_interpolant(r,scheme))
+    scene = prepare(recipe,inputs)
     @test recipe.spectral_interpolant === scheme
     @test all(w -> w.interpolant === scheme,only(scene.groups))
     fits = only(retrieve(recipe,scene)).fits
     @test only(fits).status === :converged
     check_product_round_trip(recipe,scene,fits;spectral_interpolant=scheme)
     mktempdir() do dir
-        path = joinpath(dir,"fit.h5")
-        group = only(scene.groups)
-        h5open(path,"w") do f
-            HDF5.attributes(f)["spectral_interpolation"] = IJac.interpolation_name(scheme)
-            IJac.write_continuum_windows(f,recipe)
-            g = create_group(f,"soundings/1/a+b/1")
-            IJac.write_result(g,only(fits))
-            IJac.write_fit_continuum(g,group)
+        input = joinpath(dir,"scene.h5")
+        h5open(input,"w") do f
+            for (id,window) in inputs, (name,value) in window
+                f["windows/$id/$name"] = value
+            end
         end
+        path = run_retrieval(Run(recipe;scene=input,output=joinpath(dir,"fit.h5")))
         h5open(path) do f
+            @test read(HDF5.attributes(f)["spectral_interpolation"]) == IJac.interpolation_name(scheme)
             g = f["soundings/1/a+b/1"]
             @test_throws "NaturalCubicSpline" continuum_model(g,"b")
             @test_throws "does not match" continuum_model(g,"b";spectral_interpolant=LinearInterpolant())
@@ -120,9 +120,7 @@ const EXTERNAL_SHAPE_RTOL = 1e-12
 
 @testset "Analytic and finite-difference fits" begin
     check_analytic_fits(CPU())
+    check_float32_fit(CPU())
     check_external_interpolant()
-    extended_tests() do
-        check_float32_fit(CPU())
-        check_external_interpolant_fits()
-    end
+    extended_tests(check_external_interpolant_fits)
 end

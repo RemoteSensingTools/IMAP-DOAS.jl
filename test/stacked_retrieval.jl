@@ -299,9 +299,10 @@ end
     check_stacked_inference()
     check_first_guess(CPU())
     check_stacked_reflector(CPU())
+    # The production precision against one-sounding solves.
+    check_stacked_retrieval(CPU();precision=Float32)
     # Float32 repeats; the CUDA Float32 suite runs the same checks on the device.
     extended_tests() do
-        check_stacked_retrieval(CPU();precision=Float32)
         check_stacked_streaming(CPU();precision=Float32)
         check_stacked_inference(;precision=Float32)
         check_first_guess(CPU();precision=Float32)

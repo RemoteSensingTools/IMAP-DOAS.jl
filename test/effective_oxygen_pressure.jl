@@ -1,8 +1,6 @@
 using IMAPDOAS, LinearAlgebra, Test, TOML
 import AtmosphericAbsorption as AA
 import OptimalEstimationRetrievals as OE
-isdefined(Main, :TestFixtures) || Base.include(Main, joinpath(@__DIR__, "fixtures.jl"))
-using Main.TestFixtures
 
 @testset "Effective reflecting pressure" begin
     path = EffectiveOxygenPath()
@@ -94,13 +92,14 @@ using Main.TestFixtures
     @test only(only(physical_scene.groups)).reflector_edges_hpa == [200.,600.,surface]
     @test simulate(physical_scene,[c,sif],[700.]) == simulate(scene,[c,sif],[700.])
     @test simulate(physical_scene,[c,sif],[surface]) == simulate(scene,[c,sif],[surface])
-    extended_tests() do
-        @test simulate(prepare(recipe,Dict("test"=>input);precision=Float32),[c,sif],[1110.]) ≈
-            expected_radiance(1110.) atol=2e-6
-    end
-    # Fits of a pressure beyond the surface: the log-radiance fits below and
-    # the surface-emission fits of effective_surface_emission.jl.
+    # The production precision forward model, and a fit of a pressure beyond the surface.
+    @test simulate(prepare(recipe,Dict("test"=>input);precision=Float32),[c,sif],[1110.]) ≈
+        expected_radiance(1110.) atol=2e-6
     truth = 1155.
+    input["radiance"] = expected_radiance(truth)
+    fitted = only(only(retrieve(recipe,prepare(recipe,Dict("test"=>input)))).fits)
+    @test fitted.status === :converged
+    @test fitted.state ≈ [c,sif,truth] atol=1e-4
 
     @testset "Fixed water in a log-radiance reflector fit" begin
         function broadening_table(nodes)

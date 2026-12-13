@@ -1,6 +1,10 @@
-# Test groups. The default suite runs Float64 and one Float32 representative of
-# each large retrieval family; the opt-in extended group adds the remaining
-# precision repeats:
+# Test groups. The default suite runs every principle in Float64 and, in the
+# production precision Float32, one CPU retrieval of each large family: the
+# rich window (analytic fit and Jacobian, with calibration and solar stretch),
+# the K screen and the quick K screen, stacked soundings, both SIF fit spaces,
+# a profile prior, the effective reflector, native OCO runs with sequence priors
+# and their columnar products. The opt-in extended group adds the remaining
+# Float32 repeats and recipe variants:
 #
 #     Pkg.test("IMAPDOAS"; test_args=["extended"])
 #
