@@ -241,10 +241,8 @@ native_input_entries(g::NativeWindowInput) = Iterators.flatten((
     ("prior_vmr_origin/"*k=>v for (k,v) in g.origins),g.priors))
 Base.iterate(g::NativeWindowInput,state...) = iterate(native_input_entries(g),state...)
 Base.length(g::NativeWindowInput) = count(!isnothing,values(g.fields)) + length(g.vmr) + length(g.broadeners) + length(g.origins) + length(g.priors)
-function I.grid(g::NativeWindowInput,key::Symbol; min_length=2)
-    values = copy(I.sample(g,key)::Vector{Float64})
-    return I.checked_grid(values,key,min_length)
-end
+# The stored vector itself: the detector grids are shared by every sounding of a footprint.
+I.grid(g::NativeWindowInput,key::Symbol; min_length=2) = I.checked_grid(I.sample(g,key)::Vector{Float64},key,min_length)
 I.scene_vmr_origin(g::NativeWindowInput,gas) = get(g.origins,gas,nothing)
 I.scene_prior_field(g::NativeWindowInput,key) = g.priors[key]
 I.scene_prior_field(g::NativeWindowInput,key,default) = get(g.priors,key,default)

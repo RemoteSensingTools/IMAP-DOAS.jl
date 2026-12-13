@@ -11,6 +11,13 @@ scene_vector(::Type{T}, x) where T = Vector{T}(vec(x))::Vector{T}
 scene_vector(::Type{T}, x::Number) where T = T[x]
 scene_matrix(::Type{T}, x) where T = convert(Matrix{T}, x)::Matrix{T}
 
+"""
+    grid(observation, key; min_length=2) -> Vector{Float64}
+
+The strictly increasing wavelength grid (nm) of field `key`, checked. Callers
+only read it: a native OCO input returns its own vector, which every sounding
+of a footprint shares, and other observations a fresh copy.
+"""
 function grid(g,k; min_length=2)
     return checked_grid(Vector{Float64}(sample(g,k))::Vector{Float64},k,min_length)
 end
