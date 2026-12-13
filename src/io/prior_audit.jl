@@ -105,7 +105,7 @@ const PRODUCT_SHA256_ATTRIBUTES = ("schema_sha256",)
 
 function prior_explanation(p, row, state)
     haskey(p.attributes, "prior_audit_rules_toml") || throw(ArgumentError("product has no prior audit (requires a new retrieval)"))
-    p.attributes["prior_audit_version"] == COLUMNAR_PRIOR_AUDIT_VERSION || throw(ArgumentError("unsupported prior audit version"))
+    product_attribute(p, "prior_audit_version") == COLUMNAR_PRIOR_AUDIT_VERSION || throw(ArgumentError("unsupported prior audit version"))
     ids = stored(p, "sounding_id")
     row in eachindex(ids) && stored(p, RetrievalIO.ROW_WRITTEN_VARIABLE)[row] == 1 ||
         throw(ArgumentError("unknown sounding index $row"))
