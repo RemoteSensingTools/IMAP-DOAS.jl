@@ -111,6 +111,7 @@ end
         end
         @test windows["capped"].fit_space isa RadianceSpace && windows["capped"].continuum isa BeforeILS
         @test (windows["fluorescence_757nm"].degree, windows["fluorescence_771nm"].degree, windows["capped"].degree) == (3, 2, 2)
+        @test windows["fluorescence_757nm"].fixed_gases == ["O2"]
         @test windows["fluorescence_771nm"].fixed_gases == ["O2", "H2O"] && windows["capped"].fixed_gases == ["H2O"]
         @test windows["fluorescence_771nm"].states == ["shift_771", "sif_771", "reflector_pressure_771", "solar_velocity_771"]
 
@@ -120,7 +121,7 @@ end
         kind(id) = states[id].kind
         @test kind("shift_757") isa Shift && kind("shift_771") isa Shift && kind("capped_shift") isa Shift
         @test kind("sif_757") isa RelativeSIF && kind("sif_771") isa RelativeSIF
-        @test kind("oxygen_757") isa GasScale && kind("h2o_757") isa GasScale && kind("capped_oxygen") isa GasScale
+        @test kind("h2o_757") isa GasScale && kind("capped_oxygen") isa GasScale
         @test kind("solar_velocity_757") isa ResidualSolarVelocity && kind("solar_velocity_771") isa ResidualSolarVelocity
         pressure = states["reflector_pressure_771"]
         @test pressure.kind isa ReflectorPressure{EffectiveOxygenPath} && pressure.kind.policy.maximum_pressure_factor == 1.3
@@ -148,6 +149,7 @@ end
         added = Dict("fluorescence_757nm" => "atmospheric_velocity_757", "fluorescence_771nm" => "atmospheric_velocity_771")
         for w in variant.windows
             @test w.states == [windows[w.id].states; get(added, w.id, String[])]
+            @test all(f -> isequal(getfield(w, f), getfield(windows[w.id], f)), filter(!=(:states), fieldnames(typeof(w))))
         end
         variant_states = Dict(s.id => s for s in variant.states)
         @test all(s -> variant_states[s.id] == s, recipe.states)

@@ -45,13 +45,13 @@ reflecting pressure boundary.
 ### Three-window SIF with reflecting pressure
 
 The [modern SIF recipe](modern_sif_recipe.toml) fits three independent
-windows. The 757 nm window fits an H₂O scale. The near-770 nm window
-(reported at 771 nm) fits a reflecting pressure in hPa. It uses Met
-pressure, temperature and H₂O with a prescribed dry-air O₂ mole fraction
-of 0.2095. The 771.405 nm far-red window uses an O₂ scale and
-fixed Met H₂O. The [run template](modern_sif_run.toml) uses the OCO-2
-11.2r detector selections, Float32 on CUDA, and the residual potassium
-screen near 770 nm.
+windows. The 757 nm window fits an H₂O scale and holds O₂ at its Met
+column. The near-770 nm window (reported at 771 nm) fits a reflecting
+pressure in hPa. It uses Met pressure, temperature and H₂O with a
+prescribed dry-air O₂ mole fraction of 0.2095. The 771.405 nm far-red
+window uses an O₂ scale and fixed Met H₂O. The
+[run template](modern_sif_run.toml) uses the OCO-2 11.2r detector
+selections, Float32 on CUDA, and the residual potassium screen near 770 nm.
 
 Copy both TOMLs to a work directory. Set the L1B, matching Met, and output
 paths in the run file. In the recipe, point the solar files to saved Toon

@@ -30,7 +30,13 @@ continuum = "post_ils"
 emission = "apparent"
 fit_space = "log_radiance"
 instrument = "measured"
-states = ["shift_757", "sif_757", "oxygen_757", "h2o_757", "solar_velocity_757"]
+# O₂ is held at its Met column. Its absorption here (0.8 % of the continuum
+# on average at air mass 2, about 3 % at air mass 6–11) is nearly smooth: the
+# cubic continuum takes up all but about 0.2 noise units of it (√Δχ²), so a
+# fitted O₂ scale is not constrained per sounding. Omitting O₂ would bias the
+# continuum low and the SIF high.
+fixed_gases = ["O2"]
+states = ["shift_757", "sif_757", "h2o_757", "solar_velocity_757"]
 
 [windows.fluorescence_771nm]
 range_nm = [769.55, 770.35]
@@ -98,15 +104,6 @@ step = 0.05
 [states.sif_757]
 kind = "relative_sif"
 unit = "1"
-
-[states.oxygen_757]
-kind = "scale"
-species = "O2"
-mean = 1.0
-sigma = 100.0
-lower = 0.0
-upper = 5.0
-step = 0.005
 
 [states.solar_velocity_757]
 kind = "residual_solar_velocity"

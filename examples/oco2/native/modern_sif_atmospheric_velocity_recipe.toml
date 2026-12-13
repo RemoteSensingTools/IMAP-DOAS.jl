@@ -38,10 +38,10 @@ continuum = "post_ils"
 emission = "apparent"
 fit_space = "log_radiance"
 instrument = "measured"
+fixed_gases = ["O2"]
 states = [
   "shift_757",
   "sif_757",
-  "oxygen_757",
   "h2o_757",
   "solar_velocity_757",
   "atmospheric_velocity_757",
@@ -114,15 +114,6 @@ step = 0.05
 [states.sif_757]
 kind = "relative_sif"
 unit = "1"
-
-[states.oxygen_757]
-kind = "scale"
-species = "O2"
-mean = 1.0
-sigma = 100.0
-lower = 0.0
-upper = 5.0
-step = 0.005
 
 [states.solar_velocity_757]
 kind = "residual_solar_velocity"
