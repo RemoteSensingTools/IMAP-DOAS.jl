@@ -882,7 +882,7 @@ end
 # ---------------------------------------------------------------- A: analytic Jacobians
 
 export ANALYTIC_JACOBIAN_RTOL, FLOAT32_JACOBIAN_RTOL, BoxSmoothedLinear, slope_reference, with_interpolant,
-       wavelength_state, reference_jacobian, analytic_jacobian_errors, extension_window_scene
+       wavelength_state, reference_jacobian, analytic_jacobian_errors, extension_window_scene, analytic_jacobian_cases
 export ATMOSPHERE_TRUTH, ATMOSPHERE_C_M_S, atmosphere_data, atmosphere_recipe, large_atmospheric_velocity_scene
 
 # The speed of light written out, so the synthesis below does not use IMAPDOAS.
@@ -981,6 +981,35 @@ column and adds the external kind's own term.
 extension_window_scene(; precision=Float64) =
     rich_window_scene(; precision, emission=NoEmission(), offsets=(DetectorOffset(:straylight),),
                       extra=(State(:inert,InertKind();prior=GaussianPrior(0.,1.)),))
+
+# Fixtures for every analytic derivative, as functions of the scene precision:
+# each state kind, emission, placement and fit space once, and each continuum
+# basis. The analytic Jacobian tests, the frozen numbers, the Float32 purity
+# check and the CUDA device-code check run every case. A fixture returns the
+# recipe and scene, and may add the state at which to check (otherwise the
+# initial state, a little off its kinks). Before the ILS the continuum is
+# evaluated at the shifted and calibrated wavelengths, so its derivative
+# enters the wavelength columns.
+function analytic_jacobian_cases()
+    cases = Pair{String,Function}[]
+    for (basis,emission) in ((Legendre(),SurfaceSIF()),(Chebyshev(),SurfaceSIF()),(Monomial(),ApparentSIF()))
+        push!(cases,"BeforeILS $(nameof(typeof(basis))) $(nameof(typeof(emission)))" =>
+                    (T -> rich_window_scene(;precision=T,basis,emission)))
+    end
+    push!(cases,"AfterILS" => (T -> rich_window_scene(;precision=T,placement=AfterILS())))
+    push!(cases,"no emission, detector offset, state kind defined outside IMAPDOAS" => (T -> extension_window_scene(;precision=T)))
+    push!(cases,"log radiance with relative SIF" => (T -> mixed_fit_scene(;precision=T)[1:2]))
+    push!(cases,"AfterILS shift and log water" => (T -> ((r,s) = stacked_scenes(;precision=T); (r,first(s)))))
+    push!(cases,"reflector, potassium width, solar velocity" =>
+                (T -> ((r,s) = effective_surface_scenes(;precision=T); (r,first(s)))))
+    push!(cases,"atmospheric velocity with a separate surface column" =>
+                (T -> ((r,s) = effective_surface_scenes(;precision=T,atmospheric_velocity=true); (r,first(s)))))
+    push!(cases,"detector shift with a large atmospheric velocity" => (T -> large_atmospheric_velocity_scene(;precision=T)))
+    push!(cases,"reflector inside the atmosphere, curved layer depths" => (T -> curved_reflector_scene(;precision=T)))
+    push!(cases,"profile modes and log scale" => (T -> ((;recipe,scene) = profile_mode_problem(;precision=T); (recipe,scene))))
+    push!(cases,"archived OCO subcolumns" => (T -> ((;model,scene) = archived_subcolumn_problem(;precision=T); (model,scene))))
+    return cases
+end
 
 """
 Largest column error of the Float64 analytic Jacobian, relative to the

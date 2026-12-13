@@ -15,32 +15,6 @@ const CUBIC_VALUE_ULPS = 4
 const CUBIC_SLOPE_ULPS = 64
 const SMOOTHED_SLOPE_ULPS = 8
 
-# Fixtures for every analytic derivative, as functions of the scene precision:
-# each state kind, emission, placement and fit space once, and each continuum
-# basis. A fixture returns the recipe and scene, and may add the state at which
-# to check (otherwise the initial state, a little off its kinks). Before the ILS the continuum is evaluated at the shifted and
-# calibrated wavelengths, so its derivative enters the wavelength columns.
-function analytic_jacobian_cases()
-    cases = Pair{String,Function}[]
-    for (basis,emission) in ((Legendre(),SurfaceSIF()),(Chebyshev(),SurfaceSIF()),(Monomial(),ApparentSIF()))
-        push!(cases,"BeforeILS $(nameof(typeof(basis))) $(nameof(typeof(emission)))" =>
-                    (T -> rich_window_scene(;precision=T,basis,emission)))
-    end
-    push!(cases,"AfterILS" => (T -> rich_window_scene(;precision=T,placement=AfterILS())))
-    push!(cases,"no emission, detector offset, state kind defined outside IMAPDOAS" => (T -> extension_window_scene(;precision=T)))
-    push!(cases,"log radiance with relative SIF" => (T -> mixed_fit_scene(;precision=T)[1:2]))
-    push!(cases,"AfterILS shift and log water" => (T -> ((r,s) = stacked_scenes(;precision=T); (r,first(s)))))
-    push!(cases,"reflector, potassium width, solar velocity" =>
-                (T -> ((r,s) = effective_surface_scenes(;precision=T); (r,first(s)))))
-    push!(cases,"atmospheric velocity with a separate surface column" =>
-                (T -> ((r,s) = effective_surface_scenes(;precision=T,atmospheric_velocity=true); (r,first(s)))))
-    push!(cases,"detector shift with a large atmospheric velocity" => (T -> large_atmospheric_velocity_scene(;precision=T)))
-    push!(cases,"reflector inside the atmosphere, curved layer depths" => (T -> curved_reflector_scene(;precision=T)))
-    push!(cases,"profile modes and log scale" => (T -> ((;recipe,scene) = profile_mode_problem(;precision=T); (recipe,scene))))
-    push!(cases,"archived OCO subcolumns" => (T -> ((;model,scene) = archived_subcolumn_problem(;precision=T); (model,scene))))
-    return cases
-end
-
 # These fixtures start on kinks: the shift prior puts every sample on a gas
 # node, and the effective O₂ path prior sits on the Met surface edge. The
 # analytic slope there is the symmetric one that central differences see.
