@@ -30,7 +30,8 @@ const AUXILIARY_EXAMPLE_TOMLS = Dict(
 )
 
 """Recipes whose solar spline bands are not distributed: staged with synthetic bands by `staged_example`."""
-const SOLAR_SPLINE_EXAMPLES = ("oco2/native/modern_sif_recipe.toml", "oco2/native/modern_sif_run.toml")
+const SOLAR_SPLINE_EXAMPLES = ("oco2/native/modern_sif_recipe.toml", "oco2/native/modern_sif_run.toml",
+                               "oco2/native/modern_sif_atmospheric_velocity_recipe.toml")
 
 function example_tomls()
     found = String[]
@@ -57,7 +58,7 @@ end
 """Copy the modern SIF recipe and run next to synthetic solar bands in `directory`; return the run path."""
 function staged_modern_sif(directory)
     source = joinpath(EXAMPLES_ROOT, "oco2", "native")
-    for file in ("modern_sif_recipe.toml", "modern_sif_run.toml")
+    for file in ("modern_sif_recipe.toml", "modern_sif_run.toml", "modern_sif_atmospheric_velocity_recipe.toml")
         cp(joinpath(source, file), joinpath(directory, file))
     end
     files = parsefile(joinpath(source, "modern_sif_recipe.toml"))["solar"]["files"]
@@ -140,6 +141,21 @@ end
         @test recipe.solar isa SolarSplineBands && length(recipe.solar.bands) == 2
         @test sort!(collect(keys(recipe.spectroscopy))) == ["H2O", "O2"]
         @test sprint(inspect, recipe) isa String
+
+        # The variant adds one residual atmospheric velocity, with the default
+        # prior, to each SIF window and changes nothing else.
+        variant = read_recipe(joinpath(directory, "modern_sif_atmospheric_velocity_recipe.toml"))
+        added = Dict("fluorescence_757nm" => "atmospheric_velocity_757", "fluorescence_771nm" => "atmospheric_velocity_771")
+        for w in variant.windows
+            @test w.states == [windows[w.id].states; get(added, w.id, String[])]
+        end
+        variant_states = Dict(s.id => s for s in variant.states)
+        @test all(s -> variant_states[s.id] == s, recipe.states)
+        for id in values(added)
+            s = variant_states[id]
+            @test s.kind isa ResidualAtmosphericVelocity && s.unit == "m/s" && (s.lower, s.upper) == (-100.0, 100.0)
+            @test (s.mean, s.sigma) == (IMAPDOAS.ATMOSPHERIC_VELOCITY_DEFAULTS.center_m_s, IMAPDOAS.ATMOSPHERIC_VELOCITY_DEFAULTS.sigma_m_s)
+        end
     end
 end
 

@@ -369,6 +369,8 @@ upper = 100.0
 A window that already fits a `shift` and a `residual_solar_velocity` gains
 almost no information from it: the three move the gas and solar lines in only
 two independent ways (see [identifiability](retrieval.md#Detector-calibration-and-Doppler)).
+[modern\_sif\_atmospheric\_velocity\_recipe.toml](../../examples/oco2/native/modern_sif_atmospheric_velocity_recipe.toml)
+is the modern SIF recipe with the state added to both SIF windows, for that comparison.
 
 ## Compare gas columns across windows
 

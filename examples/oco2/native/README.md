@@ -93,6 +93,11 @@ This log-radiance NetCDF example uses the native IMAP-DOAS writer. Use
 the pre-ILS radiance recipe in the mission trial below for the historical
 Golden L2H adapter, which expects a dry near-770 nm fit.
 
+The [atmospheric-velocity variant](modern_sif_atmospheric_velocity_recipe.toml)
+adds a `residual_atmospheric_velocity` to both SIF windows and is otherwise
+identical. In these windows the fit gains almost no information from it; see
+[recipes](../../../docs/src/recipes.md) before using it.
+
 ## Results and checks
 
 The netCDF product has one row per attempted sounding along its `sounding` dimension, carrying native sounding ID, frame, footprint, the L1B quality flag and processing status. A rejected sounding retains that row, including when a requested band lacks a valid continuum or atmospheric profile. Missing Met for a selected, otherwise usable sounding is an input-pair error. Each fit group stores `<group>__<field>` variables with its own convergence status and the usual state, covariance and averaging kernel; `read_fit` returns one row's fit. A native fit also stores the radiance scale for each window (`<group>__radiance_scale_photons`) and, with the spectra kept, normalized radiance and noise, residuals, one-based detector pixels and static detector flags. Multiply normalized radiance or a fitted apparent additive radiance by its window's scale to recover native photons s⁻¹ m⁻² sr⁻¹ µm⁻¹. A `<group>__column_*` entry along `<group>__column_products` corresponds to a retrieved gas-profile scale. An apparent SIF amplitude from this example precedes any Raman or radiometric correction.
@@ -103,7 +108,8 @@ coordinates for the optional mission L2H bridge documented in the sibling
 checkout at `OCO2-SIF-Retrieval/docs/l2h_product.md`. The modern bridge
 expects two nonlinear coordinates per window, a common shift with H₂O at
 757 nm or with reflecting pressure at 771 nm. Recipes with an additional
-solar-stretch or residual solar velocity state use the native IMAP-DOAS product.
+solar-stretch, residual solar or atmospheric velocity state use the native
+IMAP-DOAS product.
 
 All 48 fits converged for the two example frames. The stored radiances and channel uncertainties matched an independent calculation from the L1B. For frame 5305, footprint 4, CPU and NVIDIA L40S state estimates agreed within 2 × 10⁻¹¹ posterior standard deviations. Reduced χ² was 1.63, 4.45 and 17.44 for the far-red, weak CO₂ and strong CO₂ fits, respectively. The strong CO₂ residuals exceed the channel noise in this example.
 

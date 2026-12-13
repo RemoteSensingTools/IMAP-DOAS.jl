@@ -1,0 +1,181 @@
+# The modern SIF recipe (modern_sif_recipe.toml) with a residual atmospheric
+# line-of-sight velocity in each SIF window, for comparison with it. Both SIF
+# windows also fit a detector shift and a solar velocity, so the velocity adds
+# almost no information: the three states move the solar and gas lines in two
+# independent ways only (docs/src/retrieval.md, "Identifiability"), and its
+# prior decides the split. Everything else equals modern_sif_recipe.toml.
+# Three independent OCO-2 SIF windows. Wavelengths are vacuum nm.
+recipe_version = 1
+spectral_interpolation = "catmull_rom"
+
+[solar]
+source = "solar_spline"
+files = ["solar_757.tsv", "solar_770_to_772.tsv"]
+
+[solver]
+algorithm = "safeguarded_gauss_newton"
+jacobian = "analytic"
+max_iter = 35
+tolerance = 1e-5
+
+[spectroscopy.H2O]
+source = "absco"
+file = "H2O.jls"
+wavenumber_ranges_cm1 = [[12935, 13015], [13135, 13220]]
+
+[spectroscopy.O2]
+source = "absco"
+file = "O2.jls"
+wavenumber_ranges_cm1 = [[12935, 13015], [13135, 13220]]
+
+[windows.fluorescence_757nm]
+range_nm = [758.12, 759.25]
+reference_nm = 757.0
+continuum_degree = 3
+continuum = "post_ils"
+emission = "apparent"
+fit_space = "log_radiance"
+instrument = "measured"
+states = [
+  "shift_757",
+  "sif_757",
+  "oxygen_757",
+  "h2o_757",
+  "solar_velocity_757",
+  "atmospheric_velocity_757",
+]
+
+[windows.fluorescence_771nm]
+range_nm = [769.55, 770.35]
+reference_nm = 771.0
+continuum_degree = 2
+continuum = "post_ils"
+emission = "apparent"
+fit_space = "log_radiance"
+instrument = "measured"
+fixed_gases = ["O2", "H2O"]
+states = [
+  "shift_771",
+  "sif_771",
+  "reflector_pressure_771",
+  "solar_velocity_771",
+  "atmospheric_velocity_771",
+]
+
+[windows.capped]
+range_nm = [771.08, 772.30]
+reference_nm = 771.405
+continuum_degree = 2
+continuum = "pre_ils"
+emission = "apparent"
+fit_space = "radiance"
+instrument = "measured"
+fixed_gases = ["H2O"]
+states = ["capped_oxygen", "capped_shift"]
+
+[states.h2o_757]
+kind = "scale"
+species = "H2O"
+mean = 1.0
+sigma = 0.5
+lower = 0.0
+upper = 10.0
+step = 0.005
+
+[states.capped_oxygen]
+kind = "scale"
+species = "O2"
+mean = 1.0
+sigma = 0.2
+lower = 0.0
+upper = 5.0
+step = 0.002
+
+[states.capped_shift]
+kind = "shift"
+unit = "pm"
+mean = 0.0
+sigma = inf
+lower = -20.0
+upper = 20.0
+step = 0.05
+
+[states.shift_757]
+kind = "shift"
+unit = "pm"
+mean = 0.0
+sigma = inf
+lower = -15.0
+upper = 15.0
+step = 0.05
+
+[states.sif_757]
+kind = "relative_sif"
+unit = "1"
+
+[states.oxygen_757]
+kind = "scale"
+species = "O2"
+mean = 1.0
+sigma = 100.0
+lower = 0.0
+upper = 5.0
+step = 0.005
+
+[states.solar_velocity_757]
+kind = "residual_solar_velocity"
+unit = "m/s"
+mean = 0.0
+sigma = 10.0
+lower = -100.0
+upper = 100.0
+step = 1.0
+
+[states.shift_771]
+kind = "shift"
+unit = "pm"
+mean = 0.0
+sigma = inf
+lower = -15.0
+upper = 15.0
+step = 0.05
+
+[states.sif_771]
+kind = "relative_sif"
+unit = "1"
+
+[states.reflector_pressure_771]
+kind = "effective_oxygen_path_pressure"
+unit = "hPa"
+lower = 100.0
+maximum_pressure_factor = 1.3
+step = 1.0
+
+[states.reflector_pressure_771.prior]
+kind = "gaussian"
+center = { source = "scene_field", path = "prior_mean/reflector_pressure_771", unit = "hPa" }
+uncertainty = { source = "specified", value = 300.0 }
+reason = "Center the pressure prior on this sounding's measured Met surface."
+
+[states.solar_velocity_771]
+kind = "residual_solar_velocity"
+unit = "m/s"
+mean = 0.0
+sigma = 10.0
+lower = -100.0
+upper = 100.0
+step = 1.0
+
+# Residual atmospheric velocities with the default prior of
+# src/parameters/atmospheric_velocity.toml (0 ± 10 m/s).
+[states.atmospheric_velocity_757]
+kind = "residual_atmospheric_velocity"
+unit = "m/s"
+lower = -100.0
+upper = 100.0
+
+[states.atmospheric_velocity_771]
+kind = "residual_atmospheric_velocity"
+unit = "m/s"
+lower = -100.0
+upper = 100.0
