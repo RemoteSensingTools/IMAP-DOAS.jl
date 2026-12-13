@@ -165,6 +165,15 @@ struct EffectiveOxygenLayer
 end
 
 """
+    virtual_layer_count(layer) -> Int
+
+Layers a reflecting boundary adds below the Met layers: none for a physical
+boundary (`nothing`), one for the virtual layer of an effective O₂ path.
+"""
+virtual_layer_count(::Nothing) = 0
+virtual_layer_count(::EffectiveOxygenLayer) = 1
+
+"""
     effective_oxygen_layer(model, surface_hpa, bottom_hpa, temperature, humidity, oxygen_vmr) -> EffectiveOxygenLayer
 
 The virtual O₂ layer of an effective O₂ path: a hydrostatic slab from the Met
@@ -228,7 +237,10 @@ const NEGATIVE_EFFECTIVE_OXYGEN = InvalidSounding(:negative_effective_oxygen_opt
 # (see the recipe guide). The single effective slab has no other layers to
 # absorb that, so its sounding is rejected rather than fitted or aborted.
 # Deferred device sums apply the same rule when their batch is formed
-# (`screen_deferred_scenes`).
+# (`screen_deferred_scenes`), to the Float32 slab that the fit then uses. A
+# slab within Float32 rounding of zero (about 1e-7 of the local four-node sum)
+# can be decided differently there than by the Float64 host lookup; either
+# decision changes the transmittance by about as little.
 function checked_oxygen_slab(slab)
     all(isfinite,slab) || throw(ArgumentError("invalid effective O₂ path optical depth"))
     all(>=(0),slab) || throw(NEGATIVE_EFFECTIVE_OXYGEN)

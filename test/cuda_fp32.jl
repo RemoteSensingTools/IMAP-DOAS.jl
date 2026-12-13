@@ -109,6 +109,15 @@ end
     check_device_precision(gpu; architecture=device)
     check_production_layer_sums(gpu; architecture=device, rtol=2e-6, tol=0.05)
     check_scene_resolution(gpu; precision=Float32, tol=0.05, table=Float32, nodes=Float32, architecture=device, rounded=true)
+    # Device reflecting layers of a fitted boundary: the layer depths, the cut
+    # and its pressure derivative against host layers, noise-free recovery of
+    # the reflector pressure, and screening of negative effective O₂ slabs.
+    for case in ((; reflector=IMAPDOAS.EffectiveOxygenPath(), emission=SurfaceSIF(), curved=true),
+                 (; reflector=IMAPDOAS.PhysicalReflectorPressure(), emission=ApparentSIF()))
+        check_reflector_layer_sums(gpu; precision=Float32, architecture=device, rtol=2e-6, case...)
+        check_reflector_fits(gpu; precision=Float32, architecture=device, tol=0.05, recovery=REFLECTOR_RECOVERY_SIGMA_FLOAT32, case...)
+    end
+    check_reflector_screening(gpu; precision=Float32, architecture=device)
     # Device Float32 analytic Jacobians of every derivative against CPU Float64.
     check_analytic_jacobians(gpu; precision=Float32, rtol=FLOAT32_JACOBIAN_RTOL)
     check_stacked_jacobian(gpu; precision=Float32)

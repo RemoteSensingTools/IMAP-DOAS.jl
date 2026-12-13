@@ -16,10 +16,22 @@ IBatch.batched_layer_provider(::AnyBackendLayerSums,::IBatch.AA.AbscoLUT) = true
 # Every sounding has its own layers, temperatures, columns, broadeners and
 # Doppler-shifted absorption grid. `archived` uses signed OCO layer weights,
 # archived O₂ subcolumns and native-band rejection of an empty subcolumn.
+# `reflector` (a `ReflectorPressurePolicy`) instead fixes both gases and fits a
+# reflecting pressure with its own Met edges; `spiked` puts a narrow spike into
+# the dry O₂ cross sections, which the Catmull–Rom lookup undershoots below
+# zero beside it. `ripple` perturbs the simulated radiance. `screened = false`
+# returns dark scenes as the native reader prepares them, before the batch
+# screens their deferred effective O₂ slabs. `curved` gives every Met layer
+# of O₂ a curvature (`optical_depth_quadratic/O2`) of
+# `CURVED_REFLECTOR_CURVATURE_FRACTION` of its host layer depth. Reflector
+# soundings have hydrostatic layer columns, so the virtual slab holds about a
+# third of the Met O₂ column, as in the atmosphere.
 function batched_optics_scenes(; precision=Float64, table=Float64, nodes=Float64, architecture=IBatch.AA.CPU(),
                                layer_optics=FullLayerOptics(), archived=false, poisoned=false, rounded=false,
                                backend=CPU(), oxygen_layers=(0.,600.),
-                               absco_interpolation=IBatch.DEFAULT_ABSCO_INTERPOLATION)
+                               absco_interpolation=IBatch.DEFAULT_ABSCO_INTERPOLATION,
+                               reflector=nothing, emission=ApparentSIF(), spiked=false, ripple=SCENE_RIPPLE,
+                               screened=true, curved=false)
     AA = IBatch.AA
     λ = collect(770.0:0.002:770.6)
     detector = λ[21:5:end-20]
@@ -40,6 +52,7 @@ function batched_optics_scenes(; precision=Float64, table=Float64, nodes=Float64
                      it in axes(T_grid,1), ip in eachindex(pressure_grid)]
         # One nonfinite O₂ node lies inside every sounding's absorption grid.
         poisoned && mol == "O2" && (cube[120,:,:,:] .= NaN)
+        spiked && mol == "O2" && (cube[SPIKE_NODE,1,:,:] .*= SPIKE_FACTOR)
         AA.AbscoLUT(AA.resolve_molecule(mol),-1,nodes.(ν),table.(pressure_grid),table.(T_grid),table.(broadener),
                     cube;architecture)
     end
@@ -50,20 +63,31 @@ function batched_optics_scenes(; precision=Float64, table=Float64, nodes=Float64
         GasProfile(:oxygen,"O2",ArchivedOCOSubcolumns(((0.,0.4),(0.4,1.)));
                    prior=GaussianPrior(PhysicalEstimate(GasReference()),0.5)) :
         State(:oxygen,GasScale();species="O2",pressure_hpa=oxygen_layers,lower=0.,upper=3.,step=0.002)
-    w = Window(:red;range_nm=(770.04,770.56),reference_nm=770.3,continuum_degree=1,continuum=AfterILS(),
-               emission=ApparentSIF(),states=(shift,oxygen_state,modes))
+    pressure_state = isnothing(reflector) ? nothing :
+        State(:pressure,ReflectorPressure(reflector);lower=100.,step=1.,
+              prior=GaussianPrior(SceneField("prior_mean/pressure"),Specified(REFLECTOR_PRIOR_SIGMA_HPA)))
+    w, components = if isnothing(reflector)
+        Window(:red;range_nm=(770.04,770.56),reference_nm=770.3,continuum_degree=1,continuum=AfterILS(),
+               emission,states=(shift,oxygen_state,modes)), (shift,oxygen_state,modes)
+    else
+        Window(:red;range_nm=(770.04,770.56),reference_nm=770.3,continuum_degree=1,continuum=AfterILS(),
+               emission,states=(shift,pressure_state),fixed_gases=("O2","H2O")), (shift,pressure_state)
+    end
     tol = precision === Float32 ? 1e-5 : 1e-8
-    model(spectroscopy) = RetrievalModel((w,shift,oxygen_state,modes);spectroscopy,absco_interpolation,
+    model(spectroscopy) = RetrievalModel((w,components...);spectroscopy,absco_interpolation,
                                          algorithm=OE.SafeguardedGaussNewton(max_iter=40,tol=tol))
     recipe = model(spectroscopy())
     # Every variant fits the same radiance, simulated with Float64 host lookups.
     truth = poisoned ? recipe : model(spectroscopy(;table=Float64,nodes=Float64,architecture=AA.CPU()))
     function observation(k)
         telluric, solar_factor = 1 + 2.5e-6*(k-2), 1 - 3e-6*k
-        layers = isodd(k) ? 3 : 4
+        # A stacked reflecting boundary needs one Met layer count per batch.
+        layers = isodd(k) && isnothing(reflector) ? 3 : 4
         pressure = (layers == 3 ? [250.,550.,900.] : [150.,420.,680.,950.]) .+ 10k
         q = (layers == 3 ? [0.002,0.01,0.04] : [0.001,0.006,0.012,0.02]) .* (1+0.1k)
-        dry = fill(6e23,layers) .* (1 .+ 0.1 .* (1:layers))
+        edges = [50.,285.,550.,815.,1000.] .+ 10k
+        dry = isnothing(reflector) ? fill(6e23,layers) .* (1 .+ 0.1 .* (1:layers)) :
+            IBatch.dry_molecular_column.(IBatch.hydrostatic_moist_mass.(diff(edges)),q)
         archived && (dry[2] = -0.2*dry[2])
         input = Dict{String,Any}("wavelength_nm"=>λ,"detector_nm"=>detector,"response"=>R,
             "absorption_wavelength_nm"=>collect(769.98:0.0015:770.62)[1:end-mod(k,3)] ./ telluric,
@@ -72,6 +96,12 @@ function batched_optics_scenes(; precision=Float64, table=Float64, nodes=Float64
             "prior_vmr/O2"=>fill(0.2095,layers),"prior_vmr/H2O"=>q,"broadener_vmr/O2"=>q,"broadener_vmr/H2O"=>q,
             "incident_airmass"=>1.2+0.1k,"viewing_airmass"=>1.05+0.02k,"telluric_doppler_factor"=>telluric,
             "solar_doppler_factor"=>solar_factor,"noise_sigma"=>fill(2e-4,length(detector)))
+        if !isnothing(reflector)
+            surface = last(edges)
+            merge!(input,Dict("pressure_edges_hpa"=>edges,"surface_pressure_hpa"=>surface,
+                              "near_surface_specific_humidity"=>last(q),"prior_mean/pressure"=>surface,
+                              "prior_upper/pressure"=>IBatch.reflector_limit(pressure_state.kind,surface)))
+        end
         if archived
             # No level of the fourth sounding lies above 0.4 of its bottom level.
             levels = k == 4 ? [450.,600.,800.,1000.] : pressure .+ 5
@@ -81,13 +111,22 @@ function batched_optics_scenes(; precision=Float64, table=Float64, nodes=Float64
     end
     function scene(k)
         input = observation(k)
+        if curved
+            dark = Dict("radiance"=>zeros(length(detector)))
+            depth = only(only(prepare(truth,Dict("red"=>merge(input,dark))).groups)).reflector_layer_depth
+            input["optical_depth_quadratic/O2"] =
+                TestFixtures.CURVED_REFLECTOR_CURVATURE_FRACTION .* depth[:,1:length(input["pressure_hpa"])]
+        end
+        screened || return IBatch.read_sounding(Dict("windows/red"=>merge(input,Dict("radiance"=>zeros(length(detector))))),
+            recipe,precision,k,1,IBatch.prepare_sources(recipe,recipe.spectroscopy,backend;layer_optics);sounding_id=k)
         try
             radiance = zeros(length(detector))
             if !poisoned
                 reference = prepare(truth,Dict("red"=>merge(input,Dict("radiance"=>radiance))))
-                nonlinear = archived ? [0.4k,0.95+0.02k,1.03,0.1] : [0.4k,0.95+0.02k,0.1]
-                modeled = simulate(reference,[0.9,-0.03,0.01],nonlinear)
-                radiance = modeled .+ 2e-4 .* sin.(1.3 .* eachindex(modeled) .+ k)
+                nonlinear = !isnothing(reflector) ? [0.4k,reflector_truth(input,k)] :
+                            archived ? [0.4k,0.95+0.02k,1.03,0.1] : [0.4k,0.95+0.02k,0.1]
+                modeled = simulate(reference,SCENE_LINEAR_STATE,nonlinear)
+                radiance = modeled .+ ripple .* sin.(1.3 .* eachindex(modeled) .+ k)
             end
             return prepare(recipe,Dict("red"=>merge(input,Dict("radiance"=>radiance)));precision,layer_optics,
                            backend,frame=k,footprint=1,sounding_id=k)
@@ -100,6 +139,26 @@ function batched_optics_scenes(; precision=Float64, table=Float64, nodes=Float64
 end
 
 windows_of(scenes) = [only(only(s.groups)) for s in scenes if s.status === :ready]
+
+"""Amplitude of the sinusoidal perturbation of the simulated radiance of `batched_optics_scenes`."""
+const SCENE_RIPPLE = 2e-4
+"""Linear coefficients (continuum and SIF) of the radiance simulated by `batched_optics_scenes`."""
+const SCENE_LINEAR_STATE = [0.9,-0.03,0.01]
+"""Table node of the dry O₂ spike of `batched_optics_scenes(; spiked=true)`, inside every absorption grid."""
+const SPIKE_NODE = 100
+"""Factor of that spike: its Catmull–Rom undershoot makes the neighbouring cross sections negative."""
+const SPIKE_FACTOR = 100
+"""
+Simulated reflector pressure of sounding `k` below its upper bound (hPa): an
+effective O₂ path (upper bound 1.3 times the surface) lies in the lowest Met
+layer for the first two soundings and in the virtual layer for the others, a
+physical reflector (upper bound at the surface) from the third Met layer to
+near the surface.
+"""
+const REFLECTOR_TRUTH_DEPTHS_HPA = (400.,320.,200.,60.,25.)
+"""Prior σ of the reflector pressure of `batched_optics_scenes` (hPa), centred on the Met surface."""
+const REFLECTOR_PRIOR_SIGMA_HPA = 300.0
+reflector_truth(input,k) = input["prior_upper/pressure"] - REFLECTOR_TRUTH_DEPTHS_HPA[k]
 
 # Device sums against host layer depths of the same soundings. A Float32
 # table is compared with the host evaluation of its stored values in Float64.
@@ -315,6 +374,193 @@ end
 """Largest state difference, in posterior σ, of a resolved deferred scene from host layer optics."""
 const SCENE_RESOLUTION_TOLERANCE = 1e-6
 
+# Reflector pressures (hPa) at which the cut is checked in a window with Met
+# edges `e` (four Met layers, then the effective O₂ edge if any): an interior
+# edge, mid lowest Met layer, the Met surface, mid virtual layer and the upper
+# bound of the state (the last edge; the Met surface for a physical reflector).
+reflector_test_pressures(e) =
+    unique([e[3],(e[4]+e[5])/2,e[5],(e[5]+last(e))/2,last(e)])
+
+# The stacked design and analytic Jacobian of prepared windows `ws`.
+function stacked_reflector_design(ws,backend)
+    _, states = IBatch.layout((first(ws),))
+    ids = String[s.id for s in states]
+    design = IBatch.stacked_window_design(ws,ids,backend,IBatch.shared_response!(IdDict{Any,Any}(),backend,first(ws)))
+    jacobian! = IBatch.group_jacobian((design,),(first(ws),),ids,backend)
+    return design, jacobian!, findfirst(==("pressure"),ids)
+end
+
+# Stacked state matrices of `reflector_test_pressures`: shift `0.4k`, pressure `P[k]`.
+reflector_states(ws,::Type{T}) where T =
+    [T[x for k in eachindex(ws) for x in (0.4k,reflector_test_pressures(ws[k].reflector_edges_hpa)[min(j,end)])] |>
+     v -> reshape(v,2,:) for j in 1:5]
+
+# τ(p), the stacked design and its pressure Jacobian column at state θ.
+function reflector_optics(design,jacobian!,position,θ,backend)
+    T = eltype(θ)
+    put(x) = IBatch.to_backend(backend,x)
+    block = Array(design(put(θ)))
+    depth = Array(design.work.depth)
+    n, p, b = size(block)
+    c = repeat(T.(SCENE_LINEAR_STATE)[1:p],1,b)
+    D, G = put(zeros(T,n,p,b)), put(zeros(T,n,size(θ,1),b))
+    jacobian!(D,G,put(θ),put(c))
+    return (; depth, block, pressure=Array(G)[:,position,:])
+end
+
+# Relative to the largest reference value; absolute where the reference is zero.
+relative_error(a,b) = (scale = maximum(abs,b); maximum(abs,a .- b)/(iszero(scale) ? one(scale) : scale))
+
+# Deferred reflecting layers against host layer optics of the same soundings:
+# the layers the device builds, their single-window resolution and selection,
+# and the optical depth, design and pressure Jacobian of stacked designs at
+# layer edges, inside layers, in the virtual layer and at the upper bound.
+# The deferred design is compared with a host design of its own precision, so
+# only the layer depths differ.
+function check_reflector_layer_sums(backend; precision=Float64, table=precision, architecture=IBatch.AA.CPU(),
+                                    reflector, emission, rtol, curved=false)
+    rounded = table === Float32
+    _, host = batched_optics_scenes(;rounded,reflector,emission,curved)
+    _, host_t = batched_optics_scenes(;precision,rounded,reflector,emission,curved)
+    _, deferred = batched_optics_scenes(;precision,table,nodes=table,architecture,rounded,reflector,emission,curved,backend,
+                                        layer_optics=AnyBackendLayerSums())
+    hosts, hosts_t, ws = windows_of(host), windows_of(host_t), windows_of(deferred)
+    @test length(ws) == length(hosts) == 5
+    @test all(w -> w.fixed isa IBatch.DeferredLayerSums && w.reflector_layer_depth isa IBatch.DeferredLayerSums,ws)
+    # Edges and curvature are scene inputs, identical on both paths.
+    @test all(d.reflector_edges_hpa == h.reflector_edges_hpa && d.reflector_layer_curvature == h.reflector_layer_curvature
+              for (d,h) in zip(ws,hosts_t))
+    @test !curved || all(w -> any(!iszero,w.reflector_layer_curvature),ws)
+    rows = maximum(w -> length(w.absorption_wavelength_nm),hosts)
+    batch = IBatch.batched_layer_sums([w.fixed for w in ws],rows,precision,backend)
+    expected = IBatch.stack_layers(Float64,[w.reflector_layer_depth for w in hosts],rows)
+    @test eltype(batch.reflector) === precision && size(batch.reflector) == size(expected)
+    error = relative_error(Array(batch.reflector),expected)
+    @test error <= rtol
+    # Under a fitted boundary every gas is fixed (`validate_window`), so all
+    # absorption is in the reflecting layers and none in the fixed depth.
+    @test all(iszero,Array(batch.fixed)) && all(w -> all(iszero,w.fixed),hosts)
+    # A window fitted on its own resolves the same layers and surface column.
+    resolved = IBatch.resolve_layer_sums(first(ws),backend)
+    @test resolved.reflector_layer_depth isa Matrix{precision}
+    @test relative_error(resolved.reflector_layer_depth,first(hosts).reflector_layer_depth) <= rtol
+    surface = get(first(hosts),:surface_optical_depth,nothing)
+    isnothing(surface) || @test relative_error(resolved.surface_optical_depth,surface) <= rtol
+    # Dropping the shift state keeps every reflecting layer.
+    kept = IBatch.select_state_columns(first(ws).fixed,[2])
+    @test relative_error(Array(IBatch.batched_layer_sums([kept],rows,precision,backend).reflector)[:,:,1],
+                         expected[:,:,1]) <= rtol
+    # Stacked designs at the test pressures.
+    device, host_design = stacked_reflector_design(ws,backend), stacked_reflector_design(hosts_t,backend)
+    worst = (; depth=0.0, block=0.0, pressure=0.0)
+    for θ in reflector_states(hosts_t,precision)
+        got, want = reflector_optics(device...,θ,backend), reflector_optics(host_design...,θ,backend)
+        worst = map(max,worst,map(relative_error,got,want))
+    end
+    @test worst.depth <= rtol && worst.block <= rtol && worst.pressure <= rtol
+    return (; layers=error, worst...)
+end
+
+# The analytic pressure Jacobian of a stacked deferred design equals central
+# differences of the design at the test pressures, including layer edges,
+# where the analytic derivative takes the symmetric half slopes.
+function check_reflector_derivative(backend; reflector, emission, curved=false, architecture=IBatch.AA.CPU())
+    _, deferred = batched_optics_scenes(;reflector,emission,curved,architecture,backend,layer_optics=AnyBackendLayerSums())
+    ws = windows_of(deferred)
+    design, jacobian!, position = stacked_reflector_design(ws,backend)
+    group = IBatch.group_design((design,),(first(ws),),backend)
+    worst = 0.0
+    for θ in reflector_states(ws,Float64)
+        analytic = reflector_optics(design,jacobian!,position,θ,backend).pressure
+        n, p, b = size(design(IBatch.to_backend(backend,θ)))
+        c = repeat(SCENE_LINEAR_STATE[1:p],1,b)
+        # The test pressures sit exactly on the edges, so a short symmetric
+        # step straddles each kink without the rounding offset of a node.
+        steps = [state.step for state in last(IBatch.layout((first(ws),)))] .* TestFixtures.REFERENCE_STEP_FRACTION
+        put(x) = IBatch.to_backend(backend,x)
+        reference = reference_jacobian((D,x) -> copyto!(D,Array(group(put(D),put(x)))),zeros(n,p,b),θ,c,steps,false)[:,position,:]
+        worst = max(worst,relative_error(analytic,reference))
+    end
+    @test worst <= ANALYTIC_JACOBIAN_RTOL
+    return worst
+end
+
+"""
+Largest error, in posterior σ, of the reflector pressure of a noise-free
+Float64 deferred retrieval after its prior pull. Gauss–Newton converges
+quadratically without residual, so the fits end far inside their stopping
+rule (largest seen: 4e-10 σ).
+"""
+const REFLECTOR_RECOVERY_SIGMA = 1e-6
+"""
+The same for a noise-free Float32 device retrieval: its cost resolves the
+state to about sqrt(2 eps χ²) posterior σ (see `compare_precisions`), so the
+bound is the Float32 state agreement of these fixtures (largest seen: 8e-4 σ).
+"""
+const REFLECTOR_RECOVERY_SIGMA_FLOAT32 = 0.01
+
+# A stacked retrieval of deferred windows recovers the simulated reflector
+# pressure from noise-free radiances, from the lowest Met layer to the
+# virtual layer (or the surface), and matches the fit of host layer optics
+# (Float32 device fits: CPU Float64 fits, see `compare_precisions`).
+# Without noise the optimal estimate differs from the truth only by the prior
+# pull Ŝ Sₐ⁻¹ (xₐ − x): only the pressure has a prior, centred on the Met
+# surface, so the pull is Ŝ_pp (p_surface − p_true)/σₐ².
+function check_reflector_fits(backend; reflector, emission, tol, curved=false, precision=Float64, table=precision,
+                              architecture=IBatch.AA.CPU(), recovery=REFLECTOR_RECOVERY_SIGMA)
+    rounded = table === Float32
+    recipe, deferred = batched_optics_scenes(;precision,table,nodes=table,architecture,rounded,reflector,emission,curved,
+                                             backend,ripple=0.0,layer_optics=AnyBackendLayerSums())
+    _, host = batched_optics_scenes(;rounded,reflector,emission,curved,ripple=0.0)
+    fits = IBatch.retrieve_chunk(recipe,deferred,backend)
+    if precision === Float64
+        compare_stacked(fits,IBatch.retrieve_chunk(recipe,host,backend);tol)
+    else
+        compare_precisions(fits,IBatch.retrieve_chunk(recipe,host,CPU()),recipe;tol)
+    end
+    worst = 0.0
+    for (k,(groups,w)) in enumerate(zip(fits,windows_of(deferred)))
+        fit = only(only(groups).fits)
+        # A Float32 fit may stop `no_descent` within its acceptance bound (`compare_precisions`).
+        @test precision === Float64 ? fit.status === :converged : fit.accepted
+        e, j = w.reflector_edges_hpa, findfirst(==("pressure"),fit.names)
+        truth = last(e) - REFLECTOR_TRUTH_DEPTHS_HPA[k]
+        variance = fit.covariance[j,j]
+        pull = variance*(e[5]-truth)/REFLECTOR_PRIOR_SIGMA_HPA^2
+        worst = max(worst,abs(fit.state[j]-truth-pull)/sqrt(variance))
+    end
+    @test worst <= recovery
+    return worst
+end
+
+# A negative effective O₂ slab rejects a deferred sounding as it rejects a host
+# one: during dictionary preparation, and in a stream of prepared scenes,
+# where the batch screens the slabs before fitting and only the failing
+# scenes are replaced.
+function check_reflector_screening(backend; precision=Float64, table=precision, architecture=IBatch.AA.CPU())
+    path = IBatch.EffectiveOxygenPath()
+    rounded = table === Float32
+    deferred_scenes(; kw...) = batched_optics_scenes(;precision,table,nodes=table,architecture,rounded,reflector=path,backend,
+                                                     layer_optics=AnyBackendLayerSums(),kw...)[2]
+    _, host = batched_optics_scenes(;reflector=path,spiked=true)
+    deferred = deferred_scenes(;spiked=true)
+    negative = IBatch.NEGATIVE_EFFECTIVE_OXYGEN.reason
+    @test all(s -> s.status === negative,host) && all(s -> s.status === negative,deferred)
+    raw(spiked) = deferred_scenes(;spiked,screened=false)
+    scenes = [raw(true)[1:2]; raw(false)[3:5]]
+    @test all(s -> s.status === :ready,scenes)
+    delivered = Any[]
+    chunk = (; size=5, screen=s -> IBatch.screen_deferred_scenes(s,backend), fit=s -> [x.status for x in s])
+    IBatch.stream_chunks(push -> foreach(push,scenes),x -> push!(delivered,x),chunk)
+    @test [first(d).status for d in delivered] == [last(d) for d in delivered] == [negative,negative,:ready,:ready,:ready]
+    @test [first(d).sounding_id for d in delivered] == 1:5
+    # Rejected scenes pass through, and a batch without a negative slab is returned as it is.
+    @test [s.status for s in IBatch.screen_deferred_scenes([host[1:1]; scenes],backend)] ==
+          [negative,negative,negative,:ready,:ready,:ready]
+    clean = raw(false)
+    @test IBatch.screen_deferred_scenes(clean,backend) === clean
+end
+
 @testset "Batched layer sums" begin
     @test IBatch.LAYER_OPTICS["batched_layer_sums"] === BatchedLayerOptics()
     # Only Float32 device fits of one spectrum defer, and only to Float32 GPU tables.
@@ -368,4 +614,19 @@ const SCENE_RESOLUTION_TOLERANCE = 1e-6
     check_layer_sum_failures(cpu)
     check_device_precision(cpu; opt=isdefined(@__MODULE__,:JET) ? device_precision_opt : nothing)
     check_scene_resolution(cpu)
+    # A fitted reflecting boundary: an effective O₂ path seen by surface
+    # emission, and a physical reflector with apparent emission.
+    surface_path = (; reflector=IBatch.EffectiveOxygenPath(), emission=SurfaceSIF(), curved=true)
+    physical = (; reflector=IBatch.PhysicalReflectorPressure(), emission=ApparentSIF())
+    for case in (surface_path,physical)
+        check_reflector_layer_sums(cpu; rtol=1e-12, case...)
+        check_reflector_derivative(cpu; case...)
+    end
+    # The effective path reaches from the lowest Met layer into the virtual layer.
+    check_reflector_fits(cpu; tol=1e-8, surface_path...)
+    check_reflector_screening(cpu)
+    extended_tests() do
+        check_reflector_fits(cpu; tol=1e-8, physical...)
+        check_reflector_layer_sums(cpu; precision=Float32, rtol=2e-6, surface_path...)
+    end
 end

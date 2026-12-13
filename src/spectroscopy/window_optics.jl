@@ -126,7 +126,7 @@ end
 
 # Fixed, per-state and reflecting-boundary optical depths from host layer optics.
 # The reflecting-boundary arrays hold `virtual_layers` zero columns after the
-# Met layers, which the caller fills (`virtual_reflector_layers`).
+# Met layers, which the caller fills (`virtual_layer_count`).
 function assemble_layer_depth(::Type{T},g,w,states,gases,τ,subcolumns,archived_layers,archived_gases,pressure,abs_wl,pstate;
                               virtual_layers=0) where T
     fixed = zeros(T,length(abs_wl))

@@ -84,5 +84,8 @@ function prepare(r::Recipe, windows::AbstractDict; precision=Float64, frame=0, f
                  backend=CPU(), spectroscopy=r.spectroscopy, sounding_id=0, is_fire::Bool=false,
                  layer_optics::AbstractLayerOptics=FullLayerOptics())
     node = Dict("windows/$id"=>data for (id,data) in pairs(windows))
-    read_sounding(node,r,precision,frame,footprint,prepare_sources(r,spectroscopy,backend;layer_optics);sounding_id,is_fire)
+    scene = read_sounding(node,r,precision,frame,footprint,prepare_sources(r,spectroscopy,backend;layer_optics);sounding_id,is_fire)
+    # A deferred effective O₂ slab is checked here, as host preparation checks it.
+    only(negative_virtual_layers([scene],backend)) && throw(NEGATIVE_EFFECTIVE_OXYGEN)
+    return scene
 end

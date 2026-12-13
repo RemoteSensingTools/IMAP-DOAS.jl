@@ -61,8 +61,11 @@ window_design(::NonScattering,w,ids,backend,cols) =
 # (`surface_depth`); without one the design holds `nothing`.
 optional_column(put,::Nothing) = nothing
 optional_column(put,column) = put(column)
-stacked_surface_column(::Nothing,ws,T,put) = nothing
-stacked_surface_column(surface,ws,T,put) = put(stack_columns(T,[v.surface_optical_depth for v in ws]))
+stacked_surface_column(::Nothing,ws,T,put,fixed,reflector) = nothing
+stacked_surface_column(surface,ws,T,put,fixed,reflector) = put(stack_columns(T,[v.surface_optical_depth for v in ws]))
+# Deferred sums: τ_s = τ_fixed + Σ_k τ_k over the Met layers of the evaluated batch.
+stacked_surface_column(surface::DeferredSurfaceColumn,ws,T,put,fixed,reflector) =
+    fixed .+ dropdims(sum(view(reflector,:,1:surface.met_layers,:);dims=2);dims=2)
 
 # These inputs follow each sounding's atmosphere, geometry and solar Doppler
 # shift. Columns of one prepared window share its atmosphere and spectral grids.
@@ -137,15 +140,16 @@ function stacked_sounding_arrays(ws::AbstractVector,backend)
     nabs = maximum(v -> length(v.absorption_wavelength_nm),ws)
     single(field) = T[only(getfield(v,field)) for v in ws]
     surface = get(w,:surface_optical_depth,nothing)
-    fixed, coefficients = stacked_layer_sums([v.fixed for v in ws],[v.coefficients for v in ws],nabs,T,backend)
+    fixed, coefficients, reflector_layer_depth = stacked_layer_sums([v.fixed for v in ws],[v.coefficients for v in ws],
+                                                                    [v.reflector_layer_depth for v in ws],nabs,T,backend)
     return (; absorption_wavelength_nm=put(stack_columns(T,[v.absorption_wavelength_nm for v in ws])),
               absorption_lengths=put([length(v.absorption_wavelength_nm) for v in ws]),
               solar_wavelength_nm=put(stack_columns(T,[v.solar_wavelength_nm for v in ws])), solar=put(stack_columns(T,[v.solar for v in ws])),
               solar_lengths=put([length(v.solar_wavelength_nm) for v in ws]), fixed, coefficients,
-              surface_optical_depth=stacked_surface_column(surface,ws,T,put),
+              surface_optical_depth=stacked_surface_column(surface,ws,T,put,fixed,reflector_layer_depth),
               # Without a reflecting boundary these have zero layers per sounding.
               reflector_edges_hpa=put(stack_columns(T,[v.reflector_edges_hpa for v in ws])),
-              reflector_layer_depth=stacked_layers(T,[v.reflector_layer_depth for v in ws],nabs,backend),
+              reflector_layer_depth,
               reflector_layer_curvature=stacked_layers(T,[v.reflector_layer_curvature for v in ws],nabs,backend),
               incident_airmass=put(single(:incident_airmass)), viewing_airmass=put(single(:viewing_airmass)),
               telluric_doppler_factor=put(single(:telluric_doppler_factor)),
@@ -154,11 +158,17 @@ function stacked_sounding_arrays(ws::AbstractVector,backend)
               columns=put(collect(eachindex(ws))))
 end
 
-# Host layer optics are stacked and uploaded; deferred windows evaluate theirs on the device.
-stacked_layer_sums(fixed,coefficients,rows,::Type{T},backend) where T =
-    to_backend(backend,stack_columns(T,fixed)), stacked_layers(T,coefficients,rows,backend)
-stacked_layer_sums(sums::AbstractVector{<:DeferredLayerSums},coefficients,rows,::Type{T},backend) where T =
-    batched_layer_sums(sums,rows,T,backend)
+# Host layer optics are stacked and uploaded; deferred windows evaluate theirs on
+# the device, including the reflecting layers of a fitted boundary.
+stacked_layer_sums(fixed,coefficients,reflector,rows,::Type{T},backend) where T =
+    to_backend(backend,stack_columns(T,fixed)), stacked_layers(T,coefficients,rows,backend),
+    stacked_layers(T,reflector,rows,backend)
+function stacked_layer_sums(sums::AbstractVector{<:DeferredLayerSums},coefficients,reflector,rows,::Type{T},backend) where T
+    batch = batched_layer_sums(sums,rows,T,backend)
+    return batch.fixed, batch.coefficients, stacked_reflector(reflector,batch,rows,T,backend)
+end
+stacked_reflector(reflector,batch,rows,::Type{T},backend) where T = stacked_layers(T,reflector,rows,backend)
+stacked_reflector(::AbstractVector{<:DeferredLayerSums},batch,rows,::Type{T},backend) where T = batch.reflector
 
 """The kind of a window's solar wavelength state, resolved from the state types (a stretch of one when absent)."""
 solar_wavelength_kind() = SolarStretch()

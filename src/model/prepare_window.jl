@@ -202,6 +202,47 @@ prepare_window_transport(model::NonScattering, raw, window, context) = model
 prepare_window_transport(model, raw, window, context) =
     PreparedTransport(model,prepare_transport(model,raw,window,context))
 """
+    virtual_reflector_layer(kind, state, g, surface_hpa, abs_wl, window, sources, T)
+
+The layer below the Met surface that a reflector state of `kind` may reach,
+validated during preparation: `nothing` for a physical reflecting boundary,
+the `EffectiveOxygenLayer` of an effective O₂ path. The latter reaches from
+the Met surface down to the state's upper bound, the largest pressure the fit
+may reach, and needs a Met-centered prior and the declared upper bound.
+"""
+virtual_reflector_layer(kind::StateKind,state,g,surface_hpa,abs_wl,w,sources,::Type{T}) where T = nothing
+function virtual_reflector_layer(kind::ReflectorPressure{EffectiveOxygenPath},state,g,surface_hpa,abs_wl,w,sources,
+                                 ::Type{T}) where T
+    slab_bottom_hpa = quantity(g,"prior_upper/$(state.id)",NaN)
+    mean = quantity(g,"prior_mean/$(state.id)",NaN)
+    expected = min(state.upper,reflector_limit(kind,surface_hpa))
+    surface_hpa==last(sample(g,:pressure_edges_hpa)) && surface_hpa==mean && slab_bottom_hpa==expected ||
+        throw(ArgumentError("effective O₂ path pressure needs the physical surface edge, a Met-centered prior and the declared upper bound"))
+    # The surface is the last Met edge in the working precision.
+    T(surface_hpa) < T(slab_bottom_hpa) < Inf || throw(InvalidSounding(:incompatible_effective_oxygen_pressure))
+    model = window_provider(sources,g,"O2",abs_wl,w.id)
+    return effective_oxygen_layer(model,surface_hpa,slab_bottom_hpa,last(sample(g,:temperature_k)),
+                                  quantity(g,:near_surface_specific_humidity,NaN),last(prepared_vmr(g,"O2")))
+end
+
+"""
+    add_virtual_layer_depth!(reflector_layer_depth, layer, abs_wl, met, g, window, sources, T)
+
+Fill the virtual-layer column after the `met` Met layers of host reflecting
+layers with the slab that `effective_oxygen_slab` evaluates on the host.
+Deferred sums already hold the virtual layer as a layer row of its gas.
+"""
+function add_virtual_layer_depth!(depth::AbstractMatrix,layer::EffectiveOxygenLayer,abs_wl,met,g,w,sources,::Type{T}) where T
+    model = window_provider(sources,g,layer.gas,abs_wl,w.id)
+    slab = sources.measure(:layer_spectroscopy) do
+        effective_oxygen_slab(model,abs_wl,layer;sources.absco_interpolation,nodes=spectral_nodes(sources,model))
+    end
+    Base.view(depth,:,met+1:size(depth,2)) .= T.(slab)
+    return depth
+end
+add_virtual_layer_depth!(sums::DeferredLayerSums,layer,abs_wl,met,g,w,sources,::Type{T}) where T = sums
+
+"""
     read_window(observation, window, states, T, sources; frame, footprint, sounding_id, is_fire)
 
 Bind one observed window to its typed model. The observation can be an HDF5
@@ -303,47 +344,35 @@ function read_window(g,w,states,::Type{T},sources; frame=0, footprint=0, soundin
     pstate = findfirst(s->s.kind isa ReflectorPressure,states)
     !isnothing(pstate) && is_archived_oco_atmosphere(g) &&
         throw(ArgumentError("oco_v42_4 atmosphere is incompatible with a fitted reflecting boundary"))
-    virtual_layers = isnothing(pstate) ? 0 : virtual_reflector_layers(states[pstate].kind)
+    reflector_kind = isnothing(pstate) ? nothing : states[pstate].kind
+    surface_pressure = Float64(quantity(g,:surface_pressure_hpa,NaN))
+    # A virtual layer below the Met surface is validated before the layers are assembled.
+    virtual = isnothing(pstate) ? nothing :
+        virtual_reflector_layer(reflector_kind,states[pstate],g,surface_pressure,abs_wl,w,sources,T)
+    virtual_layers = virtual_layer_count(virtual)
     fixed,coefficients,reflector_layer_depth,reflector_layer_curvature,reflector_edges_hpa = if deferred
+        layers, edges, curvature = deferred_reflector(T,g,w,reflector_kind,pressure,virtual,length(abs_wl))
         sums = measure(() -> deferred_layer_sums(T,w,states,gases,inputs,archived_layers,archived_gases,pressure,abs_wl,
-                                                 sources.absco_interpolation;sounding_id,frame,footprint,
+                                                 sources.absco_interpolation;reflector=layers,sounding_id,frame,footprint,
                                                  corner_workspace=get(sources,:corner_workspace,nothing)),:layer_inputs)
-        sums,sums,zeros(T,length(abs_wl),0),zeros(T,length(abs_wl),0),T[]
+        sums,sums,deferred_reflector_depth(layers,sums,T,length(abs_wl)),curvature,edges
     else
         assemble_layer_depth(T,g,w,states,gases,τ,subcolumns,archived_layers,archived_gases,pressure,abs_wl,pstate;
                              virtual_layers)
     end
-    surface_pressure = Float64(quantity(g,:surface_pressure_hpa,NaN))
     surface_optical_depth = nothing
-    if !isnothing(pstate) && effective_oxygen_path(states[pstate].kind)
-        state = states[pstate]
-        met_layers = 1:size(reflector_layer_depth,2)-virtual_layers
-        # The virtual O₂ layer reaches from the Met surface down to the
-        # state's upper bound, the largest pressure the fit may reach.
-        slab_bottom_hpa = quantity(g,"prior_upper/$(state.id)",NaN)
-        mean = quantity(g,"prior_mean/$(state.id)",NaN)
-        expected = min(state.upper,reflector_limit(state.kind,surface_pressure))
-        surface_pressure==last(sample(g,:pressure_edges_hpa)) && surface_pressure==mean && slab_bottom_hpa==expected ||
-            throw(ArgumentError("effective O₂ path pressure needs the physical surface edge, a Met-centered prior and the declared upper bound"))
-        last(reflector_edges_hpa) < T(slab_bottom_hpa) < Inf ||
-            throw(InvalidSounding(:incompatible_effective_oxygen_pressure))
-        model = window_provider(sources,g,"O2",abs_wl,w.id)
-        slab = measure(:layer_spectroscopy) do
-            effective_oxygen_slab(model,abs_wl,surface_pressure,slab_bottom_hpa,last(sample(g,:temperature_k)),
-                                  quantity(g,:near_surface_specific_humidity,NaN),last(prepared_vmr(g,"O2"));
-                                  sources.absco_interpolation,nodes=spectral_nodes(sources,model))
-        end
+    if !isnothing(virtual)
         surface_line = !isnothing(w.potassium) && w.potassium.plane isa SurfaceSIF
         if w.emission isa SurfaceSIF || surface_line
             # A source at ground level sees the full physical Met column on
             # the viewing path, even when the fitted O₂ reflector is elsewhere.
-            surface_optical_depth = fixed .+ vec(sum(Base.view(reflector_layer_depth,:,met_layers);dims=2))
+            surface_optical_depth = surface_column(fixed,reflector_layer_depth,1:length(pressure))
         end
         # The extra layer extends only the O₂ path. Any fixed H₂O stays in
         # the physical layers assembled above. Its column was left zero
         # there, and its curvature stays zero.
-        reflector_edges_hpa = [reflector_edges_hpa; T(slab_bottom_hpa)]
-        Base.view(reflector_layer_depth,:,last(met_layers)+1:size(reflector_layer_depth,2)) .= T.(slab)
+        add_virtual_layer_depth!(reflector_layer_depth,virtual,abs_wl,length(pressure),g,w,sources,T)
+        reflector_edges_hpa = [reflector_edges_hpa; T(virtual.bottom_hpa)]
     end
     ref = window_center_nm(w)
     centered(x) = T.(x .- ref)

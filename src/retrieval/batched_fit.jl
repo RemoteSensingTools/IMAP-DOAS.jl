@@ -268,7 +268,10 @@ const SequencedScenes = Vector{Tuple{Int,SpectralScene}}
 
 Accumulate prepared scenes by `batch_group` and fit each group once it
 holds `chunk.size` scenes, with `chunk.fit(scenes)` on `chunk.fitters`
-fitting tasks (one when `chunk` names none). The caller keeps preparing
+fitting tasks (one when `chunk` names none). A fitting task first passes the
+group through `chunk.screen` when the chunk names one
+(`screen_deferred_scenes`): it may replace scenes by rejected ones, and the
+replacements are fitted and delivered. The caller keeps preparing
 scenes meanwhile. `deliver((scene, results))` runs on
 the calling task in acquisition order, so output writers need not be thread
 safe. Call `finish!` after the last scene.
@@ -294,19 +297,22 @@ function ChunkStream(deliver,chunk)
     completed = Dict{Int,Any}()
     guard = ReentrantLock()
     cancelled = Threads.Atomic{Bool}(false)
-    fitters = [Threads.@spawn fit_jobs!($completed,$guard,$cancelled,$jobs,$(chunk.fit)) for _ in 1:get(chunk,:fitters,SEQUENTIAL_CHUNK_FITTERS)]
+    fitters = [Threads.@spawn fit_jobs!($completed,$guard,$cancelled,$jobs,$(chunk.fit),$(get(chunk,:screen,identity)))
+               for _ in 1:get(chunk,:fitters,SEQUENTIAL_CHUNK_FITTERS)]
     foreach(fitter -> bind(jobs,fitter),fitters)
     return ChunkStream(deliver,chunk,Dict{Int,SequencedScenes}(),jobs,fitters,completed,guard,cancelled,0,0)
 end
 
-# Each task takes the next queued group and stores its results by sequence
-# number. After cancellation the remaining queued groups are dropped unfitted.
-function fit_jobs!(completed,guard,cancelled,jobs,fit)
+# Each task takes the next queued group, screens it and stores its results by
+# sequence number. After cancellation the remaining queued groups are dropped unfitted.
+function fit_jobs!(completed,guard,cancelled,jobs,fit,screen)
     for job in jobs
         cancelled[] && break
-        results = fit(SpectralScene[last(entry) for entry in job])
+        scenes = screen(SpectralScene[last(entry) for entry in job])
+        length(scenes) == length(job) || throw(DimensionMismatch("a chunk screen must return one scene per scene"))
+        results = fit(scenes)
         lock(guard) do
-            for ((sequence,scene),result) in zip(job,results)
+            for ((sequence,_),scene,result) in zip(job,scenes,results)
                 completed[sequence] = (scene,result)
             end
         end

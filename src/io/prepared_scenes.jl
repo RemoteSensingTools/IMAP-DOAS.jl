@@ -56,8 +56,14 @@ prepare(r::Run) = prepare_input(r,r.scene;check_selection=sequence_selection_che
 prepare_input(r,path::AbstractString;check_selection=no_selection_check) =
     prepare(r.recipe,path;precision=r.precision,backend=r.backend,fire_sounding_ids=r.fire_sounding_ids)
 function prepare_input(r,input::OCOInput;check_selection=no_selection_check)
+    prepared = SpectralScene[]
+    visit_scenes(s -> push!(prepared,s),r,input;check_selection)
+    # Deferred effective O₂ slabs are checked once all scenes are prepared, one
+    # batch of soundings at a time.
     scenes = SpectralScene[]
-    visit_scenes(s -> push!(scenes,s),r,input;check_selection)
+    for part in Iterators.partition(prepared,default_sounding_batch_size(r.backend))
+        append!(scenes,screen_deferred_scenes(part,r.backend))
+    end
     # Ready and rejected soundings can have different window layouts. Keep their
     # observed types so retrieving the collection specializes on those layouts.
     isempty(scenes) && return scenes

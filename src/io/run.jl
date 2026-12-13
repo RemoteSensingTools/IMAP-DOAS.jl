@@ -124,7 +124,9 @@ function write_retrieval(r::Run,cache_instrument_response::Bool; measure=unmeasu
             # With carried first guesses one fitting task fits the chunks in order
             # (`chunk_fitters`), so it alone uses this memory.
             chunk_first_guess = first_guess_memory(r.recipe)
+            # Deferred effective O₂ slabs are checked per chunk, before it is fitted.
             chunk = batch == 1 ? nothing : (; size=batch, fitters=chunk_fitters(chunk_first_guess),
+                screen=scenes -> measure(() -> screen_deferred_scenes(scenes,r.backend),:batch_screen),
                 fit=scenes -> retrieve_chunk(r.recipe,scenes,r.backend;responses,measure,batch_size=batch,precision=r.precision,
                                              first_guess=chunk_first_guess))
             screen = r.emission_screen
