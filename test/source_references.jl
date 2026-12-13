@@ -71,19 +71,37 @@ end
     end
 end
 
-"""Source files whose code, with comments removed, contains an `isa` test."""
-files_with_isa() = filter(source_files()) do file
-    any(line -> occursin(r"\bisa\b", first(split(line, '#'))), eachline(joinpath(REPOSITORY_ROOT, file)))
+"""
+Number of `isa` tests in the code of a source file. The file is parsed, so an
+`isa` in a comment, docstring or string does not count.
+"""
+function isa_count(file)
+    count = Ref(0)
+    visit(x) = nothing
+    function visit(e::Expr)
+        e.head === :call && first(e.args) === :isa && (count[] += 1)
+        foreach(visit, e.args)
+    end
+    visit(Meta.parseall(read(joinpath(REPOSITORY_ROOT, file), String); filename=file))
+    return count[]
 end
 
-@testset "The source map names every file with an isa test" begin
+"""Start of the list of `isa` counts per file, after the kinds in docs/source-map.md."""
+const ISA_COUNT_HEADING = "\n- **Number of `isa` tests per file**"
+"""A linked file and its count in that list."""
+const ISA_COUNT_ENTRY = r"\[[^\[\]]+\]\(([^()\s]+)\) (\d+)"
+
+@testset "The source map names every file with an isa test, with its count" begin
     text = read(joinpath(REPOSITORY_ROOT, "docs", "source-map.md"), String)
     heading = "\n## Remaining isa tests\n"
-    @test occursin(heading, text)
+    @test occursin(heading, text) && occursin(ISA_COUNT_HEADING, text)
     section = first(split(last(split(text, heading; limit=2)), "\n#"; limit=2))
-    named = Set(normpath(joinpath("docs", target)) for target in linked_paths(section)
+    kinds, counts = split(section, ISA_COUNT_HEADING; limit=2)
+    source(target) = normpath(joinpath("docs", target))
+    named = Set(source(target) for target in linked_paths(kinds)
                 if startswith(target, "../src/") || startswith(target, "../ext/"))
-    found = Set(files_with_isa())
-    @test isempty(setdiff(found, named))
-    @test isempty(setdiff(named, found))
+    stated = Dict(source(m[1]) => parse(Int, m[2]) for m in eachmatch(ISA_COUNT_ENTRY, counts))
+    found = Dict(file => n for file in source_files() for n in (isa_count(file),) if n > 0)
+    @test named == keys(found)
+    @test stated == found
 end
