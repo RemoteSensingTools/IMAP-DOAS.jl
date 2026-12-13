@@ -450,6 +450,63 @@ end
 
 const NativeExtension = Base.get_extension(I,:IMAPDOASInstrumentOperatorExt)
 
+# Defers its layer sums on the host, so that preparation fills the ABSCO
+# corner and wavenumber scratch as a device run does.
+struct HostDeferredLayerSums <: I.AbstractLayerOptics end
+I.defers_layer_sums(::HostDeferredLayerSums,backend,precision,::I.NonScattering,states,nspectra) = nspectra == 1
+I.batched_layer_provider(::HostDeferredLayerSums,::I.AA.AbscoLUT) = true
+
+"""Whether two prepared values have the same types and bits throughout."""
+function same_bits(a,b)
+    typeof(a) === typeof(b) || return false
+    isbits(a) && return a === b
+    n = fieldcount(typeof(a))
+    return iszero(n) ? isequal(a,b) : all(i -> same_bits(getfield(a,i),getfield(b,i)),1:n)
+end
+same_bits(a::AbstractArray,b::AbstractArray) =
+    typeof(a) === typeof(b) && size(a) == size(b) && all(i -> same_bits(a[i],b[i]),eachindex(a,b))
+same_bits(a::AbstractDict,b::AbstractDict) =
+    typeof(a) === typeof(b) && keys(a) == keys(b) && all(k -> same_bits(a[k],b[k]),keys(a))
+
+@testset "A reused preparation scratch leaves every prepared scene unchanged" begin
+    mktempdir() do dir
+        l1,met = joinpath(dir,"obs.h5"),joinpath(dir,"met.nc4")
+        offline_met(met,offline_l1(l1;frames=2);reduced=true)
+        job = write_run(dir,l1,met,[1,2],collect(1:4))
+        # The ABSCO table defers the layer sums; the Toon solar source computes its grid.
+        synthetic_oxygen_absco(joinpath(dir,"oxygen.absco"))
+        shift_oxygen_recipe!(dir; spectroscopy=Dict("O2"=>Dict("source"=>"absco","file"=>"oxygen.absco")))
+        run = read_run(joinpath(dir,"run.toml"))
+        recipe = run.recipe
+        sources = I.prepare_sources(recipe,recipe.spectroscopy,I.CPU();native=true,layer_optics=HostDeferredLayerSums())
+        @test sources.scratch === nothing
+        inputs = NativeExtension.with_oco(run.scene) do orbit
+            cache = NativeExtension.native_detector_cache(Float64,Val(false))
+            metadata = map(w -> NativeExtension.native_window_metadata(recipe,run.scene,w;typed_gas_maps=true),recipe.windows)
+            [(fp,frame,NativeExtension.native_windows(recipe,run.scene,orbit,NativeExtension.native_coordinates(orbit,fp,frame),
+                                                     cache,metadata))
+             for frame in 1:2 for fp in 1:4]
+        end
+        scene((fp,frame,windows),prepared) =
+            I.read_sounding_windows(windows,recipe,Float64,frame,fp,prepared;sounding_id=0,is_fire=false,quality_flag=0)
+        fresh = [scene(input,sources) for input in inputs]
+        @test all(s -> only(only(s.groups)).fixed isa I.DeferredLayerSums,fresh)
+        # One scratch, soundings in reverse order, then overwritten: no scene keeps a scratch vector.
+        reused = (; sources...,scratch=I.PreparationScratch())
+        reprepared = reverse([scene(input,reused) for input in reverse(inputs)])
+        fill!(reused.scratch.wavenumbers_cm1,NaN)
+        fill!(reused.scratch.solar_grid_nm,NaN)
+        @test all(same_bits.(fresh,reprepared))
+        # Each worker owns its scratch, and workers prepare soundings concurrently.
+        slots = NativeExtension.preparation_slots(sources,2)
+        @test allunique(objectid(slot.scratch) for slot in slots)
+        tasks = [Threads.@spawn([scene(input,slot) for input in inputs[k:2:end]]) for (k,slot) in enumerate(slots)]
+        concurrent = similar(fresh)
+        concurrent[1:2:end], concurrent[2:2:end] = fetch.(tasks)
+        @test all(same_bits.(fresh,concurrent))
+    end
+end
+
 function fixture_native_window(recipe,input,window,detector,band,atmosphere,geometry,metadata,::Type{T}) where T
     NativeExtension.native_window_input(recipe,input,window,detector,band,atmosphere,geometry,metadata;precision=T)
 end

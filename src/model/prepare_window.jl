@@ -372,7 +372,7 @@ function read_window(g,w,states,::Type{T},sources; frame=0, footprint=0, soundin
         layers, edges, curvature = deferred_reflector(T,g,w,reflector_kind,pressure,virtual,length(abs_wl))
         sums = measure(() -> deferred_layer_sums(T,w,states,gases,inputs,archived_layers,archived_gases,pressure,abs_wl,
                                                  sources.absco_interpolation;reflector=layers,sounding_id,frame,footprint,
-                                                 corner_workspace=get(sources,:corner_workspace,nothing)),:layer_inputs)
+                                                 sources.scratch),:layer_inputs)
         sums,sums,deferred_reflector_depth(layers,sums,T,length(abs_wl)),curvature,edges
     else
         assemble_layer_depth(T,g,w,states,gases,τ,subcolumns,archived_layers,archived_gases,pressure,abs_wl,pstate;
@@ -440,7 +440,8 @@ function read_window(g,w,states,::Type{T},sources; frame=0, footprint=0, soundin
         check_spectral_support(emission_wl,bounds,"SIF shape";fixed=false,reach=stencil_reach(sources.interpolant))
     end
     check_line_sampling(w.potassium,λ,d[sel],tel,w,states,priors,T)
-    solar_wl, solar = measure(() -> solar_table(sources.solar, g, w, λ, states, priors, solar_to_instrument, T; sources.interpolant), :solar_spectrum)
+    solar_wl, solar = measure(() -> solar_table(sources.solar, g, w, λ, states, priors, solar_to_instrument, T; sources.interpolant,
+                                                     sources.scratch), :solar_spectrum)
     centered_solar_wl = centered(solar_wl)
     check_centered_solar_grid(sources.solar,centered_solar_wl)
     checked_interpolation_grid(centered_solar_wl,"$(w.id) solar wavelength grid")

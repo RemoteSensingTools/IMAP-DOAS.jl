@@ -188,8 +188,8 @@ is fitted as archived subcolumns, or, under a fitted reflecting boundary
 """
 function deferred_layer_sums(::Type{T},w,states,gases,inputs,archived_layers,archived_gases,pressure,abs_wl,
                              absco_interpolation;reflector=NoReflectorLayers(),sounding_id=0,frame=0,footprint=0,
-                             corner_workspace=nothing) where T
-    wavenumbers = nm_to_cm1.(abs_wl)
+                             scratch=nothing) where T
+    wavenumbers = absorption_wavenumbers(scratch,abs_wl)
     nstates = length(states)
     function layer_columns(gas)
         state_columns, assigned = state_layer_weights(gas,states,pressure,archived_layers)
@@ -204,7 +204,7 @@ function deferred_layer_sums(::Type{T},w,states,gases,inputs,archived_layers,arc
     stencils = Dict(shared(g.input) => layer_sum_stencil(g.input.provider,g.input.nodes,wavenumbers,absco_interpolation)
                     for g in unique(g -> shared(g.input),used))
     # `stack` keeps a single state column a matrix.
-    entries = [layer_sum_gas(g.gas,g.input.provider,g.input,stack(g.columns),g.slots,stencils[shared(g.input)],corner_workspace) for g in used]
+    entries = [layer_sum_gas(g.gas,g.input.provider,g.input,stack(g.columns),g.slots,stencils[shared(g.input)],corner_workspace(scratch)) for g in used]
     return DeferredLayerSums(entries,length(abs_wl),nstates,met_layer_count(reflector),virtual_layer_count(reflector),
                              w.id,Int64(sounding_id),Int(frame),Int(footprint))
 end

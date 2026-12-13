@@ -194,9 +194,10 @@ the batch fit. The tabulated solar spline and the Catmull–Rom ABSCO stencil
 can use the preceding spectral bracket for nearby queries. Each query retains
 its own Doppler-shifted coordinate and the same interpolation formula.
 
-When AtmosphericAbsorption provides `AbscoCornerWorkspace`, each native
-preparation slot reuses a host buffer for the Float64 accumulation of the
-thermodynamic corner weights. The prepared sounding owns its compact weights
+Each native preparation slot holds a `PreparationScratch` and reuses its host
+buffers for the Float64 accumulation of the thermodynamic corner weights
+(`AbscoCornerWorkspace`), the wavenumbers of the absorption grid and the
+nodes of the computed solar grid. The prepared sounding owns its compact weights
 and stencils. The queue can therefore reuse the scratch while that sounding
 waits for fitting or for the product writer. The table values and weights
 transferred to the GPU retain the run precision.

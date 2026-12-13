@@ -26,7 +26,7 @@ export rich_window_input, rich_window_scene, dense_covariance_mixed_input, dense
 export DENSE_MIXED_WAVELENGTH, DENSE_MIXED_OFFSET_SHAPE, DENSE_MIXED_NOISE,
        DENSE_MIXED_SIF_SHAPE_WAVELENGTH, DENSE_MIXED_SIF_SHAPE
 export UndifferentiatedKind, InertKind, InertTerm, NaturalCubicSpline
-export recipe_files, walking_water_recipe!, shift_oxygen_recipe!, offline_l1, offline_met
+export recipe_files, walking_water_recipe!, shift_oxygen_recipe!, offline_l1, offline_met, synthetic_oxygen_absco
 export STATE_OFFSET_FRACTION, FULL_STATE_COVARIANCE_TOL, COVARIANCE_REFERENCE_STEP_FRACTION,
        PRODUCT_ROUND_TRIP_RTOL, PRODUCT_SIGMA_RTOL, dense_joint_covariance, check_dense_covariance,
        check_product_round_trip, product_of_results, single_sounding_fits, compare_stacked
@@ -602,6 +602,20 @@ function walking_water_recipe!(dir)
     write(joinpath(dir,"water.par"), rpad(@sprintf("%2d1%12.6f%10.3e%10.3e%5.3f%5.3f%10.3e%4.2f%8.5f",
         1,1e7/770.22,1.0e-22,1.0,0.06,0.09,100.,0.7,0.0),160) * "\n")
     return file
+end
+
+# A Float32 O₂ ABSCO table at Float64 node wavenumbers around the O₂ line of
+# `recipe_files`, saved to `path`.
+function synthetic_oxygen_absco(path)
+    ν = collect(12950.0:0.01:13020.0)
+    pressure = [10.,200.,500.,800.,1100.]
+    temperature = [t + 0.03p for t in (180.,230.,280.,330.), p in pressure]
+    line = 1e7/770.10
+    cube = Float32[2e-25*(0.05+p/2e4)^2/((x-line)^2+(0.05+p/2e4)^2)*(0.8+t/1000) + 1e-28
+                   for x in ν, _ in 1:1, t in axes(temperature,1), p in pressure]
+    lut = AA.AbscoLUT(AA.resolve_molecule("O2"),-1,ν,Float32.(pressure),Float32.(temperature),Float32[0],
+                      cube;architecture=AA.CPU())
+    AA.save_absco_lut(path,lut)
 end
 
 # Rewrite the recipe of `recipe_files` in `dir` to fit a wavelength shift and an

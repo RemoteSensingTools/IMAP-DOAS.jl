@@ -96,7 +96,7 @@ files' own test sets, and run those checks on the device.
 | Potassium: K I emission, the fitted linewidth, the screen and its detection keys, the quick screen | [potassium.jl](potassium.jl), [width.jl](width.jl), [potassium_detection.jl](potassium_detection.jl), [quick_potassium.jl](quick_potassium.jl) |
 | Fire classification changes the fitted state and the published SIF | [fire.jl](fire.jl), [fire_footprints.jl](fire_footprints.jl) |
 | Gas-column ratios and the OCO cloud decision | [column_ratios.jl](column_ratios.jl) |
-| The native OCO reader: measured ILS, quality bits, pressure, pixels, streaming and chunked runs | [native_oco.jl](native_oco.jl), [l1b_operation_mode.jl](l1b_operation_mode.jl) |
+| The native OCO reader: measured ILS, quality bits, pressure, pixels, streaming and chunked runs; a reused per-worker preparation scratch leaves every prepared scene unchanged | [native_oco.jl](native_oco.jl), [l1b_operation_mode.jl](l1b_operation_mode.jl) |
 | Native L1B and Met fields read in chunk-aligned blocks give the scenes of per-sounding reads, bit for bit, also while a netCDF-4 product is written on other tasks | [native_blocks.jl](native_blocks.jl) |
 | A walking run split into segments continues exactly as one continuous run | [native_sequence_checkpoint.jl](native_sequence_checkpoint.jl) |
 | Products hold every fit the run delivers, at the stored precision; prepared scenes fitted in chunks equal one-by-one fits | [writers.jl](writers.jl), [writers_native.jl](writers_native.jl), [writers_continuum.jl](writers_continuum.jl) |

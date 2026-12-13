@@ -18,19 +18,6 @@ sqrt(2 eps χ²), a few 1e-3 σ for this window of about fifty pixels.
 """
 const FOOTPRINT_RUN_STATE_TOLERANCE = 0.01
 
-function synthetic_oxygen_absco(path)
-    AA = IRun.AA
-    ν = collect(12950.0:0.01:13020.0)
-    pressure = [10.,200.,500.,800.,1100.]
-    temperature = [t + 0.03p for t in (180.,230.,280.,330.), p in pressure]
-    line = 1e7/770.10
-    cube = Float32[2e-25*(0.05+p/2e4)^2/((x-line)^2+(0.05+p/2e4)^2)*(0.8+t/1000) + 1e-28
-                   for x in ν, _ in 1:1, t in axes(temperature,1), p in pressure]
-    lut = AA.AbscoLUT(AA.resolve_molecule("O2"),-1,ν,Float32.(pressure),Float32.(temperature),Float32[0],
-                      cube;architecture=AA.CPU())
-    AA.save_absco_lut(path,lut)
-end
-
 """Status, state and posterior σ of every fit of a product, by row and fit group."""
 function product_fits(path)
     format = IRun.RetrievalIO.CDF5()

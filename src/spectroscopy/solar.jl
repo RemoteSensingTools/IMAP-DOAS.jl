@@ -151,7 +151,8 @@ end
 prepare_solar(source::Union{PreparedSolar,TabulatedSolar,SolarBands,SolarSplineBands}) = source
 prepare_solar(source::ToonSolar) = ToonSpectrum(AA.ToonLineList(source.path), source)
 
-function solar_table(::PreparedSolar, data, window, wavelength, states, priors, doppler, ::Type{T}; interpolant=DEFAULT_SPECTRAL_INTERPOLANT) where T
+function solar_table(::PreparedSolar, data, window, wavelength, states, priors, doppler, ::Type{T}; interpolant=DEFAULT_SPECTRAL_INTERPOLANT,
+                     scratch=nothing) where T
     solar_wavelength = has_sample(data,:solar_wavelength_nm) ? grid(data,:solar_wavelength_nm) : wavelength
     solar = scene_vector(T,sample(data,:solar))
     length(solar) == length(solar_wavelength) && all(isfinite, solar) ||
@@ -322,7 +323,7 @@ function check_solar_grid_support(grid, working)
 end
 
 function solar_table(source::Union{TabulatedSolar,SolarBands}, _data, window, wavelength, states, priors, doppler, ::Type{T};
-                     interpolant=DEFAULT_SPECTRAL_INTERPOLANT) where T
+                     interpolant=DEFAULT_SPECTRAL_INTERPOLANT,scratch=nothing) where T
     lower, upper, working = solar_grid_support(wavelength,window,states,priors,doppler,T)
     solar_wavelength, transmission = read_solar_band(source,lower,upper,T;padding=solar_padding_nodes(interpolant))
     check_solar_grid_support(solar_wavelength,working)
@@ -362,7 +363,7 @@ function check_centered_solar_grid(source::Union{TabulatedSolar,SolarBands}, wav
 end
 
 function solar_table(source::Union{ToonSpectrum,SolarSplineBands}, data, window, wavelength, states, priors, doppler, ::Type{T};
-                     interpolant=DEFAULT_SPECTRAL_INTERPOLANT) where T
+                     interpolant=DEFAULT_SPECTRAL_INTERPOLANT,scratch=nothing) where T
     lower, upper, working = solar_grid_support(wavelength,window,states,priors,doppler,T)
     solar_wavelength = if has_sample(data,:solar_wavelength_nm)
         wavelengths = grid(data,:solar_wavelength_nm)
@@ -377,7 +378,7 @@ function solar_table(source::Union{ToonSpectrum,SolarSplineBands}, data, window,
         lower -= solar_padding_nodes(interpolant)*step
         upper += solar_padding_nodes(interpolant)*step
         count = ceil(Int, (upper - lower) / step) + 1
-        check_solar_grid_support(collect(range(lower, upper; length=count)),working)
+        check_solar_grid_support(solar_grid_nodes(scratch,range(lower, upper; length=count)),working)
     end
     return solar_wavelength, solar_samples(source,solar_wavelength,T)
 end

@@ -63,6 +63,34 @@ function read_sounding_windows(windows,r,T,frame,footprint,sources; sounding_id,
     SpectralScene(PreparedWindowGroups(groups,T),frame,footprint,Int64(sounding_id),UInt64(quality_flag),:ready,is_fire)
 end
 
+"""
+    PreparationScratch()
+
+Scratch vectors of one scene-preparation task, reused from sounding to
+sounding: the ABSCO corner accumulation of batched layer sums
+(`AA.AbscoCornerWorkspace`), the wavenumbers (cm⁻¹) of an absorption grid
+and the nodes (nm) of a computed solar grid. A prepared scene keeps none of
+them. The sources of `prepare_sources` hold `scratch = nothing`, because
+concurrent tasks may share them, and each use then allocates its own
+vector; `preparation_slots` gives each worker its own scratch.
+"""
+struct PreparationScratch
+    corners::AA.AbscoCornerWorkspace
+    wavenumbers_cm1::Vector{Float64}
+    solar_grid_nm::Vector{Float64}
+end
+PreparationScratch() = PreparationScratch(AA.AbscoCornerWorkspace(),Float64[],Float64[])
+
+corner_workspace(::Nothing) = nothing
+corner_workspace(scratch::PreparationScratch) = scratch.corners
+"""Wavenumbers (cm⁻¹) of the absorption grid `wavelength_nm`, valid until the scratch is used again."""
+absorption_wavenumbers(::Nothing,wavelength_nm) = nm_to_cm1.(wavelength_nm)
+absorption_wavenumbers(scratch::PreparationScratch,wavelength_nm) =
+    resize!(scratch.wavenumbers_cm1,length(wavelength_nm)) .= nm_to_cm1.(wavelength_nm)
+"""The nodes of `grid` (nm) as a vector, valid until the scratch is used again."""
+solar_grid_nodes(::Nothing,grid) = collect(grid)
+solar_grid_nodes(scratch::PreparationScratch,grid) = copyto!(resize!(scratch.solar_grid_nm,length(grid)),grid)
+
 function prepare_sources(recipe, spectroscopy, backend; measure=unmeasured,native=false,layer_optics=FullLayerOptics(),
                          precision=nothing,float32_table_nodes=WarnTableNodes())
     providers = prepare_spectroscopy(spectroscopy, backend; native)
@@ -70,7 +98,7 @@ function prepare_sources(recipe, spectroscopy, backend; measure=unmeasured,nativ
     # The states of each recipe window, resolved once per run (`window_states`).
     states = map(w -> window_states(recipe,w),recipe.windows)
     return (; spectroscopy=providers, solar=prepare_solar(recipe.solar), recipe.radiative_transfer, backend, measure,
-              window_states=states,
+              window_states=states, scratch=nothing,
               layer_optics, layer_nodes=layer_node_cache(), interpolant=recipe.spectral_interpolant,
               absco_interpolation=recipe.absco_interpolation, recipe_fingerprint=prepared_fingerprint(recipe))
 end
