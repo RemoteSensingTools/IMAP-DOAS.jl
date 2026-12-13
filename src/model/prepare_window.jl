@@ -103,8 +103,19 @@ end
 # `shape_samples` returns them as supplied (typed tables in Float64, scene
 # files in their stored precision); `emission_table` in the working precision.
 shape_samples(shape::TabulatedShape,λ,g) = shape.wavelength_nm,shape.values
-shape_samples(::FlatShape,λ,g) = λ,ones(length(λ))
-shape_samples(::Nothing,λ,g) = λ,optional(g,:sif_shape,ones(length(λ)))
+shape_samples(::FlatShape,λ,g) = λ,UnitShapeSamples(length(λ))
+shape_samples(::Nothing,λ,g) = λ,optional(g,:sif_shape,UnitShapeSamples(length(λ)))
+
+"""The `n` samples of a flat SIF shape, each exactly one, read without storing them."""
+struct UnitShapeSamples <: AbstractVector{Float64}
+    n::Int
+end
+Base.size(s::UnitShapeSamples) = (s.n,)
+Base.@propagate_inbounds function Base.getindex(s::UnitShapeSamples,i::Int)
+    @boundscheck checkbounds(s,i)
+    return one(Float64)
+end
+Base.IndexStyle(::Type{UnitShapeSamples}) = IndexLinear()
 emission_table(samples,::Type{T}) where T = first(samples),scene_vector(T,last(samples))
 tabulated_shape(shape) = false
 tabulated_shape(::TabulatedShape) = true
