@@ -882,7 +882,8 @@ end
 # ---------------------------------------------------------------- A: analytic Jacobians
 
 export ANALYTIC_JACOBIAN_RTOL, FLOAT32_JACOBIAN_RTOL, BoxSmoothedLinear, slope_reference, with_interpolant,
-       wavelength_state, reference_jacobian, analytic_jacobian_errors, extension_window_scene, analytic_jacobian_cases
+       wavelength_state, reference_jacobian, analytic_jacobian_errors, extension_window_scene, analytic_jacobian_cases,
+       FLOAT32_FIT_TOLERANCE, group_evaluation
 export ATMOSPHERE_TRUTH, ATMOSPHERE_C_M_S, atmosphere_data, atmosphere_recipe, large_atmospheric_velocity_scene
 
 # The speed of light written out, so the synthesis below does not use IMAPDOAS.
@@ -1009,6 +1010,33 @@ function analytic_jacobian_cases()
     push!(cases,"profile modes and log scale" => (T -> ((;recipe,scene) = profile_mode_problem(;precision=T); (recipe,scene))))
     push!(cases,"archived OCO subcolumns" => (T -> ((;model,scene) = archived_subcolumn_problem(;precision=T); (model,scene))))
     return cases
+end
+
+"""
+Largest state difference, in posterior σ of the Float64 fit, between a
+Float32 and a Float64 fit with the safeguarded solver. The Float32 fits stop
+near their convergence floor: measured at most 0.0036σ for the fixtures of
+test/analytic_fits.jl and 0.0144σ for those of test/frozen_numbers.jl (a
+continuum coefficient of the atmospheric-velocity case with a separate
+surface column), so the bound leaves a margin of three or more.
+"""
+const FLOAT32_FIT_TOLERANCE = 0.05
+
+"""
+The evaluation of one prepared group of `scene` in precision `T` on the CPU:
+its fit inputs `args`, state ids, affine offset flag, sizes `n` (detector
+samples), `p` (linear terms), `q` (nonlinear states) and `b` (soundings),
+and the design and analytic Jacobian callables of its window designs.
+"""
+function group_evaluation(group, scene, ::Type{T}) where T
+    args = IMAPDOAS.group_inputs(group, scene, IMAPDOAS.walk_history(T); acceptance=IMAPDOAS.DEFAULT_FIT_ACCEPTANCE)
+    ids = String[s.id for s in args.states]
+    affine = any(IMAPDOAS.requires_affine, group)
+    n, p, q, b = size(args.y, 1), length(args.linear), length(ids), size(args.y, 2)
+    designs = IMAPDOAS.window_designs(group, ids, CPU(), 1:b)
+    return (; args, ids, affine, n, p, q, b, designs,
+              design! = IMAPDOAS.group_design(designs, group, CPU(); affine_offset=affine),
+              jacobian! = IMAPDOAS.group_jacobian(designs, group, ids, CPU(); affine_offset=affine))
 end
 
 """

@@ -17,13 +17,10 @@ Float64 fits. The analytic wavelength slopes are smoothed over one node spacing
 const ANALYTIC_FIT_TOLERANCE = 0.01
 """Detector channels without a measurement in the masked dense-solver fit."""
 const MASKED_CHANNELS = (3,4,17)
-"""
-Largest state difference, in posterior σ, between Float32 and Float64 analytic
-fits with the safeguarded solver. Float32 resolves the solar stretch only to
-about 0.3σ, which moves the correlated calibration, SIF and water states by
-about 0.02σ; Float32 finite differences move them alike.
-"""
-const FLOAT32_FIT_TOLERANCE = 0.05
+# FLOAT32_FIT_TOLERANCE (fixtures.jl) bounds the Float32 fit. Float32
+# resolves the working-precision solar stretch only to about 0.3σ, which
+# moves the correlated calibration, SIF and water states by about 0.02σ;
+# Float32 finite differences move them alike.
 
 # Analytic and finite-difference Jacobians reach the same Float64 solution:
 # with the safeguarded batched solver, and on CPU with Gauss–Newton without
@@ -43,10 +40,12 @@ function check_analytic_fits(backend)
 end
 
 # A Float32 analytic fit reaches the Float64 one with the safeguarded solver.
-# Float32 resolves a solar stretch near one only to about 6e-8 (see the
-# performance guide). The plain Gauss-Newton fit follows that rounding
-# without a safeguard and may wander to the iteration limit, as Float32
-# finite differences do, so only the safeguarded fits are compared.
+# test/cuda.jl runs this check on the device; on the CPU, frozen_numbers.jl
+# compares the Float32 and Float64 fits of every fixture. Float32 resolves a
+# solar stretch near one only to about 6e-8 (see the performance guide). The
+# plain Gauss-Newton fit follows that rounding without a safeguard and may
+# wander to the iteration limit, as Float32 finite differences do, so only
+# the safeguarded fits are compared.
 function check_float32_fit(backend)
     @testset "Float32 analytic fit" begin
         analytic = only(only(retrieve(rich_window_scene()...;backend)).fits)
@@ -119,7 +118,6 @@ const EXTERNAL_SHAPE_RTOL = 1e-12
 
 @testset "Analytic and finite-difference fits" begin
     check_analytic_fits(CPU())
-    check_float32_fit(CPU())
     check_external_interpolant()
     extended_tests(check_external_interpolant_fits)
 end

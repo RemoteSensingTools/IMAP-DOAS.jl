@@ -1,0 +1,416 @@
+# Reference of test/frozen_numbers.jl (tier 1 of the regression benchmark, docs/src/regression.md).
+# Written by `julia --project=. test/tools/record_frozen_numbers.jl`; do not edit by hand.
+# `bitwise` holds the SHA-256 of every entry's bits per platform, `fingerprints` a weighted sum
+# and scale of every design and Jacobian array, `float64_fits` the Float64 fits.
+format = 2
+recorded_from = "6c787f286e"
+
+[bitwise."Julia 1.12.6, x86_64 sapphirerapids, -O1, check-bounds 1"]
+"design|AfterILS shift and log water|Float32|CatmullRomInterpolant|1" = "213ede8b9e66471ca5d69fa2a8ccbdc0df6b02f1c9c42c5af273171bfad18b32"
+"design|AfterILS shift and log water|Float32|LinearInterpolant|1" = "0b105a90745847a9005942fa51fe58810e937557f535ac40e91cbc8897188dbc"
+"design|AfterILS shift and log water|Float64|CatmullRomInterpolant|1" = "531a87f26e4e0cc224925037e884027a8fd5e60c96d5f9e58c19b9d6e407cdc5"
+"design|AfterILS shift and log water|Float64|LinearInterpolant|1" = "8897d76bb9aaf7c8db4a5d2569ca6333ffec45a2e611d1e74ff01b7e488e11e8"
+"design|AfterILS|Float32|CatmullRomInterpolant|1" = "279a6dfd74f3cd37726ab45c563c97c7439b371ad8d1fb9e050c4f3ce2967493"
+"design|AfterILS|Float32|LinearInterpolant|1" = "8aeb240ac8930f11aa58f1b1a7ccfc0517ec7631c2c82042e8a2a14c70a34e22"
+"design|AfterILS|Float64|CatmullRomInterpolant|1" = "c12b24f106df04042998382efc88c240511e3b56febe977185f9de0b5939e259"
+"design|AfterILS|Float64|LinearInterpolant|1" = "5253ee64be67fe32acece81e7f7edc24674db6615475dd28fbc2928824a90a55"
+"design|BeforeILS Chebyshev ApparentSIF|Float32|CatmullRomInterpolant|1" = "b2a7167e0307ffcd3dcada1f11c352cb9cf5504e5e72b9b42327572fc0b470b8"
+"design|BeforeILS Chebyshev ApparentSIF|Float32|LinearInterpolant|1" = "07aa8c9958b6decbaf4933a40c6c81c0eb60bd11a776170dc0361871cebdb6be"
+"design|BeforeILS Chebyshev ApparentSIF|Float64|CatmullRomInterpolant|1" = "7d8b2481e1a89123dc197234d616a40c7143767ed524d679a5dd7d7f43ca6b6e"
+"design|BeforeILS Chebyshev ApparentSIF|Float64|LinearInterpolant|1" = "a0a5023ed74b03e61abf766eaf08b09ddd3467e328cf626a55c45e2005872b09"
+"design|BeforeILS Chebyshev SurfaceSIF|Float32|CatmullRomInterpolant|1" = "36cc6b30829c51d716f299b476874c002c49e14d5b099fcb7c5d61ceb2f694c0"
+"design|BeforeILS Chebyshev SurfaceSIF|Float32|LinearInterpolant|1" = "3d70250716cc343b06b5889b781a6f3569027ea07bd527489908751577bd1934"
+"design|BeforeILS Chebyshev SurfaceSIF|Float64|CatmullRomInterpolant|1" = "9a760bd2069e9dfb64ed9d175e4c074a928149ce739b4a57d6fc55824e365a4d"
+"design|BeforeILS Chebyshev SurfaceSIF|Float64|LinearInterpolant|1" = "174b804ae76ae694eeffe40ffc1f29902fd35bec81414a3cf91c79998c394b13"
+"design|BeforeILS Legendre ApparentSIF|Float32|CatmullRomInterpolant|1" = "80ce193a82ecca0ad80b613f1ae5402030936d1c4e085aa97e3d018c8b44ab98"
+"design|BeforeILS Legendre ApparentSIF|Float32|LinearInterpolant|1" = "a78ef1c814c2a240f619198ccc1dbf0181f0cf57bebca08bf0869e9f61786295"
+"design|BeforeILS Legendre ApparentSIF|Float64|CatmullRomInterpolant|1" = "00aabae900e75e57b8fa3755e6d14a7b30d732b94a2587b8d8616ef509b59d33"
+"design|BeforeILS Legendre ApparentSIF|Float64|LinearInterpolant|1" = "8c0a7386261906b68090e558ec6ebbf259293a051205f197ca89ad3193469006"
+"design|BeforeILS Legendre SurfaceSIF|Float32|CatmullRomInterpolant|1" = "6864b9faf345310597670cf2e68b916ecaa0c9ceeafc372176346b3001eddb1d"
+"design|BeforeILS Legendre SurfaceSIF|Float32|LinearInterpolant|1" = "90a7830bf84c5714a14b803337179bc755d621cef71f9679cdafdb79f06554c8"
+"design|BeforeILS Legendre SurfaceSIF|Float64|CatmullRomInterpolant|1" = "64c0b1cfa6ea547111249cba0264e7cea57a57595ab857929ebfad157e9899f9"
+"design|BeforeILS Legendre SurfaceSIF|Float64|LinearInterpolant|1" = "f7acd937d5fb5fa431c508a4ba0e16d61444d8f48b82db2e4c5344a16a921b61"
+"design|BeforeILS Monomial ApparentSIF|Float32|CatmullRomInterpolant|1" = "c1488e64ea68ae57c60d9b8566960b868bad8f77e4f231ef6c440fff8088e9f5"
+"design|BeforeILS Monomial ApparentSIF|Float32|LinearInterpolant|1" = "c3111f14e0fa017ba4c260a974aee29781bb54bcb6859e0947e746cd1ac1b5e1"
+"design|BeforeILS Monomial ApparentSIF|Float64|CatmullRomInterpolant|1" = "043aa8f7076850e8da5ed34682d249b48b31a025b3dd25767cd1fd73582e5c87"
+"design|BeforeILS Monomial ApparentSIF|Float64|LinearInterpolant|1" = "e6d2443e8b88390c29e25b492a1f9901f2f91452a3351a0422901fd6bfb1186f"
+"design|BeforeILS Monomial SurfaceSIF|Float32|CatmullRomInterpolant|1" = "d661b1bcf0f2195e4cfe48fec3309c44e813ff44a934fe98264f1cde4488b34a"
+"design|BeforeILS Monomial SurfaceSIF|Float32|LinearInterpolant|1" = "fb4b1b02ce88c6ca44d23fa0968820312ce3090dbd5e61c7ab0b06e51405f3bc"
+"design|BeforeILS Monomial SurfaceSIF|Float64|CatmullRomInterpolant|1" = "03a1c29c3220366380d48682d864ec9a5505dd938e00fb565efe875e0b5c4744"
+"design|BeforeILS Monomial SurfaceSIF|Float64|LinearInterpolant|1" = "1b7933ac5fdb882a3887593f9b69e99dbb151a23a416ad2d8b98286476a637ee"
+"design|archived OCO subcolumns|Float32|CatmullRomInterpolant|1" = "fe698ba13f34be9c56e9c93aa84914ccaf36a017628300963153cdf582857f7d"
+"design|archived OCO subcolumns|Float32|LinearInterpolant|1" = "c1b10b8794c5130792eeef26b35531f45f5e21e63e1b78fa7061708e14099bbe"
+"design|archived OCO subcolumns|Float64|CatmullRomInterpolant|1" = "45e57a212e11bb6237372cdfec26af46ce393cae616e56016314538afe648834"
+"design|archived OCO subcolumns|Float64|LinearInterpolant|1" = "85014fa6222fe7f54375e6e7ebce61dd2554758658b6bbd1988046220ab1b50c"
+"design|atmospheric velocity with a separate surface column|Float32|CatmullRomInterpolant|1" = "3f3a53d4eafa1cb0fc388c10da0976348a7d37736f2aa9a29168568baf266d3f"
+"design|atmospheric velocity with a separate surface column|Float32|LinearInterpolant|1" = "c06b7a46bbfdee383ff9725da8c2c8341e201865abe482c3ec8cdc9b0730ac84"
+"design|atmospheric velocity with a separate surface column|Float64|CatmullRomInterpolant|1" = "058f8745fe109b89287cfe17f6e04b82a05aa8267228d4cd4ef8bef65ffeb2eb"
+"design|atmospheric velocity with a separate surface column|Float64|LinearInterpolant|1" = "52b16ce6edf6961c58088dd76ac3012541a1c4efb855dade6209b3250503392d"
+"design|detector shift with a large atmospheric velocity|Float32|CatmullRomInterpolant|1" = "3df4a50f9821a6bb84f7cba2a45285b64a35d1d2f207b2f93b6ce676fe2f4aa5"
+"design|detector shift with a large atmospheric velocity|Float32|LinearInterpolant|1" = "a81ea11434bf5a93c54ce162d3a74ef4065f23e39c505b75532147574db67406"
+"design|detector shift with a large atmospheric velocity|Float64|CatmullRomInterpolant|1" = "85590f9d50fcfd19756bc89c073b6cc481b71d81f1c7c30c0e2b2b357ae066ad"
+"design|detector shift with a large atmospheric velocity|Float64|LinearInterpolant|1" = "d462673ec02f8308817524e345227dedbd9b34472abd6920a8346742085fef58"
+"design|log radiance with relative SIF|Float32|CatmullRomInterpolant|1" = "2c69965c8b899832247d73f1b22d2960961d7ac407b5fe62d8c4525e74bf8af4"
+"design|log radiance with relative SIF|Float32|LinearInterpolant|1" = "9e66771b44484922fa0455161f19429d25138826f7eb36427737014b216c4ea8"
+"design|log radiance with relative SIF|Float64|CatmullRomInterpolant|1" = "4e736c9f0dce618a86340c5e587b9a460bcb08344438b3e551fa5421004fb8f4"
+"design|log radiance with relative SIF|Float64|LinearInterpolant|1" = "21ac0e087d0bc938395af1e0dbf031b7d7d87744d76b730263763b7f6468000a"
+"design|no emission, detector offset, state kind defined outside IMAPDOAS|Float32|CatmullRomInterpolant|1" = "ba4be7d1542dc8386edba4986192872f2ee9dee73c961b9eb9d15d38889ae33f"
+"design|no emission, detector offset, state kind defined outside IMAPDOAS|Float32|LinearInterpolant|1" = "6f7f693a27b017aec6587e21a32cf39326c4ba0306e51e14f8eb4100e5638414"
+"design|no emission, detector offset, state kind defined outside IMAPDOAS|Float64|CatmullRomInterpolant|1" = "709b2b44efa79db928632535b0c92b0ab4ec1be4088d21e52767a0eab30813c4"
+"design|no emission, detector offset, state kind defined outside IMAPDOAS|Float64|LinearInterpolant|1" = "e2da85d483c76d823de5b2b1f00f8bba7d429ecf7364b912e92de24e46914acd"
+"design|profile modes and log scale|Float32|CatmullRomInterpolant|1" = "9b073d774d726ce55fd3f22a8878c3fe93260ffc7fa93a165c31ab2369695f4d"
+"design|profile modes and log scale|Float32|LinearInterpolant|1" = "9b073d774d726ce55fd3f22a8878c3fe93260ffc7fa93a165c31ab2369695f4d"
+"design|profile modes and log scale|Float64|CatmullRomInterpolant|1" = "293c7ede51e090e6a76a4a43cf4b3bc83369ea920c04ee3b0d4155e7b175628a"
+"design|profile modes and log scale|Float64|LinearInterpolant|1" = "293c7ede51e090e6a76a4a43cf4b3bc83369ea920c04ee3b0d4155e7b175628a"
+"design|reflector inside the atmosphere, curved layer depths|Float32|CatmullRomInterpolant|1" = "78638d467abed09231b215385c7baaf43df9dd1db10ca772b3535757b9ca8580"
+"design|reflector inside the atmosphere, curved layer depths|Float32|LinearInterpolant|1" = "cc5d36a6dc019fcce867cbcc20f33fcd6aed6f88b775d70e22059c689204f030"
+"design|reflector inside the atmosphere, curved layer depths|Float64|CatmullRomInterpolant|1" = "1de3ab4818acfe7bfdf901b6b51acfffa9b90afa8e63c5ab870e8394d832d579"
+"design|reflector inside the atmosphere, curved layer depths|Float64|LinearInterpolant|1" = "e47b362cd811ae35c68e3e1a87b7d0dd16fa04ff80d36123b5a6245f1b1422b9"
+"design|reflector, potassium width, solar velocity|Float32|CatmullRomInterpolant|1" = "6ccf0271487edeef5cd23cfad092af8d9d7da594b51ea931d475fce0c25a2dc5"
+"design|reflector, potassium width, solar velocity|Float32|LinearInterpolant|1" = "8d8917fbf188fcfcb35c97e00b0debba93dd0f4ac0f57bfa1b1cb768356834df"
+"design|reflector, potassium width, solar velocity|Float64|CatmullRomInterpolant|1" = "1a69fbe9e78c262fb1ed27af7c6557fc67b0eefa62508f0383999d0d582611ae"
+"design|reflector, potassium width, solar velocity|Float64|LinearInterpolant|1" = "3b1791a193e304f3a6d94566ab9862a90f9fb77b1024bd2549677ea287463750"
+"fit|AfterILS shift and log water|Float32" = "7b27eecd76bc7b30fd7ffeb85e05be8b0fe31c92b850bcd9c0c76d66857f7a06"
+"fit|AfterILS shift and log water|Float64" = "532a27a1bb613cc758d836cea1e56656fb61e12585653cb475a0cf52bd13b571"
+"fit|AfterILS|Float32" = "f016493d570f33e4eda23125f905596275ea72a8e313157b739199a341b1b377"
+"fit|AfterILS|Float64" = "2f64cf9920099f2e73b2435e02d7a22c5ee99d836483ef557bc4820a27139245"
+"fit|BeforeILS Chebyshev ApparentSIF|Float32" = "399e9e5371a634a0605143acfa9f461d9df3181075200a428717d5765a3a0f1d"
+"fit|BeforeILS Chebyshev ApparentSIF|Float64" = "64d9ce62752b03f316f4b451ab499bfa2ecf6fb477d0c039caac7c07440ec226"
+"fit|BeforeILS Chebyshev SurfaceSIF|Float32" = "72e01fb3d065b938830c7b1e386570e1da29cadb016397bbfc8d9049f4ffed1b"
+"fit|BeforeILS Chebyshev SurfaceSIF|Float64" = "9eaafe454032c056b53f577c7e505295b8ba73bdad1d2ddd27fe01906c74c0e5"
+"fit|BeforeILS Legendre ApparentSIF|Float32" = "721399f486e1ce438f223310c1f1086a8549fa9e24aceafacb834e371dd8f082"
+"fit|BeforeILS Legendre ApparentSIF|Float64" = "c24a72736937cc6703131ee2f4b8d403fe3d5617df7673574869f0a665cb4a38"
+"fit|BeforeILS Legendre SurfaceSIF|Float32" = "726037a1642fff8763a17e69833d5628d0a5b56782947aecca9cf465f0f20665"
+"fit|BeforeILS Legendre SurfaceSIF|Float64" = "c09836bad27d1364161f6f30caed14a1bee76b6729a04d4cb5371bf29a9dd604"
+"fit|BeforeILS Monomial ApparentSIF|Float32" = "074c8d6687a5c8d1faf3845d356f2a12498eeb35ee94a76c5aa21d7302f38321"
+"fit|BeforeILS Monomial ApparentSIF|Float64" = "c465c0bec4b5f6ca3c413f267287112269866670d1766180f020efd70c090f7f"
+"fit|BeforeILS Monomial SurfaceSIF|Float32" = "e51b2a2376fdfe30a7e075688a1b3be9b157a13c289bdcf184e65a8dd56be5e2"
+"fit|BeforeILS Monomial SurfaceSIF|Float64" = "4e33def00566106cf8c639b68d3fd2067bbeda732a5bff6093d84e75214cefcc"
+"fit|archived OCO subcolumns|Float32" = "ff5fa78c0fd392c497bfe6ac6501955073dc76fe0fb38a1b7de058de1f6c089a"
+"fit|archived OCO subcolumns|Float64" = "71c5dd83c8cf534ca353798d30774e02ccf237fcf4a81ee0216b301d3bffe4fa"
+"fit|atmospheric velocity with a separate surface column|Float32" = "500ac348bdbad5b859678033681f660c23967bb908a208e5731d60551bf21590"
+"fit|atmospheric velocity with a separate surface column|Float64" = "a73405d8760d6429919958b5ac7caba2673d0db88e89399603493cae48e0f4c5"
+"fit|detector shift with a large atmospheric velocity|Float32" = "813a139bb14702a07f38e9fad4bb005772fb665471fcdbf17405d9adf8d924f7"
+"fit|detector shift with a large atmospheric velocity|Float64" = "d1869400cd723bb30b9e45fcbdf506ade3039727043367b04b16188bfef10943"
+"fit|log radiance with relative SIF|Float32" = "1b4ae559c1f0875fe7b9925b0f174db1a602fec83dfb78eee193ea440b618d00"
+"fit|log radiance with relative SIF|Float64" = "abef4adf0a96e7e3017a34128b4e02f600ad0da46f0ac39f73219b78fbb634b3"
+"fit|no emission, detector offset, state kind defined outside IMAPDOAS|Float32" = "8d2bb819a82c930e0d6418bf70dfaa15ad71670a2e0c15f32092730d69b8adae"
+"fit|no emission, detector offset, state kind defined outside IMAPDOAS|Float64" = "9fc97d67dd819e04594a6a2dad32b5c920300320a059e3a37b481a16f17f5db6"
+"fit|profile modes and log scale|Float32" = "d2900bc6dcc0062111f9c8c63f225676cec36a969c6bf07732f4cd2f7818a5a3"
+"fit|profile modes and log scale|Float64" = "9fafa430c546be2463f08cad9efb1e223a0a88368fb41dea094bc343a6d6962b"
+"fit|reflector inside the atmosphere, curved layer depths|Float32" = "4a8d4e40ef0bcf64882a6f1b65faa883cbea78bdf8eea77fafab697004e8748b"
+"fit|reflector inside the atmosphere, curved layer depths|Float64" = "6dea042e7a342770c0eb87d11b839347679ffe5fb9e59e5358596625e665d931"
+"fit|reflector, potassium width, solar velocity|Float32" = "c0a8359b72b6d2865d4aec0d8a764158c909f9473c336011369dab1c1635ca01"
+"fit|reflector, potassium width, solar velocity|Float64" = "f7957c173e6fb6c2f4d20ad37bf84698c15054838a8e3123b8a4d0cbdd98377e"
+"stacked|effective_surface_scenes|Float32|CatmullRomInterpolant" = "ef658fc30ecd57847151faa1c0ff76e8e60216c9c973c300ef88c23d68b92157"
+"stacked|effective_surface_scenes|Float32|LinearInterpolant" = "250de77f3610ec6e8410b7ef2487fec96f706aa4ce8edebbdbcfb68d0fda1a4a"
+"stacked|effective_surface_scenes|Float64|CatmullRomInterpolant" = "f8130d28ca5381c703831c0748f57b18ade19746c71db8011ec8e0b899bcc5a2"
+"stacked|effective_surface_scenes|Float64|LinearInterpolant" = "c80d98eaa1c9f9595dacf6970783312c381547ef13fc832f600d3cadd70ddbb9"
+"stacked|stacked_scenes|Float32|CatmullRomInterpolant" = "5bf5c207456b542aa5ca8b70fdce6b79ec50e350274763aec8f08ca097561392"
+"stacked|stacked_scenes|Float32|LinearInterpolant" = "06490245e9b9985cf573a52aa52992b00b6cc78ca974891395671a2b9a705d59"
+"stacked|stacked_scenes|Float64|CatmullRomInterpolant" = "78e847f6d8558aac7f92d18a4ccb51199928f1fb5d32a254669d946c80cdd239"
+"stacked|stacked_scenes|Float64|LinearInterpolant" = "0c3f413ded5b588d32a3ba8184a8949ba8f710cb5f00362ee038780292f2be21"
+
+[bitwise."Julia 1.12.6, x86_64 sapphirerapids, -O2, check-bounds 1"]
+"design|AfterILS shift and log water|Float32|CatmullRomInterpolant|1" = "3a023e866ad0c70d77fc94a012471be635422cf619b30c826e30ea0777b4d611"
+"design|AfterILS shift and log water|Float32|LinearInterpolant|1" = "86a2372e98b483ce6052e30e1ef318db874d0cbec9931d17157845acd21a476a"
+"design|AfterILS shift and log water|Float64|CatmullRomInterpolant|1" = "e08c248e2f592afacac861877b9c6da05d80e42126dea58cf6124417edee480e"
+"design|AfterILS shift and log water|Float64|LinearInterpolant|1" = "c86ce4fdfa2c39b73179bced095c6392f965c3a23b9922c8b2cdc01f4b909f1a"
+"design|AfterILS|Float32|CatmullRomInterpolant|1" = "be45041e5e9b0c4a1653bf30fa78724f0eb6fb49fd3ae31a8e131f8d992e9269"
+"design|AfterILS|Float32|LinearInterpolant|1" = "c8ad4287b6c548c98974034fb1e6659c197eeb390bd565500727ad054d652a9e"
+"design|AfterILS|Float64|CatmullRomInterpolant|1" = "7cc2102b1f19826ae78736f815671899c22fe35b5eaabd62b7e5bf3947bb7d35"
+"design|AfterILS|Float64|LinearInterpolant|1" = "068d4ee62d2af00e0e392d125934a942828fe0ff8739f3070bc4473755bb44a2"
+"design|BeforeILS Chebyshev ApparentSIF|Float32|CatmullRomInterpolant|1" = "657b2595f02764a8d8bdff11d5f986d0f9ad9d657effc80328e0dfce4119ac8e"
+"design|BeforeILS Chebyshev ApparentSIF|Float32|LinearInterpolant|1" = "5eed1b506985264c8f45e5938dcb68a9f29fcbc456ab7ff1a0088224b4ceffc1"
+"design|BeforeILS Chebyshev ApparentSIF|Float64|CatmullRomInterpolant|1" = "3f8ffaf2783ee375308aff0f613aed34acc1175120697789041bc57130ab8e13"
+"design|BeforeILS Chebyshev ApparentSIF|Float64|LinearInterpolant|1" = "86ac6cd8e613e621fd06430ed5fb7c25dd72febe8688f0346a898af768dcc433"
+"design|BeforeILS Chebyshev SurfaceSIF|Float32|CatmullRomInterpolant|1" = "f3cdd105914509b12fa2e9fd5cf9c3852da6ef22cf9c4bd205e3065ece006fd7"
+"design|BeforeILS Chebyshev SurfaceSIF|Float32|LinearInterpolant|1" = "6e093474a751bfd56a040b14404a20fad415eb318faf93a2bcee028e836acd06"
+"design|BeforeILS Chebyshev SurfaceSIF|Float64|CatmullRomInterpolant|1" = "276f339926738fe3ffa52e92024679617b39c5b06d3cb895c6126ae44a7a65ad"
+"design|BeforeILS Chebyshev SurfaceSIF|Float64|LinearInterpolant|1" = "e3d1e7b71daff5a5a71db436bcfa74e927fdf4fa740cd78c9e031f7f0e097450"
+"design|BeforeILS Legendre ApparentSIF|Float32|CatmullRomInterpolant|1" = "f7976f3487b9aa673680e91679ae47baf175d5cc3379a51047acaa4813d3fc5c"
+"design|BeforeILS Legendre ApparentSIF|Float32|LinearInterpolant|1" = "43e5a2dd5d69c5f9db00316b7b6f4e45c57733d1bcb461dc2d3ec0a1feb5a16e"
+"design|BeforeILS Legendre ApparentSIF|Float64|CatmullRomInterpolant|1" = "8407a7a86f134f1d3bd91363c6cfd3423a7a9bd7f5769fb8a4a995d615399e22"
+"design|BeforeILS Legendre ApparentSIF|Float64|LinearInterpolant|1" = "1db0bbc67b33e34af2111353b6f1495c86b2f8c2c98824f167b9d88f672d5194"
+"design|BeforeILS Legendre SurfaceSIF|Float32|CatmullRomInterpolant|1" = "b1bdf8dcd01ad889e523a41f654fbae9dafeefb612705595bb7595dbfb50ea9d"
+"design|BeforeILS Legendre SurfaceSIF|Float32|LinearInterpolant|1" = "f640f79b8daf55c01f289b8ba7cc2561e394cf0ff73915be622d86b147bb8ac4"
+"design|BeforeILS Legendre SurfaceSIF|Float64|CatmullRomInterpolant|1" = "7e40a42d27659c69303fb289f38e403ae43c6b24c2fba3422518c0247ae7aff1"
+"design|BeforeILS Legendre SurfaceSIF|Float64|LinearInterpolant|1" = "eea81147b5f8d8b791e9b80f77651e4b3a84dd664813ec6a4c3763d00eb8cb04"
+"design|BeforeILS Monomial ApparentSIF|Float32|CatmullRomInterpolant|1" = "6f09fd6ca139410b3913dd9cf88d8aab50fa6b09798c10813236e4109b2c530f"
+"design|BeforeILS Monomial ApparentSIF|Float32|LinearInterpolant|1" = "669485847dbfb898ae895c93eaa9dde0f62d128aa4d25094e449555317941a9d"
+"design|BeforeILS Monomial ApparentSIF|Float64|CatmullRomInterpolant|1" = "9e5f0cd3b295c2285f6e7489c58073106c37aedd016a4ded221b047be7e393a7"
+"design|BeforeILS Monomial ApparentSIF|Float64|LinearInterpolant|1" = "032e64a9fba3bb0ceb9401178c2e8dd4a7a4f396550d42a945692b47e4d49699"
+"design|BeforeILS Monomial SurfaceSIF|Float32|CatmullRomInterpolant|1" = "c22d92050d366a5594391b2bef390b79904ad90f0be53afe43f9fb32812b6b25"
+"design|BeforeILS Monomial SurfaceSIF|Float32|LinearInterpolant|1" = "0f407273071aed3f4c09e3abc9e464d29649286c3ed9149521e23b481b012689"
+"design|BeforeILS Monomial SurfaceSIF|Float64|CatmullRomInterpolant|1" = "57f2bb5a778046246862d0b9e6ce64be51ff0294a98123c424884973e6623069"
+"design|BeforeILS Monomial SurfaceSIF|Float64|LinearInterpolant|1" = "1f95db7436dea420e87f164ff4dfe0725e87c0d58199a83b23d5168d5469427b"
+"design|archived OCO subcolumns|Float32|CatmullRomInterpolant|1" = "ce6e5b4ba64d2517927bb7497be8bf85de72b94ed3797731372a46a12efa40f6"
+"design|archived OCO subcolumns|Float32|LinearInterpolant|1" = "a2a660859dd413d853f191f1e6dae4d2aa4a7cfd171c83ec1cfb754d93efe36f"
+"design|archived OCO subcolumns|Float64|CatmullRomInterpolant|1" = "4183e33adf7b48d7581aee6aff4fb91548dbd00f0026479823aeee45e207fea4"
+"design|archived OCO subcolumns|Float64|LinearInterpolant|1" = "a2228eeb430c37821116dbfd8e8f83260d83fa2ba0f6a4945dfd0790fd64b030"
+"design|atmospheric velocity with a separate surface column|Float32|CatmullRomInterpolant|1" = "47e51f78c5443f08e8905eb4b1135f72821087ffd5a050b1742792131af7f433"
+"design|atmospheric velocity with a separate surface column|Float32|LinearInterpolant|1" = "aae8f6b0153039d4ee6ee0b193e63d0a7cbb0cbe12ae12de83224125a7ef8994"
+"design|atmospheric velocity with a separate surface column|Float64|CatmullRomInterpolant|1" = "1db131327f98051f6f309334f546234f59c0950e821b0952dc0b48da804a5768"
+"design|atmospheric velocity with a separate surface column|Float64|LinearInterpolant|1" = "f6fed60d5fe0b288608e11f8cbc2653af77f66ebf202617451f0d45a31057fe3"
+"design|detector shift with a large atmospheric velocity|Float32|CatmullRomInterpolant|1" = "2b43aef646f4694818a5c8e7a55f79b75f71db498d1bc762ee10311df270778d"
+"design|detector shift with a large atmospheric velocity|Float32|LinearInterpolant|1" = "41c0bc35c7318a97599d78b41fccd880ce92efafd7dfa7528c9d288e53c025dd"
+"design|detector shift with a large atmospheric velocity|Float64|CatmullRomInterpolant|1" = "54965ac70676dec0e7a08d3fc5a9bedfe3a567c8cb95c78b3b07cfc6cd15e20c"
+"design|detector shift with a large atmospheric velocity|Float64|LinearInterpolant|1" = "507c9527c7ea0fd7e90411b4343a2333e0f5210e2a65f9a12fe6394741184b78"
+"design|log radiance with relative SIF|Float32|CatmullRomInterpolant|1" = "2c69965c8b899832247d73f1b22d2960961d7ac407b5fe62d8c4525e74bf8af4"
+"design|log radiance with relative SIF|Float32|LinearInterpolant|1" = "9e66771b44484922fa0455161f19429d25138826f7eb36427737014b216c4ea8"
+"design|log radiance with relative SIF|Float64|CatmullRomInterpolant|1" = "4e736c9f0dce618a86340c5e587b9a460bcb08344438b3e551fa5421004fb8f4"
+"design|log radiance with relative SIF|Float64|LinearInterpolant|1" = "21ac0e087d0bc938395af1e0dbf031b7d7d87744d76b730263763b7f6468000a"
+"design|no emission, detector offset, state kind defined outside IMAPDOAS|Float32|CatmullRomInterpolant|1" = "bce782ddaf779389217cc66ca5967b8b472bfeefc776b961e51235988b26ca91"
+"design|no emission, detector offset, state kind defined outside IMAPDOAS|Float32|LinearInterpolant|1" = "3f70fc084f6ba83128107840763d68c41738e155df17d4a39b71ea1af239f61e"
+"design|no emission, detector offset, state kind defined outside IMAPDOAS|Float64|CatmullRomInterpolant|1" = "71351e117add706fe4d8ababd0d835c7702319cd7a423529e9c5b8d705e94b15"
+"design|no emission, detector offset, state kind defined outside IMAPDOAS|Float64|LinearInterpolant|1" = "963c4b5b1c1c886ff83a12e45687e789a3586f82c96969413d911ac89328f934"
+"design|profile modes and log scale|Float32|CatmullRomInterpolant|1" = "9b073d774d726ce55fd3f22a8878c3fe93260ffc7fa93a165c31ab2369695f4d"
+"design|profile modes and log scale|Float32|LinearInterpolant|1" = "9b073d774d726ce55fd3f22a8878c3fe93260ffc7fa93a165c31ab2369695f4d"
+"design|profile modes and log scale|Float64|CatmullRomInterpolant|1" = "6827e65a100a8bbf7a730f5af86d7b4e1f6e16f2f37c252558211f46fe813757"
+"design|profile modes and log scale|Float64|LinearInterpolant|1" = "6827e65a100a8bbf7a730f5af86d7b4e1f6e16f2f37c252558211f46fe813757"
+"design|reflector inside the atmosphere, curved layer depths|Float32|CatmullRomInterpolant|1" = "a8689006994d6ef889635437fec71e2db93ce97b9609d8b2f65cfca6f70f8d98"
+"design|reflector inside the atmosphere, curved layer depths|Float32|LinearInterpolant|1" = "b0f1fb2ab08993a19f8791c14077ddcccfde173893fd14b866ef5688e3ca1b91"
+"design|reflector inside the atmosphere, curved layer depths|Float64|CatmullRomInterpolant|1" = "9bb4220bb7dd4679e24e0e5ea6d99286267fff77986e932a6e751230f09c3bef"
+"design|reflector inside the atmosphere, curved layer depths|Float64|LinearInterpolant|1" = "5eda0de9c7851f1fbabd2fe4bc064c6da7c8aca2064b1f665436f7d127f016aa"
+"design|reflector, potassium width, solar velocity|Float32|CatmullRomInterpolant|1" = "f726ed388363a387c52ab6094f5f98d4cb13e5ee5d1d5ed23528eba0881ea969"
+"design|reflector, potassium width, solar velocity|Float32|LinearInterpolant|1" = "bd9b3f6dfd9d03e4673bce66e9eb793b66b383ec4b459009bb599dea41ea2994"
+"design|reflector, potassium width, solar velocity|Float64|CatmullRomInterpolant|1" = "33813016433152f96024e9f6c8134bde824ccdcc4d889a81593d14192062be78"
+"design|reflector, potassium width, solar velocity|Float64|LinearInterpolant|1" = "a9fa47102c6f0bc2835227b8c4ba32774da85d1b92e7e8e0080ad27bab009c40"
+"fit|AfterILS shift and log water|Float32" = "3967226336b3b096482b0cdae794cbcaa6261f306d9f465d55460b026e43035d"
+"fit|AfterILS shift and log water|Float64" = "b40c197da7b3b17eab009af3782894e1ac8edbb66f284b8632ffba5a786a9fa5"
+"fit|AfterILS|Float32" = "bca763f75efea1c037ffc2231694fdfecfcba45ddc1f668e9e594d6cc65444ca"
+"fit|AfterILS|Float64" = "b64a16a9eb0df12f39f70c94f69d2cafdb52cf8194914489db55130cfd3dc614"
+"fit|BeforeILS Chebyshev ApparentSIF|Float32" = "f71beb86dc2440831a7a1cfbd1074f86b9ac0bdcecc13fd8f729a6bb5010aa79"
+"fit|BeforeILS Chebyshev ApparentSIF|Float64" = "340b376e38815023d5e50bd2ccb8ef3886208a7f6d600584010855ee52f5b2ed"
+"fit|BeforeILS Chebyshev SurfaceSIF|Float32" = "b5a4a42d873a723efcfbadc9abd735211e2f5eb64355fea9beb83f2e660e395b"
+"fit|BeforeILS Chebyshev SurfaceSIF|Float64" = "954f43fe48d76d8fb4c4560f4ec6010eb097a1dbab4ab98624053b9cedaf2113"
+"fit|BeforeILS Legendre ApparentSIF|Float32" = "d27baf73c24b14462a060c32492233db28a2cfda2f7cc2ef49c43797bd596310"
+"fit|BeforeILS Legendre ApparentSIF|Float64" = "6900d9c5f81fb7db20b3b3e43738bdfb67a495f1ceda70f2a60794e2e29d4e6a"
+"fit|BeforeILS Legendre SurfaceSIF|Float32" = "a1417ccb09b782381971f9a2843dfb918ccd3440d7837447a4e9e1e64d49006b"
+"fit|BeforeILS Legendre SurfaceSIF|Float64" = "b0eefe49868cab83848cb27bce4f72f186032e9bc5c87f234fc75e2f6699683c"
+"fit|BeforeILS Monomial ApparentSIF|Float32" = "8dae0b69951afd79c10fce83c7ebaae8b9934a3ffd5ac8ae57422d94911abdf1"
+"fit|BeforeILS Monomial ApparentSIF|Float64" = "7e24e431b50b8d6e9832cf44e78862340aac6f1e0b66087741db4b2c7099948d"
+"fit|BeforeILS Monomial SurfaceSIF|Float32" = "b797faf99347b0ff2100623200df6ef55251c0bf542a9e1954f5e981003e3b6b"
+"fit|BeforeILS Monomial SurfaceSIF|Float64" = "76625e4536edb709ab06ae9a0b1e39f14c6204f2e44022955d743b099cb3e84f"
+"fit|archived OCO subcolumns|Float32" = "38214f409db852d2873b2754c657f4a668bc394084ad1fe3b606d11332c38fb3"
+"fit|archived OCO subcolumns|Float64" = "a77f45204912f7c87340f327dbd474723eca293c83e2316896f214901b6d2623"
+"fit|atmospheric velocity with a separate surface column|Float32" = "ff3a0ced0e241274ef5702d2f07df0597265aa436bf921b6eebee462d4b7fdc3"
+"fit|atmospheric velocity with a separate surface column|Float64" = "4691a86228eeef357dd3ae591854ac07bf4f96a86197b378ceacde892736f27b"
+"fit|detector shift with a large atmospheric velocity|Float32" = "45f85a962b2e61be9f58130f16a71b7aba43d5ebe67d73ae8f938000882af36d"
+"fit|detector shift with a large atmospheric velocity|Float64" = "342d47675218de5111888a6984ad3250fe46e1670e8bc956f2a60afb687d7599"
+"fit|log radiance with relative SIF|Float32" = "1b4ae559c1f0875fe7b9925b0f174db1a602fec83dfb78eee193ea440b618d00"
+"fit|log radiance with relative SIF|Float64" = "abef4adf0a96e7e3017a34128b4e02f600ad0da46f0ac39f73219b78fbb634b3"
+"fit|no emission, detector offset, state kind defined outside IMAPDOAS|Float32" = "d4589332392f92e116401d6bf2d5775f62ddea8d1eb40c9d1fbe214ce93e20a0"
+"fit|no emission, detector offset, state kind defined outside IMAPDOAS|Float64" = "0568695c119b44d220081cab6b6d02c018e3f00dbf8f393c5e749f8f0741a334"
+"fit|profile modes and log scale|Float32" = "9be50d9c66459fff79b2dcddbf15019cdc596bf86928eb8609586be3e974ed7f"
+"fit|profile modes and log scale|Float64" = "a42c8e5d7d49f55bd087ecdddb767bc2af21e46d284225e74f3245e765b7ef40"
+"fit|reflector inside the atmosphere, curved layer depths|Float32" = "48c693c3f32e167ac0c86fb426ec0674039e02f8aaec60cb1a70f2ab9916e496"
+"fit|reflector inside the atmosphere, curved layer depths|Float64" = "cae9fbd36c41433c24016bf2bfe6f1c01a74554b42ca597d5da313e02c926236"
+"fit|reflector, potassium width, solar velocity|Float32" = "9342ed34fafacbe7ba55b77fed7fa1c150b240331bf7aba70f7b4efbc564f95e"
+"fit|reflector, potassium width, solar velocity|Float64" = "8c68160f15c3bf59f2368f5750a20c8188fa97507175be2e2f58f3229c8c87cd"
+"stacked|effective_surface_scenes|Float32|CatmullRomInterpolant" = "262db5cdac6606bb8e604a1d4bfec813cdcabcac944c6975785c7407b7ff6f63"
+"stacked|effective_surface_scenes|Float32|LinearInterpolant" = "7c82e6a7db52c23cfc2436936caf0df3e0cdd6932814a93efb513794b5d72772"
+"stacked|effective_surface_scenes|Float64|CatmullRomInterpolant" = "53a1e16093999bc471906e115315969ed62920ce53bafdb5b7d233fad78bc285"
+"stacked|effective_surface_scenes|Float64|LinearInterpolant" = "bf0ac8f691c2426fa5cfe88a3697ee3ed8016c3679026e9e77542228f2ffd68a"
+"stacked|stacked_scenes|Float32|CatmullRomInterpolant" = "a8930bce60ba9f3192ab1ce40287d0e992f872491614e5f178e7e958fa3ee2d8"
+"stacked|stacked_scenes|Float32|LinearInterpolant" = "52729d027968145e13cf66110da49cce24d905359fc95cf1387fc44bce3e9077"
+"stacked|stacked_scenes|Float64|CatmullRomInterpolant" = "2acd211b9036a8c6a117dcaffa484e698d8a83b3cb98c5623affaee65d95fc08"
+"stacked|stacked_scenes|Float64|LinearInterpolant" = "ddcfe0724dfb9814f1f25e9bc8163d67b2b3033306ba9a319c770709665e6251"
+
+[fingerprints]
+"design|AfterILS shift and log water|Float32|CatmullRomInterpolant|1" = [[137.71047635487386, 165.28494636956773], [137.71047635487386, 165.28494636956773], [-1.1560668927370876, 1.3055691418621596]]
+"design|AfterILS shift and log water|Float32|LinearInterpolant|1" = [[137.71045847489668, 165.28492342142565], [137.71045847489668, 165.28492342142565], [-1.1560813876054008, 1.3055742363872518]]
+"design|AfterILS shift and log water|Float64|CatmullRomInterpolant|1" = [[137.71047036449536, 165.28493920679983], [137.71047036449536, 165.28493920679983], [-1.15606675026601, 1.305568944569247]]
+"design|AfterILS shift and log water|Float64|LinearInterpolant|1" = [[137.71045185003666, 165.28491534881363], [137.71045185003666, 165.28491534881363], [-1.1560812781679985, 1.3055740912632725]]
+"design|AfterILS|Float32|CatmullRomInterpolant|1" = [[176.05811592469902, 252.29800294991085], [176.05811592469902, 252.29800294991085], [1341.6849538412134, 72907.22411597136]]
+"design|AfterILS|Float32|LinearInterpolant|1" = [[176.0579317769729, 252.29757396242204], [176.0579317769729, 252.29757396242204], [1341.4919474765131, 72905.74181342687]]
+"design|AfterILS|Float64|CatmullRomInterpolant|1" = [[176.05811843304315, 252.29800696679564], [176.05811843304315, 252.29800696679564], [1341.4353605711615, 72906.97710646088]]
+"design|AfterILS|Float64|LinearInterpolant|1" = [[176.057932230367, 252.29757520890792], [176.057932230367, 252.29757520890792], [1341.2872998484768, 72905.62788326808]]
+"design|BeforeILS Chebyshev ApparentSIF|Float32|CatmullRomInterpolant|1" = [[147.71282950272087, 275.33159635526494], [147.71282950272087, 275.33159635526494], [1346.2773829497214, 65414.953400051796]]
+"design|BeforeILS Chebyshev ApparentSIF|Float32|LinearInterpolant|1" = [[147.71279767275985, 275.33115833967094], [147.71279767275985, 275.33115833967094], [1346.1504352540135, 65413.59431562585]]
+"design|BeforeILS Chebyshev ApparentSIF|Float64|CatmullRomInterpolant|1" = [[147.7128316786284, 275.33160045606], [147.7128316786284, 275.33160045606], [1346.0349426460941, 65414.713985970244]]
+"design|BeforeILS Chebyshev ApparentSIF|Float64|LinearInterpolant|1" = [[147.7128006322054, 275.3311606715343], [147.7128006322054, 275.3311606715343], [1345.950734199407, 65413.476426002424]]
+"design|BeforeILS Chebyshev SurfaceSIF|Float32|CatmullRomInterpolant|1" = [[145.6515077918865, 273.27027464443074], [145.6515077918865, 273.27027464443074], [1346.2568292762066, 65414.97496096644]]
+"design|BeforeILS Chebyshev SurfaceSIF|Float32|LinearInterpolant|1" = [[145.65140977094975, 273.2697704378608], [145.65140977094975, 273.2697704378608], [1346.1298806173415, 65413.615877189586]]
+"design|BeforeILS Chebyshev SurfaceSIF|Float64|CatmullRomInterpolant|1" = [[145.6515104625455, 273.2702792399771], [145.6515104625455, 273.2702792399771], [1346.0143888701862, 65414.73554697773]]
+"design|BeforeILS Chebyshev SurfaceSIF|Float64|LinearInterpolant|1" = [[145.65141199703288, 273.26977203636176], [145.65141199703288, 273.26977203636176], [1345.9301795062179, 65413.497987622926]]
+"design|BeforeILS Legendre ApparentSIF|Float32|CatmullRomInterpolant|1" = [[178.22619921311338, 254.44358887466257], [178.22619921311338, 254.44358887466257], [1291.6032980170244, 73065.42616552008]]
+"design|BeforeILS Legendre ApparentSIF|Float32|LinearInterpolant|1" = [[178.22608274384777, 254.4432248366095], [178.22608274384777, 254.4432248366095], [1291.415165055602, 73063.93726943692]]
+"design|BeforeILS Legendre ApparentSIF|Float64|CatmullRomInterpolant|1" = [[178.22620143309396, 254.443592685228], [178.22620143309396, 254.443592685228], [1291.352301881866, 73065.18031618405]]
+"design|BeforeILS Legendre ApparentSIF|Float64|LinearInterpolant|1" = [[178.2260851265311, 254.44322752159687], [178.2260851265311, 254.44322752159687], [1291.207478098759, 73063.81886673329]]
+"design|BeforeILS Legendre SurfaceSIF|Float32|CatmullRomInterpolant|1" = [[176.16487750227904, 252.38226716382806], [176.16487750227904, 252.38226716382806], [1291.5827441891238, 73065.44773963475]]
+"design|BeforeILS Legendre SurfaceSIF|Float32|LinearInterpolant|1" = [[176.1646948420377, 252.3818369347993], [176.1646948420377, 252.3818369347993], [1291.3946105548869, 73063.95884390682]]
+"design|BeforeILS Legendre SurfaceSIF|Float64|CatmullRomInterpolant|1" = [[176.16488021701105, 252.38227146914505], [176.16488021701105, 252.38227146914505], [1291.3317481059628, 73065.20189024377]]
+"design|BeforeILS Legendre SurfaceSIF|Float64|LinearInterpolant|1" = [[176.1646964913586, 252.3818388864243], [176.1646964913586, 252.3818388864243], [1291.1869234055687, 73063.84044139556]]
+"design|BeforeILS Monomial ApparentSIF|Float32|CatmullRomInterpolant|1" = [[208.7395696500169, 249.48166506150585], [208.7395696500169, 249.48166506150585], [1236.926878362293, 80715.90039933455]]
+"design|BeforeILS Monomial ApparentSIF|Float32|LinearInterpolant|1" = [[208.73936766523605, 249.48130051229168], [208.73936766523605, 249.48130051229168], [1236.675466822069, 80714.2751125759]]
+"design|BeforeILS Monomial ApparentSIF|Float64|CatmullRomInterpolant|1" = [[208.73957118755933, 249.4816686141088], [208.73957118755933, 249.4816686141088], [1236.6696611176346, 80715.64964322963]]
+"design|BeforeILS Monomial ApparentSIF|Float64|LinearInterpolant|1" = [[208.73936962085676, 249.48130402013666], [208.73936962085676, 249.48130402013666], [1236.4642219981247, 80714.16430712797]]
+"design|BeforeILS Monomial SurfaceSIF|Float32|CatmullRomInterpolant|1" = [[206.6782479391825, 247.4203433506714], [206.6782479391825, 247.4203433506714], [1236.9063246108835, 80715.92197660547]]
+"design|BeforeILS Monomial SurfaceSIF|Float32|LinearInterpolant|1" = [[206.6779797634259, 247.41991261048153], [206.6779797634259, 247.41991261048153], [1236.6549122347228, 80714.29669036577]]
+"design|BeforeILS Monomial SurfaceSIF|Float64|CatmullRomInterpolant|1" = [[206.67824997147642, 247.42034739802585], [206.67824997147642, 247.42034739802585], [1236.6491073417283, 80715.67122052364]]
+"design|BeforeILS Monomial SurfaceSIF|Float64|LinearInterpolant|1" = [[206.67798098568426, 247.4199153849641], [206.67798098568426, 247.4199153849641], [1236.4436673049308, 80714.18588503129]]
+"design|archived OCO subcolumns|Float32|CatmullRomInterpolant|1" = [[67.9212689923373, 67.9212689923373], [67.9212689923373, 67.9212689923373], [-16.398959589109296, 16.398959589109296]]
+"design|archived OCO subcolumns|Float32|LinearInterpolant|1" = [[67.9212689923373, 67.9212689923373], [67.9212689923373, 67.9212689923373], [-16.39895958910955, 16.39895958910955]]
+"design|archived OCO subcolumns|Float64|CatmullRomInterpolant|1" = [[67.92126762272409, 67.92126762272409], [67.92126762272409, 67.92126762272409], [-16.398958810550297, 16.398958810550297]]
+"design|archived OCO subcolumns|Float64|LinearInterpolant|1" = [[67.92126762272409, 67.92126762272409], [67.92126762272409, 67.92126762272409], [-16.398958810550297, 16.398958810550297]]
+"design|atmospheric velocity with a separate surface column|Float32|CatmullRomInterpolant|1" = [[266.82458869919907, 266.82458869919907], [266.82458869919907, 266.82458869919907], [-0.037833243675681895, 0.08219721974062279]]
+"design|atmospheric velocity with a separate surface column|Float32|LinearInterpolant|1" = [[266.8247926217386, 266.8247926217386], [266.8247926217386, 266.8247926217386], [-0.03783345452169991, 0.08219742334276126]]
+"design|atmospheric velocity with a separate surface column|Float64|CatmullRomInterpolant|1" = [[266.8245940395553, 266.8245940395553], [266.8245940395553, 266.8245940395553], [-0.037833395822398794, 0.08219732269963655]]
+"design|atmospheric velocity with a separate surface column|Float64|LinearInterpolant|1" = [[266.82479646479123, 266.82479646479123], [266.82479646479123, 266.82479646479123], [-0.03783360714720575, 0.08219752813390185]]
+"design|detector shift with a large atmospheric velocity|Float32|CatmullRomInterpolant|1" = [[27.841383758747586, 1459.4700825673615], [27.841383758747586, 1459.4700825673615], [117.96093037055952, 118.28325504242632]]
+"design|detector shift with a large atmospheric velocity|Float32|LinearInterpolant|1" = [[27.84137829084251, 1459.4700787247166], [27.84137829084251, 1459.4700787247166], [117.96090765076134, 118.28322399348183]]
+"design|detector shift with a large atmospheric velocity|Float64|CatmullRomInterpolant|1" = [[27.84138571871509, 1459.4700805869484], [27.84138571871509, 1459.4700805869484], [117.96092651540943, 118.28325194586381]]
+"design|detector shift with a large atmospheric velocity|Float64|LinearInterpolant|1" = [[27.841380924859035, 1459.47007576393], [27.841380924859035, 1459.47007576393], [117.96090365093332, 118.28322047033068]]
+"design|log radiance with relative SIF|Float32|CatmullRomInterpolant|1" = [[45.51108288611382, 48.39395267099537], [45.51108288611382, 48.39395267099537], [24.546037529684305, 26.63957542118589]]
+"design|log radiance with relative SIF|Float32|LinearInterpolant|1" = [[45.51108288611382, 48.39395267099537], [45.51108288611382, 48.39395267099537], [24.546037529684305, 26.63957542118589]]
+"design|log radiance with relative SIF|Float64|CatmullRomInterpolant|1" = [[45.5110827740214, 48.39395270810121], [45.5110827740214, 48.39395270810121], [24.546037216598492, 26.639575118957495]]
+"design|log radiance with relative SIF|Float64|LinearInterpolant|1" = [[45.5110827740214, 48.39395270810121], [45.5110827740214, 48.39395270810121], [24.546037216598492, 26.639575118957495]]
+"design|no emission, detector offset, state kind defined outside IMAPDOAS|Float32|CatmullRomInterpolant|1" = [[175.59194236009048, 251.80933202163965], [175.59194236009048, 251.80933202163965], [1291.602937021075, 73065.42603250594]]
+"design|no emission, detector offset, state kind defined outside IMAPDOAS|Float32|LinearInterpolant|1" = [[175.59182596479977, 251.80896805756146], [175.59182596479977, 251.80896805756146], [1291.4148040644948, 73063.93713642794]]
+"design|no emission, detector offset, state kind defined outside IMAPDOAS|Float64|CatmullRomInterpolant|1" = [[175.59194620459624, 251.8093374567303], [175.59194620459624, 251.8093374567303], [1291.3519408856073, 73065.18018317026]]
+"design|no emission, detector offset, state kind defined outside IMAPDOAS|Float64|LinearInterpolant|1" = [[175.59182989803335, 251.80897229309917], [175.59182989803335, 251.80897229309917], [1291.2071171024968, 73063.8187337195]]
+"design|profile modes and log scale|Float32|CatmullRomInterpolant|1" = [[130.5594189980991, 130.5594189980991], [130.5594189980991, 130.5594189980991], [-6.845674453315977, 9.39055644954675]]
+"design|profile modes and log scale|Float32|LinearInterpolant|1" = [[130.5594189980991, 130.5594189980991], [130.5594189980991, 130.5594189980991], [-6.845674453315977, 9.39055644954675]]
+"design|profile modes and log scale|Float64|CatmullRomInterpolant|1" = [[130.55941471962362, 130.55941471962362], [130.55941471962362, 130.55941471962362], [-6.8456740569282095, 9.39055585039581]]
+"design|profile modes and log scale|Float64|LinearInterpolant|1" = [[130.55941471962362, 130.55941471962362], [130.55941471962362, 130.55941471962362], [-6.8456740569282095, 9.39055585039581]]
+"design|reflector inside the atmosphere, curved layer depths|Float32|CatmullRomInterpolant|1" = [[266.2936861821815, 266.2936861821815], [266.2936861821815, 266.2936861821815], [-0.009399470793882174, 0.03847241797224914]]
+"design|reflector inside the atmosphere, curved layer depths|Float32|LinearInterpolant|1" = [[266.2936857926765, 266.2936857926765], [266.2936857926765, 266.2936857926765], [-0.009399470909791022, 0.038472416826768004]]
+"design|reflector inside the atmosphere, curved layer depths|Float64|CatmullRomInterpolant|1" = [[266.29370093726425, 266.29370093726425], [266.29370093726425, 266.29370093726425], [-0.009399446596233263, 0.03847239321168223]]
+"design|reflector inside the atmosphere, curved layer depths|Float64|LinearInterpolant|1" = [[266.29370103747254, 266.29370103747254], [266.29370103747254, 266.29370103747254], [-0.009399446635392945, 0.038472392786751804]]
+"design|reflector, potassium width, solar velocity|Float32|CatmullRomInterpolant|1" = [[266.8237249215518, 266.8237249215518], [266.8237249215518, 266.8237249215518], [-0.03783994447902018, 0.08200780356452533]]
+"design|reflector, potassium width, solar velocity|Float32|LinearInterpolant|1" = [[266.8237251283221, 266.8237251283221], [266.8237251283221, 266.8237251283221], [-0.037839944280291395, 0.08200780240997915]]
+"design|reflector, potassium width, solar velocity|Float64|CatmullRomInterpolant|1" = [[266.82373393773025, 266.82373393773025], [266.82373393773025, 266.82373393773025], [-0.037840095810258774, 0.08200790772269573]]
+"design|reflector, potassium width, solar velocity|Float64|LinearInterpolant|1" = [[266.8237339757945, 266.8237339757945], [266.8237339757945, 266.8237339757945], [-0.037840095795675, 0.08200790722691813]]
+"stacked|effective_surface_scenes|Float32|CatmullRomInterpolant" = [[792.5681481692498, 792.5681481692498], [-0.13812830010402652, 0.5386546324036213]]
+"stacked|effective_surface_scenes|Float32|LinearInterpolant" = [[792.5681483822225, 792.5681483822225], [-0.13812829956547804, 0.5386546289273343]]
+"stacked|effective_surface_scenes|Float64|CatmullRomInterpolant" = [[792.5681782916881, 792.5681782916881], [-0.13812968087049193, 0.5386556843649597]]
+"stacked|effective_surface_scenes|Float64|LinearInterpolant" = [[792.5681781023912, 792.5681781023912], [-0.13812968069839596, 0.5386556827159789]]
+"stacked|stacked_scenes|Float32|CatmullRomInterpolant" = [[547.4825136276806, 658.041615484033], [-5.558757075993939, 6.223487407320132]]
+"stacked|stacked_scenes|Float32|LinearInterpolant" = [[547.4824263099754, 658.0415099295697], [-5.55884970794197, 6.223531620186155]]
+"stacked|stacked_scenes|Float64|CatmullRomInterpolant" = [[547.4824901069533, 658.0415884671974], [-5.558756989832449, 6.223487160040949]]
+"stacked|stacked_scenes|Float64|LinearInterpolant" = [[547.4824017072449, 658.04148067871], [-5.5588497785086295, 6.223531563010498]]
+
+[[float64_fits.AfterILS]]
+accepted = true
+names = ["rich.P0", "rich.P1", "rich.P2", "rich.sif", "shift", "linear", "quadratic", "stretch", "oxygen", "water"]
+posterior_sigma = [0.0014009773697743276, 0.000388922062033946, 0.00028228984736298606, 0.0013105778612010884, 0.05445615407292982, 0.06802708490096307, 0.14781718268225283, 8.450388037069071e-8, 0.0021614862052902685, 0.004733710405203602]
+state = [0.799988484891264, 0.04999786726369201, -0.019983246240610757, 0.010016334188434848, 2.1039041652096615, 1.1944695808811618, -0.9125915844329138, 1.000014995696902, 1.0500646580254558, 0.2500973622086888]
+status = "converged"
+
+[[float64_fits."AfterILS shift and log water"]]
+accepted = true
+names = ["stack.P0", "stack.P1", "stack.sif", "shift", "water"]
+posterior_sigma = [0.0021068936855114058, 0.00037918478642497605, 0.001980142169114546, 0.05611645827113903, 0.005036656612835111]
+state = [0.8502135258609184, -0.049883892478945396, 0.0037839047570426007, -1.2953775420998157, -0.10087529998789388]
+status = "converged"
+
+[[float64_fits."BeforeILS Chebyshev ApparentSIF"]]
+accepted = true
+names = ["rich.P0", "rich.P1", "rich.P2", "rich.sif", "shift", "linear", "quadratic", "stretch", "oxygen", "water"]
+posterior_sigma = [0.0013903684124633403, 0.00039095974964435383, 0.00021059021123013202, 0.0012974464935168594, 0.05421460517252059, 0.06770741948751634, 0.14764476716021424, 8.400845574600198e-8, 0.002789459780235196, 0.00495617044491727]
+state = [0.7999874733078765, 0.049996674381085134, -0.01998738402373227, 0.010021057078533022, 2.1039176482494533, 1.1944907763167123, -0.9127713311104431, 1.0000149958027136, 1.050085238273981, 0.25011387859840445]
+status = "converged"
+
+[[float64_fits."BeforeILS Chebyshev SurfaceSIF"]]
+accepted = true
+names = ["rich.P0", "rich.P1", "rich.P2", "rich.sif", "shift", "linear", "quadratic", "stretch", "oxygen", "water"]
+posterior_sigma = [0.00140764198596894, 0.0003884195866091543, 0.00021078523685413403, 0.0013104871050188915, 0.05391716044390482, 0.06761528122540922, 0.14725529440224788, 8.379865512126576e-8, 0.0021405410315947808, 0.004688964065812475]
+state = [0.799992544021196, 0.049997981017490284, -0.01998739143886654, 0.010016252907923415, 2.1039019609139387, 1.1944974190932567, -0.9126908639585714, 1.0000149957868791, 1.0500632221615132, 0.25009561420235504]
+status = "converged"
+
+[[float64_fits."BeforeILS Legendre ApparentSIF"]]
+accepted = true
+names = ["rich.P0", "rich.P1", "rich.P2", "rich.sif", "shift", "linear", "quadratic", "stretch", "oxygen", "water"]
+posterior_sigma = [0.0013842029446347805, 0.00039099561392510215, 0.00028087661528372474, 0.0012972608663243395, 0.05477459262116656, 0.06815460469070948, 0.14845707734840585, 8.471980332710285e-8, 0.0028163980487812545, 0.005003859950835563]
+state = [0.7999830609374589, 0.04999666129494481, -0.019983044684778888, 0.010021317826470477, 2.103929475358252, 1.1944405488616763, -0.9127500356503152, 1.000014995742082, 1.0500869880089536, 0.25011607803776176]
+status = "converged"
+
+[[float64_fits."BeforeILS Legendre SurfaceSIF"]]
+accepted = true
+names = ["rich.P0", "rich.P1", "rich.P2", "rich.sif", "shift", "linear", "quadratic", "stretch", "oxygen", "water"]
+posterior_sigma = [0.0014005742945686743, 0.00038841458590174727, 0.00028114224960338355, 0.0013105006838117807, 0.054470520817111685, 0.06806096959710975, 0.1480608903908146, 8.4506932769415e-8, 0.0021613350582094684, 0.00473361677266238]
+state = [0.799988290933857, 0.049998007696380714, -0.019983058506004094, 0.010016364890935343, 2.1039136226897655, 1.1944480639655362, -0.912667788308782, 1.0000149957258315, 1.0500644212177355, 0.25009733702328674]
+status = "converged"
+
+[[float64_fits."BeforeILS Monomial ApparentSIF"]]
+accepted = true
+names = ["rich.P0", "rich.P1", "rich.P2", "rich.sif", "shift", "linear", "quadratic", "stretch", "oxygen", "water"]
+posterior_sigma = [0.0013833098309117308, 0.00039103557348583366, 0.00042146152419626743, 0.0012970640559034287, 0.055346437105474676, 0.06860776782765067, 0.14927847391231044, 8.544316102248141e-8, 0.0028438309402831602, 0.005052422123344305]
+state = [0.7999743039780044, 0.04999664530510505, -0.019974361770289252, 0.010021583470508508, 2.103941038754801, 1.194389547353245, -0.9127273442616128, 1.0000149956803122, 1.0500887864607424, 0.25011834554593204]
+status = "converged"
+
+[[float64_fits."BeforeILS Monomial SurfaceSIF"]]
+accepted = true
+names = ["rich.P0", "rich.P1", "rich.P2", "rich.sif", "shift", "linear", "quadratic", "stretch", "oxygen", "water"]
+posterior_sigma = [0.0013972791137886972, 0.0003884147076528626, 0.0004218674363897467, 0.0013105131936978216, 0.055035520293303754, 0.0685125899956426, 0.14887536808591895, 8.52271400679799e-8, 0.002182524538071851, 0.004779084216470036]
+state = [0.7999797025111036, 0.04999803220170538, -0.01997438879941738, 0.010016479155893343, 2.103925019734325, 1.1943979762443282, -0.9126432553578175, 1.000014995663628, 1.0500656521241511, 0.25009911277982394]
+status = "converged"
+
+[[float64_fits."archived OCO subcolumns"]]
+accepted = true
+names = ["co2.P0", "water_layer1", "water_layer2", "carbon_layer1", "carbon_layer2", "carbon_layer3"]
+posterior_sigma = [0.00018912982272659368, 0.007637705205908035, 0.002151476282552547, 0.0013635127561419046, 0.0011704038601994605, 0.0010903359576851068]
+state = [1.1999999996055957, 0.9400053092924187, 1.119998531791897, 0.9600002898780986, 1.0799996785199315, 1.0400000962854308]
+status = "converged"
+
+[[float64_fits."atmospheric velocity with a separate surface column"]]
+accepted = true
+names = ["red.P0", "red.sif", "red.potassium_area", "pressure", "width", "velocity", "atmosphere"]
+posterior_sigma = [0.00013728691386961404, 0.00013345280007492005, 5.039210938849877e-6, 0.12351349922822692, 0.07953958365318048, 1.455486920609645, 2.2692275505638304]
+state = [0.9099964403573954, 0.020002981758410622, 0.0015000360010713905, 944.9978307696964, 18.00177656244095, 2245.002173754099, 35.00858563432348]
+status = "converged"
+
+[[float64_fits."detector shift with a large atmospheric velocity"]]
+accepted = true
+names = ["red.P0", "red.P1", "shift", "atmosphere", "sif"]
+posterior_sigma = [0.0010605996747984326, 8.637472790516607e-6, 0.037709465149886226, 22.003248618608424, 0.0009568571371150221]
+state = [0.16000001599533084, 0.000799999947257425, 4.156318685621671, 6.002626373203274, -0.01600001911630882]
+status = "converged"
+[[float64_fits."detector shift with a large atmospheric velocity"]]
+accepted = true
+names = ["red.P0", "red.P1", "shift", "atmosphere", "sif"]
+posterior_sigma = [0.0009915618110473276, 7.804659518414988e-6, 0.03521322916985092, 20.125448032750985, 0.0009306531272755428]
+state = [0.2299999956073439, -0.0005999999598400203, -3.6691653921198673, -19.001310585768106, 0.021000007384675556]
+status = "converged"
+
+[[float64_fits."log radiance with relative SIF"]]
+accepted = true
+names = ["a.P0", "b.P0", "o2", "f"]
+posterior_sigma = [0.0026912755461233713, 0.00022639582005935178, 0.0013407441646246653, 0.0026187247005646794]
+state = [-0.22314355131420965, 1.999999999999999, 1.0, 0.02]
+status = "converged"
+
+[[float64_fits."no emission, detector offset, state kind defined outside IMAPDOAS"]]
+accepted = true
+names = ["rich.P0", "rich.P1", "rich.P2", "rich.straylight", "shift", "linear", "quadratic", "stretch", "oxygen", "water", "inert"]
+posterior_sigma = [0.0013748967635502636, 0.0002093755672082826, 0.00028135349694417795, 0.0013245174745141468, 0.05478368599674475, 0.06812284180066124, 0.1482763605970969, 8.470912259856815e-8, 0.0028091529873716875, 0.004987694188389756, 1.0]
+state = [0.7999918714535186, 0.050002124403079586, -0.019983075666765857, 0.0030133880378927494, 2.103927198689528, 1.1944719802886457, -0.912647615565089, 1.0000149957052156, 1.050074387106634, 0.2501044803429123, 0.0]
+status = "converged"
+
+[[float64_fits."profile modes and log scale"]]
+accepted = true
+names = ["profile.P0", "gas_mode1", "gas_mode2", "upper"]
+posterior_sigma = [0.00014999778413957157, 0.0035967151380073684, 0.0029071432435881835, 0.0015568792107112333]
+state = [0.84, 0.25000000000000056, -0.1799999999999998, 0.17000000000000012]
+status = "converged"
+[[float64_fits."profile modes and log scale"]]
+accepted = true
+names = ["profile.P0", "gas_mode1", "gas_mode2", "upper"]
+posterior_sigma = [0.0001490344868585548, 0.003121809549308766, 0.002729231446523313, 0.0016823712351518702]
+state = [0.9099999999999998, -0.1400000000000004, 0.16000000000000017, -0.07999999999999995]
+status = "converged"
+
+[[float64_fits."reflector inside the atmosphere, curved layer depths"]]
+accepted = true
+names = ["red.P0", "red.sif", "red.potassium_area", "pressure", "width", "velocity"]
+posterior_sigma = [0.00013685459983216183, 0.0001330330221276197, 5.0598995358975374e-6, 0.11289983360122795, 0.07951730950953022, 1.4494306426228913]
+state = [0.910000002742736, 0.019999998104813118, 0.0015000007313716354, 845.0000212439546, 18.00000768751797, 2244.9999884971185]
+status = "converged"
+
+[[float64_fits."reflector, potassium width, solar velocity"]]
+accepted = true
+names = ["red.P0", "red.sif", "red.potassium_area", "pressure", "width", "velocity"]
+posterior_sigma = [0.00013685725890478023, 0.00013303168296225894, 5.037993435782087e-6, 0.1235131555100815, 0.07952446584844816, 1.4515327592567966]
+state = [0.9099964001676465, 0.020003020986518027, 0.0015000355940727038, 944.9978321281791, 18.00177088727605, 2245.0017758877116]
+status = "converged"

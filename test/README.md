@@ -101,6 +101,7 @@ files' own test sets, and run those checks on the device.
 | A walking run split into segments continues exactly as one continuous run | [native_sequence_checkpoint.jl](native_sequence_checkpoint.jl) |
 | Products hold every fit the run delivers, at the stored precision; prepared scenes fitted in chunks equal one-by-one fits | [writers.jl](writers.jl), [writers_native.jl](writers_native.jl), [writers_continuum.jl](writers_continuum.jl) |
 | Real OCO-2 soundings reproduce the recorded reference fits (golden tests, below) | [golden_oco2.jl](golden_oco2.jl) |
+| Refactors keep the numbers: CPU designs, Jacobians and fits keep their recorded bits on a recorded platform, and anywhere their recorded fingerprints and values in posterior σ; every Float32 fit ends within 0.05 σ of its Float64 fit (tier 1 of the [regression benchmarks](../docs/src/regression.md)) | [frozen_numbers.jl](frozen_numbers.jl) |
 
 ## Golden tests
 
