@@ -119,6 +119,9 @@ end
         check_reflector_layer_sums(gpu; precision=Float32, architecture=device, rtol=2e-6, case...)
         check_reflector_fits(gpu; precision=Float32, architecture=device, tol=0.05, recovery=REFLECTOR_RECOVERY_SIGMA_FLOAT32, case...)
     end
+    # Device layers, virtual layer and surface column on the widened gas grid of an atmospheric velocity.
+    check_reflector_layer_sums(gpu; precision=Float32, architecture=device, rtol=2e-6, atmosphere=REFLECTOR_ATMOSPHERE,
+                               reflector=IMAPDOAS.EffectiveOxygenPath(), emission=SurfaceSIF(), curved=true)
     check_reflector_screening(gpu; precision=Float32, architecture=device)
     # Device Float32 analytic Jacobians of every derivative against CPU Float64.
     check_analytic_jacobians(gpu; precision=Float32, rtol=FLOAT32_JACOBIAN_RTOL)

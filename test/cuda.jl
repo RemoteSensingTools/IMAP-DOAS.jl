@@ -147,8 +147,8 @@ end
     check_analytic_fits(NVIDIA())
     check_float32_fit(NVIDIA())
     check_stacked_jacobian(NVIDIA())
-    # The cut of device reflecting layers against central differences, in Float64.
-    for case in ((; reflector=IMAPDOAS.EffectiveOxygenPath(), emission=SurfaceSIF(), curved=true),
+    # The cut of device reflecting layers, and an atmospheric velocity on them, against central differences, in Float64.
+    for case in ((; reflector=IMAPDOAS.EffectiveOxygenPath(), emission=SurfaceSIF(), curved=true, atmosphere=REFLECTOR_ATMOSPHERE),
                  (; reflector=IMAPDOAS.PhysicalReflectorPressure(), emission=ApparentSIF()))
         check_reflector_derivative(NVIDIA(); architecture=IMAPDOAS.AA.GPU(), case...)
     end

@@ -25,13 +25,16 @@ IBatch.batched_layer_provider(::AnyBackendLayerSums,::IBatch.AA.AbscoLUT) = true
 # of O₂ a curvature (`optical_depth_quadratic/O2`) of
 # `CURVED_REFLECTOR_CURVATURE_FRACTION` of its host layer depth. Reflector
 # soundings have hydrostatic layer columns, so the virtual slab holds about a
-# third of the Met O₂ column, as in the atmosphere.
+# third of the Met O₂ column, as in the atmosphere. `atmosphere` (a
+# `ResidualAtmosphericVelocity` state or `nothing`) adds that state to a
+# reflector window, simulated at `reflector_velocity`, and widens the gas grids
+# by one node at each end for its Doppler reach.
 function batched_optics_scenes(; precision=Float64, table=Float64, nodes=Float64, architecture=IBatch.AA.CPU(),
                                layer_optics=FullLayerOptics(), archived=false, poisoned=false, rounded=false,
                                backend=CPU(), oxygen_layers=(0.,600.),
                                absco_interpolation=IBatch.DEFAULT_ABSCO_INTERPOLATION,
                                reflector=nothing, emission=ApparentSIF(), spiked=false, ripple=SCENE_RIPPLE,
-                               screened=true, curved=false)
+                               screened=true, curved=false, atmosphere=nothing)
     AA = IBatch.AA
     λ = collect(770.0:0.002:770.6)
     detector = λ[21:5:end-20]
@@ -70,9 +73,12 @@ function batched_optics_scenes(; precision=Float64, table=Float64, nodes=Float64
         Window(:red;range_nm=(770.04,770.56),reference_nm=770.3,continuum_degree=1,continuum=AfterILS(),
                emission,states=(shift,oxygen_state,modes)), (shift,oxygen_state,modes)
     else
+        boundary = (shift,pressure_state,velocity_states(atmosphere)...)
         Window(:red;range_nm=(770.04,770.56),reference_nm=770.3,continuum_degree=1,continuum=AfterILS(),
-               emission,states=(shift,pressure_state),fixed_gases=("O2","H2O")), (shift,pressure_state)
+               emission,states=boundary,fixed_gases=("O2","H2O")), boundary
     end
+    gas_step = 0.0015
+    gas_reach = isnothing(atmosphere) ? 0.0 : gas_step
     tol = precision === Float32 ? 1e-5 : 1e-8
     model(spectroscopy) = RetrievalModel((w,components...);spectroscopy,absco_interpolation,
                                          algorithm=OE.SafeguardedGaussNewton(max_iter=40,tol=tol))
@@ -90,7 +96,7 @@ function batched_optics_scenes(; precision=Float64, table=Float64, nodes=Float64
             IBatch.dry_molecular_column.(IBatch.hydrostatic_moist_mass.(diff(edges)),q)
         archived && (dry[2] = -0.2*dry[2])
         input = Dict{String,Any}("wavelength_nm"=>λ,"detector_nm"=>detector,"response"=>R,
-            "absorption_wavelength_nm"=>collect(769.98:0.0015:770.62)[1:end-mod(k,3)] ./ telluric,
+            "absorption_wavelength_nm"=>collect(769.98-gas_reach:gas_step:770.62+gas_reach)[1:end-mod(k,3)] ./ telluric,
             "solar_wavelength_nm"=>λ ./ (telluric*solar_factor),"solar"=>ones(length(λ)),
             "pressure_hpa"=>pressure,"temperature_k"=>210 .+ 0.07 .* pressure .+ 3k,"dry_air_column"=>dry,
             "prior_vmr/O2"=>fill(0.2095,layers),"prior_vmr/H2O"=>q,"broadener_vmr/O2"=>q,"broadener_vmr/H2O"=>q,
@@ -123,7 +129,7 @@ function batched_optics_scenes(; precision=Float64, table=Float64, nodes=Float64
             radiance = zeros(length(detector))
             if !poisoned
                 reference = prepare(truth,Dict("red"=>merge(input,Dict("radiance"=>radiance))))
-                nonlinear = !isnothing(reflector) ? [0.4k,reflector_truth(input,k)] :
+                nonlinear = !isnothing(reflector) ? [0.4k,reflector_truth(input,k),reflector_velocity(atmosphere,k)...] :
                             archived ? [0.4k,0.95+0.02k,1.03,0.1] : [0.4k,0.95+0.02k,0.1]
                 modeled = simulate(reference,SCENE_LINEAR_STATE,nonlinear)
                 radiance = modeled .+ ripple .* sin.(1.3 .* eachindex(modeled) .+ k)
@@ -159,6 +165,17 @@ const REFLECTOR_TRUTH_DEPTHS_HPA = (400.,320.,200.,60.,25.)
 """Prior σ of the reflector pressure of `batched_optics_scenes` (hPa), centred on the Met surface."""
 const REFLECTOR_PRIOR_SIGMA_HPA = 300.0
 reflector_truth(input,k) = input["prior_upper/pressure"] - REFLECTOR_TRUTH_DEPTHS_HPA[k]
+"""Bound (m/s) of the residual atmospheric velocity `REFLECTOR_ATMOSPHERE`: its Doppler reach, 0.77 pm at 770 nm, lies within the one added gas node of 1.5 pm."""
+const REFLECTOR_VELOCITY_BOUND_M_S = 300.0
+"""Its magnitude (m/s) in the soundings of the checks, alternating in sign: 0.64 pm at 770 nm, a seventh of the Lorentz half width of the simulated O₂ lines."""
+const REFLECTOR_VELOCITY_M_S = 250.0
+const REFLECTOR_ATMOSPHERE = State(:atmosphere,ResidualAtmosphericVelocity();prior=Uninformative(0.),
+                                   lower=-REFLECTOR_VELOCITY_BOUND_M_S,upper=REFLECTOR_VELOCITY_BOUND_M_S)
+"""The atmospheric velocity state of a reflector window and its values in sounding `k`: none without one."""
+velocity_states(::Nothing) = ()
+velocity_states(state::State) = (state,)
+reflector_velocity(::Nothing,k) = ()
+reflector_velocity(::State,k) = (REFLECTOR_VELOCITY_M_S*(-1)^k,)
 
 # Device sums against host layer depths of the same soundings. A Float32
 # table is compared with the host evaluation of its stored values in Float64.
@@ -381,22 +398,24 @@ const SCENE_RESOLUTION_TOLERANCE = 1e-6
 reflector_test_pressures(e) =
     unique([e[3],(e[4]+e[5])/2,e[5],(e[5]+last(e))/2,last(e)])
 
-# The stacked design and analytic Jacobian of prepared windows `ws`.
+# The stacked design and analytic Jacobian of prepared windows `ws`, and the
+# Jacobian columns of the reflector pressure and, if fitted, the atmospheric velocity.
 function stacked_reflector_design(ws,backend)
     _, states = IBatch.layout((first(ws),))
     ids = String[s.id for s in states]
     design = IBatch.stacked_window_design(ws,ids,backend,IBatch.shared_response!(IdDict{Any,Any}(),backend,first(ws)))
     jacobian! = IBatch.group_jacobian((design,),(first(ws),),ids,backend)
-    return design, jacobian!, findfirst(==("pressure"),ids)
+    return design, jacobian!, findall(in(("pressure","atmosphere")),ids)
 end
 
-# Stacked state matrices of `reflector_test_pressures`: shift `0.4k`, pressure `P[k]`.
-reflector_states(ws,::Type{T}) where T =
-    [T[x for k in eachindex(ws) for x in (0.4k,reflector_test_pressures(ws[k].reflector_edges_hpa)[min(j,end)])] |>
-     v -> reshape(v,2,:) for j in 1:5]
+# Stacked state matrices of `reflector_test_pressures`: shift `0.4k`, pressure
+# `P[k]` and the `reflector_velocity` of the window's `atmosphere` state.
+reflector_states(ws,::Type{T},atmosphere=nothing) where T =
+    [stack(T[0.4k,reflector_test_pressures(ws[k].reflector_edges_hpa)[min(j,end)],reflector_velocity(atmosphere,k)...]
+           for k in eachindex(ws)) for j in 1:5]
 
-# τ(p), the stacked design and its pressure Jacobian column at state θ.
-function reflector_optics(design,jacobian!,position,θ,backend)
+# τ(p), the stacked design and its Jacobian `columns` at state θ.
+function reflector_optics(design,jacobian!,columns,θ,backend)
     T = eltype(θ)
     put(x) = IBatch.to_backend(backend,x)
     block = Array(design(put(θ)))
@@ -405,25 +424,31 @@ function reflector_optics(design,jacobian!,position,θ,backend)
     c = repeat(T.(SCENE_LINEAR_STATE)[1:p],1,b)
     D, G = put(zeros(T,n,p,b)), put(zeros(T,n,size(θ,1),b))
     jacobian!(D,G,put(θ),put(c))
-    return (; depth, block, pressure=Array(G)[:,position,:])
+    return (; depth, block, jacobian=Array(G)[:,columns,:])
 end
 
 # Relative to the largest reference value; absolute where the reference is zero.
 relative_error(a,b) = (scale = maximum(abs,b); maximum(abs,a .- b)/(iszero(scale) ? one(scale) : scale))
+# The same for each Jacobian column (states of different units) of `n × states × soundings` arrays.
+column_error(a,b) = maximum(j -> relative_error(view(a,:,j,:),view(b,:,j,:)),axes(b,2))
+optics_error(got,want) = (; depth=relative_error(got.depth,want.depth), block=relative_error(got.block,want.block),
+                           jacobian=column_error(got.jacobian,want.jacobian))
 
 # Deferred reflecting layers against host layer optics of the same soundings:
 # the layers the device builds, their single-window resolution and selection,
 # and the optical depth, design and pressure Jacobian of stacked designs at
 # layer edges, inside layers, in the virtual layer and at the upper bound.
+# With an `atmosphere` velocity state, at which the reflecting layers, the
+# virtual layer and the surface column are sampled, also its Jacobian column.
 # The deferred design is compared with a host design of its own precision, so
 # only the layer depths differ.
 function check_reflector_layer_sums(backend; precision=Float64, table=precision, architecture=IBatch.AA.CPU(),
-                                    reflector, emission, rtol, curved=false)
+                                    reflector, emission, rtol, curved=false, atmosphere=nothing)
     rounded = table === Float32
-    _, host = batched_optics_scenes(;rounded,reflector,emission,curved)
-    _, host_t = batched_optics_scenes(;precision,rounded,reflector,emission,curved)
+    _, host = batched_optics_scenes(;rounded,reflector,emission,curved,atmosphere)
+    _, host_t = batched_optics_scenes(;precision,rounded,reflector,emission,curved,atmosphere)
     _, deferred = batched_optics_scenes(;precision,table,nodes=table,architecture,rounded,reflector,emission,curved,backend,
-                                        layer_optics=AnyBackendLayerSums())
+                                        atmosphere,layer_optics=AnyBackendLayerSums())
     hosts, hosts_t, ws = windows_of(host), windows_of(host_t), windows_of(deferred)
     @test length(ws) == length(hosts) == 5
     @test all(w -> w.fixed isa IBatch.DeferredLayerSums && w.reflector_layer_depth isa IBatch.DeferredLayerSums,ws)
@@ -452,34 +477,37 @@ function check_reflector_layer_sums(backend; precision=Float64, table=precision,
                          expected[:,:,1]) <= rtol
     # Stacked designs at the test pressures.
     device, host_design = stacked_reflector_design(ws,backend), stacked_reflector_design(hosts_t,backend)
-    worst = (; depth=0.0, block=0.0, pressure=0.0)
-    for θ in reflector_states(hosts_t,precision)
+    worst = (; depth=0.0, block=0.0, jacobian=0.0)
+    for θ in reflector_states(hosts_t,precision,atmosphere)
         got, want = reflector_optics(device...,θ,backend), reflector_optics(host_design...,θ,backend)
-        worst = map(max,worst,map(relative_error,got,want))
+        worst = map(max,worst,optics_error(got,want))
     end
-    @test worst.depth <= rtol && worst.block <= rtol && worst.pressure <= rtol
+    @test worst.depth <= rtol && worst.block <= rtol && worst.jacobian <= rtol
     return (; layers=error, worst...)
 end
 
 # The analytic pressure Jacobian of a stacked deferred design equals central
 # differences of the design at the test pressures, including layer edges,
-# where the analytic derivative takes the symmetric half slopes.
-function check_reflector_derivative(backend; reflector, emission, curved=false, architecture=IBatch.AA.CPU())
-    _, deferred = batched_optics_scenes(;reflector,emission,curved,architecture,backend,layer_optics=AnyBackendLayerSums())
+# where the analytic derivative takes the symmetric half slopes; so does the
+# Jacobian of an `atmosphere` velocity state.
+function check_reflector_derivative(backend; reflector, emission, curved=false, architecture=IBatch.AA.CPU(),
+                                    atmosphere=nothing)
+    _, deferred = batched_optics_scenes(;reflector,emission,curved,architecture,backend,atmosphere,
+                                        layer_optics=AnyBackendLayerSums())
     ws = windows_of(deferred)
-    design, jacobian!, position = stacked_reflector_design(ws,backend)
+    design, jacobian!, columns = stacked_reflector_design(ws,backend)
     group = IBatch.group_design((design,),(first(ws),),backend)
     worst = 0.0
-    for θ in reflector_states(ws,Float64)
-        analytic = reflector_optics(design,jacobian!,position,θ,backend).pressure
+    for θ in reflector_states(ws,Float64,atmosphere)
+        analytic = reflector_optics(design,jacobian!,columns,θ,backend).jacobian
         n, p, b = size(design(IBatch.to_backend(backend,θ)))
         c = repeat(SCENE_LINEAR_STATE[1:p],1,b)
         # The test pressures sit exactly on the edges, so a short symmetric
         # step straddles each kink without the rounding offset of a node.
         steps = [state.step for state in last(IBatch.layout((first(ws),)))] .* TestFixtures.REFERENCE_STEP_FRACTION
         put(x) = IBatch.to_backend(backend,x)
-        reference = reference_jacobian((D,x) -> copyto!(D,Array(group(put(D),put(x)))),zeros(n,p,b),θ,c,steps,false)[:,position,:]
-        worst = max(worst,relative_error(analytic,reference))
+        reference = reference_jacobian((D,x) -> copyto!(D,Array(group(put(D),put(x)))),zeros(n,p,b),θ,c,steps,false)[:,columns,:]
+        worst = max(worst,column_error(analytic,reference))
     end
     @test worst <= ANALYTIC_JACOBIAN_RTOL
     return worst
@@ -616,10 +644,13 @@ end
     check_device_precision(cpu; opt=isdefined(@__MODULE__,:JET) ? device_precision_opt : nothing)
     check_scene_resolution(cpu)
     # A fitted reflecting boundary: an effective O₂ path seen by surface
-    # emission, and a physical reflector with apparent emission.
+    # emission, and a physical reflector with apparent emission. The first
+    # also fits a residual atmospheric velocity: the deferred layers, virtual
+    # layer and surface column on its widened gas grid give the host design
+    # and Jacobian columns, and its analytic column the central differences.
     surface_path = (; reflector=IBatch.EffectiveOxygenPath(), emission=SurfaceSIF(), curved=true)
     physical = (; reflector=IBatch.PhysicalReflectorPressure(), emission=ApparentSIF())
-    for case in (surface_path,physical)
+    for case in ((; surface_path..., atmosphere=REFLECTOR_ATMOSPHERE),physical)
         check_reflector_layer_sums(cpu; rtol=1e-12, case...)
         check_reflector_derivative(cpu; case...)
     end
