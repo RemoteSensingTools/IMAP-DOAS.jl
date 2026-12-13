@@ -95,9 +95,26 @@ granule 58704a:
 | Four processes (slots/s per repetition) | 2,901 / 3,164 | 3,757 / 4,281 | 4,296 / 4,825 |
 
 The modern recipe fits an effective O₂ reflector pressure at 771 nm. Its
-preparation workers evaluate that window's layer spectroscopy, so it gains
-less: 302 → 402 slots/s with one process, and 978 / 1,005 → 1,107 / 1,169
-with four.
+reflecting layers, the dry O₂ slab below the Met surface included, are
+columns of the batched device layer sums (see [Batched layer
+sums](#Batched-layer-sums)), so its preparation workers do no cross-section
+lookups; they still reduce each layer column to weighted table corners.
+Measured in one session on granule 58704a, before (e1a7eaf) and after
+(d77d6a2) this change:
+
+| Run | Before | After |
+|---|---:|---:|
+| Modern recipe, one process (median slots/s) | 408 (392–409) | 964 (862–967) |
+| Modern recipe, four processes (slots/s per repetition) | 1,134 / 1,177 | 2,762 / 2,973 |
+| Three-window recipe, one process (median slots/s) | 1,473 (1,264–1,476) | 1,465 (1,246–1,465) |
+| Three-window recipe, four processes (slots/s per repetition) | 4,302 / 4,866 | 4,221 / 4,843 |
+
+Host allocation of the modern recipe fell from 1,189 to 360 GB per process
+and orbit, and its summed preparation from 880 to 290 thread-seconds. The
+modern recipe stays slower than the three-window recipe because every Met
+layer of a fixed gas is a column of its own: the corner reduction
+(`layer_inputs`) took 155 instead of 86 thread-seconds and the stacked
+designs 89 instead of 51 s.
 
 The largest remaining host cost is garbage collection: 31–40% of the wall
 time. A recipe3 orbit allocates 235 GB on the host, or 4.4 MB per slot. A
@@ -258,6 +275,28 @@ The full wider-SIF orbit took 5.80 min on one L40S with eight host threads, comp
 `layer_optics = "batched_layer_sums"` moves the ABSCO layer spectroscopy of eligible CUDA windows from scene preparation into the stacked design (see the [spectroscopy guide](operational-spectra.md)). For the wider SIF window each sounding has about 16,400 absorption samples and 72 layers. Preparation reduces each gas to about 300 weighted table corners and one Float64 spectral stencil, which the two gases share. One 256-sounding batch then needs about 34 MB of stencils, 4 MB of node sums per gas and 51 MB of fixed and per-state depths. A full wavelength × layer tensor would need 1.2 GB per gas. Warm device sums for 256 soundings take 13–15 ms.
 
 On 999 ready wider-SIF soundings of orbit 58704a, the device sums matched a Float64 CPU lookup of the same stored table values to 1.8 × 10⁻⁷ (maximum relative error) and 3.1 × 10⁻⁸ (τ-weighted). The previous CUDA host lookup rounded each sounding's query wavenumbers to Float32. Its errors were 3.3 × 10⁻² (maximum) and 2.0 × 10⁻³ (H₂O) or 5.7 × 10⁻³ (O₂) τ-weighted. Against the batched host-lookup product, all IDs, masks and statuses agreed except one marginal sounding (χ² = 310), which converged instead of reaching the iteration limit. The O₂ scale differed by −5.6 × 10⁻⁴ σ on average, with a spread of 8.3 × 10⁻³ σ and a maximum of 0.036 σ. Two repeated host-lookup runs differed with a spread of 6.3 × 10⁻³ σ and a maximum of 0.036 σ.
+
+Under a fitted reflecting boundary the batch also holds the full depth of
+every Met layer and of the effective O₂ slab: rows × (1 + states + layers) ×
+soundings Float32 values, the size of the layer matrices the host path
+uploaded. On the synthetic scenes of the tests, the device layer depths
+agree with the host's Float64 lookup to 1.0 × 10⁻⁷, the cut optical depth to
+1.1 × 10⁻⁷ and its pressure derivative to 1.9 × 10⁻⁷ (test bound
+2 × 10⁻⁶), each relative to the largest value of its array rather than per
+sample. On the full orbit 58704a with the modern recipe, the device and host
+products were compared; with `cuda_footprint` each path reproduced its own
+product bit for bit (the run-to-run differences quoted above came from the
+sparse convolution of the earlier runs).
+The 757 nm and capped windows were identical. In the 771 nm window, of the
+52,998 fits accepted by both, the largest state difference was 0.017 σ, in
+the spectral shift of the one fit whose status changed (converged →
+`no_descent` at χ² = 1.631, accepted by both); the others differed by at
+most 0.0068 σ, and by at most 0.0029 σ at the 99.9th percentile. The
+reflector pressure differed by at most 0.037 hPa (0.0057 σ; 0.0074 σ in the
+fit whose status changed). No accepted or SIF-usable flag changed. Fits
+rejected by both runs differed by up to 0.21 σ, in opposite directions in
+the continuum offset and SIF; the largest, with χ² = 1,183, reached the
+iteration limit at the upper pressure bound in both runs.
 
 With eight host threads on the L40S, 4,096 slots took 15.5–16.8 s instead of 29.6–31.0 s, and the full orbit took 162 s instead of 317 s. Host allocation fell from 168 to 12 GB per 4,096 slots, and preparation fell from 24 to 3.7 ms per sounding. The single caller task that reads L1B/Met and wrote the product of that version limited the orbit. It spent 24 s reading and 105 s writing, while the batched solves took 45 s on the device.
 

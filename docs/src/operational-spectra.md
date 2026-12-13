@@ -115,11 +115,33 @@ stacked solve then evaluates every sounding in one kernel per
 gas, writes the fixed and per-state optical depths straight into the design,
 and fails like the host path if one is not finite.
 
-Eligible windows are non-scattering, fit one spectrum per sounding, have no
-fitted reflecting boundary, and take every gas from an ABSCO table
-(`batched_layer_provider`). Other windows, CPU runs and runs fitted one
+Under a fitted reflecting boundary (`reflector_pressure`, also as an
+effective O₂ path) every Met layer of a fixed gas becomes a column of its own,
+weighted by its layer column, and the effective path adds its dry O₂ slab
+below the surface as one more O₂ layer: at surface pressure, the lowest Met
+temperature and zero foreign broadener, with the column of the path between
+the surface and the slab bottom. The device builds each full layer depth
+`τ_k` once per batch from the same inputs, table and spectral scheme as the
+host builds it layer by layer, equal to Float32 rounding (about 10⁻⁷), and the
+forward model cuts them at the fitted pressure at every iteration (see
+`add_optical_depth` for `PressureTerm`). The edges and the layer curvature
+(`optical_depth_quadratic/<gas>`) are read on the host as before. A slab that
+is negative anywhere rejects its sounding as
+`negative_effective_oxygen_optical_depth`, as in host preparation. The batch
+evaluates all slabs once before fitting (`screen_deferred_scenes`) and
+replaces only the failing scenes. The check uses the Float32 device value, so
+a slab within rounding of zero can be rejected by one path and kept by the
+other.
+
+Eligible windows are non-scattering, fit one spectrum per sounding, and take
+every gas from an ABSCO table (`batched_layer_provider`). Other windows, CPU runs and runs fitted one
 sounding at a time (batch size one or `previous_accepted` states) keep full
 host layers. A scene fitted outside a stacked solve
 evaluates its sums for that one sounding first. A new provider or layer
 optics joins by adding methods for `batched_layer_provider`, `layer_sum_gas`
-and `accumulate_layer_sums!`, or for `defers_layer_sums`.
+and `accumulate_layer_sums!`, or for `defers_layer_sums`. Another state kind
+that moves a pressure boundary joins with a `deferred_reflector` method, and
+a layer beyond the Met surface with `virtual_reflector_layer`,
+`virtual_layer_count`, `add_virtual_layer!` (deferred sums) and
+`add_virtual_layer_depth!` (host layers) methods for its layer type; the
+host fill currently writes a single virtual layer.
