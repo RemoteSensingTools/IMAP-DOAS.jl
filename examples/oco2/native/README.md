@@ -42,7 +42,7 @@ the atmosphere mode in `oco_atmosphere` and `oco_settings_toml`. The default
 requires L1B latitude and altitude and cannot be combined with fitting a
 reflecting pressure boundary.
 
-### Three-window SIF with reflecting pressure
+### Modern SIF recipe with reflecting pressure
 
 The [modern SIF recipe](modern_sif_recipe.toml) fits three independent
 windows. The 757 nm window fits an H₂O scale and holds O₂ at its Met

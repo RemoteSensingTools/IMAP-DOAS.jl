@@ -31,7 +31,8 @@ const AUXILIARY_EXAMPLE_TOMLS = Dict(
 
 """Recipes whose solar spline bands are not distributed: staged with synthetic bands by `staged_example`."""
 const SOLAR_SPLINE_EXAMPLES = ("oco2/native/modern_sif_recipe.toml", "oco2/native/modern_sif_run.toml",
-                               "oco2/native/modern_sif_atmospheric_velocity_recipe.toml")
+                               "oco2/native/modern_sif_atmospheric_velocity_recipe.toml",
+                               "oco2/native/three_window_recipe.toml")
 
 function example_tomls()
     found = String[]
@@ -58,7 +59,8 @@ end
 """Copy the modern SIF recipe and run next to synthetic solar bands in `directory`; return the run path."""
 function staged_modern_sif(directory)
     source = joinpath(EXAMPLES_ROOT, "oco2", "native")
-    for file in ("modern_sif_recipe.toml", "modern_sif_run.toml", "modern_sif_atmospheric_velocity_recipe.toml")
+    for file in ("modern_sif_recipe.toml", "modern_sif_run.toml", "modern_sif_atmospheric_velocity_recipe.toml",
+                 "three_window_recipe.toml")
         cp(joinpath(source, file), joinpath(directory, file))
     end
     files = parsefile(joinpath(source, "modern_sif_recipe.toml"))["solar"]["files"]
@@ -158,6 +160,27 @@ end
             @test s.kind isa ResidualAtmosphericVelocity && s.unit == "m/s" && (s.lower, s.upper) == (-100.0, 100.0)
             @test (s.mean, s.sigma) == (IMAPDOAS.ATMOSPHERIC_VELOCITY_DEFAULTS.center_m_s, IMAPDOAS.ATMOSPHERIC_VELOCITY_DEFAULTS.sigma_m_s)
         end
+
+        # The three-window recipe of the throughput benchmarks fits an O2
+        # scale where the modern recipe does not: in the 757 nm window, where
+        # the modern recipe holds O2 at its Met column, and in the 771 nm
+        # window, instead of the reflector pressure. Nothing else differs.
+        benchmark = read_recipe(joinpath(directory, "three_window_recipe.toml"))
+        benchmark_states = Dict(s.id => s for s in benchmark.states)
+        for id in ("oxygen_757", "oxygen_771")
+            @test benchmark_states[id].kind isa GasScale && benchmark_states[id].species == "O2"
+        end
+        modern_table, benchmark_table = (parsefile(joinpath(directory, f)) for f in ("modern_sif_recipe.toml", "three_window_recipe.toml"))
+        modern_757, benchmark_757 = (pop!(t["windows"], "fluorescence_757nm") for t in (modern_table, benchmark_table))
+        @test modern_757["fixed_gases"] == ["O2"]
+        @test benchmark_757["states"] == insert!(copy(modern_757["states"]), 3, "oxygen_757")
+        @test benchmark_757 == merge(delete!(modern_757, "fixed_gases"), Dict("states" => benchmark_757["states"]))
+        modern_771, benchmark_771 = (pop!(t["windows"], "fluorescence_771nm") for t in (modern_table, benchmark_table))
+        @test benchmark_771 == merge(modern_771, Dict("fixed_gases" => ["H2O"],
+                                                      "states" => replace(modern_771["states"], "reflector_pressure_771" => "oxygen_771")))
+        pop!(modern_table["states"], "reflector_pressure_771")
+        foreach(id -> pop!(benchmark_table["states"], id), ("oxygen_757", "oxygen_771"))
+        @test benchmark_table == modern_table
     end
 end
 

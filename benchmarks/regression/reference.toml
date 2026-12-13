@@ -1,0 +1,2 @@
+# Recorded reference of the GPU regression benchmarks (docs/src/regression.md).
+# Written by `orbit.jl --record` and `throughput.jl --record`; products are identified by SHA-256.

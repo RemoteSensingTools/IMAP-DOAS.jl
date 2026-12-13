@@ -1,0 +1,131 @@
+# Data and settings of the GPU regression benchmarks, tiers 2 and 3
+# (docs/src/regression.md). `~` is the home directory; a relative path is
+# relative to this file. To run elsewhere, copy this file, change the paths
+# and pass `--config COPY`.
+
+# Products of the runs; each run is staged in a directory of its own here.
+runs = "~/data/imap-doas/cand/runs"
+# Where `--record` stores a product that differs from the recorded one.
+references = "~/data/imap-doas/cand/references"
+# Relative change of slots/s (and of host allocation in tier 2) accepted
+# before a run counts as slower. Repeated runs on the shared GPU machine
+# scatter by 5–15 %.
+timing_tolerance = 0.15
+# Relative growth of host allocation accepted in tier 2. Repeated runs of one
+# revision allocate within 0.5 % of each other.
+allocation_tolerance = 0.05
+
+# The files that the recipes name, by name.
+[spectroscopy]
+"solar_757.tsv" = "~/data/imap-doas/artifacts/solar/fluorescence_757nm.tsv"
+"solar_770_to_772.tsv" = "~/data/imap-doas/artifacts/longwave-sif/toon_2024_768p5_773p5.tsv"
+"H2O.jls" = "~/data/imap-doas/host-speed/tables/H2O.jls"
+"O2.jls" = "~/data/imap-doas/host-speed/tables/O2.jls"
+
+# Each recipe runs with its run template; [orbit.run] and [granules.run]
+# change template settings, `oco.l1b`, `oco.met`, `oco.frames` and `output`
+# are set by the benchmark.
+[recipes.three_window]
+recipe = "../../examples/oco2/native/three_window_recipe.toml"
+run = "../../examples/oco2/native/modern_sif_run.toml"
+
+[recipes.modern]
+recipe = "../../examples/oco2/native/modern_sif_recipe.toml"
+run = "../../examples/oco2/native/modern_sif_run.toml"
+
+# Tier 2: one nadir orbit of 53,616 slots.
+[orbit]
+l1b = "~/data/imap-doas/inputs/58704a/l1b.h5"
+met = "~/data/imap-doas/inputs/58704a/met.nc4"
+recipes = ["three_window", "modern"]
+# First and last frame of the warm-up run, which compiles every method.
+warmup_frames = [4200, 4263]
+repetitions = 2
+threads = 16
+
+[orbit.run.oco]
+workers = 8
+
+# Tier 3: 12 JJA granules (540,480 slots), largest first, shared by four
+# processes of 12 pinned cores (one per core set). Each process warms on the
+# orbit of tier 2. The granules are not part of the repository; stage them in
+# `directory` (on a local disk for timing).
+[granules]
+directory = "~/data/imap-doas/inputs/jja"
+recipe = "three_window"
+repetitions = 2
+processes = 4
+threads = 12
+core_sets = [
+  "1,3,5,7,9,11,13,15,17,19,21,23",
+  "25,27,29,31,33,35,37,39,41,43,45,47",
+  "0,2,4,6,8,10,12,14,16,18,20,22",
+  "24,26,28,30,32,34,36,38,40,42,44,46",
+]
+
+# The granules in the order they are taken: L1B and Met file in `directory`, and slots.
+[[granules.queue]]
+l1b = "oco2_L1bScGL_58698a_250715_B11213r_250811204510.h5"
+met = "oco2_L2MetGL_58698a_250715_B11213r_250811211053.nc4"
+slots = 71064
+
+[[granules.queue]]
+l1b = "oco2_L1bScGL_53762a_240810_B11205r_240906010519.h5"
+met = "oco2_L2MetGL_53762a_240810_B11205r_240906013108.nc4"
+slots = 71040
+
+[[granules.queue]]
+l1b = "oco2_L1bScGL_58225a_250612_B11213r_250710022024.h5"
+met = "oco2_L2MetGL_58225a_250612_B11213r_250710024146.nc4"
+slots = 70992
+
+[[granules.queue]]
+l1b = "oco2_L1bScND_58700a_250715_B11213r_250811204512.h5"
+met = "oco2_L2MetND_58700a_250715_B11213r_250811211104.nc4"
+slots = 67008
+
+[[granules.queue]]
+l1b = "oco2_L1bScND_58224a_250612_B11213r_250710022017.h5"
+met = "oco2_L2MetND_58224a_250612_B11213r_250710024123.nc4"
+slots = 66960
+
+[[granules.queue]]
+l1b = "oco2_L1bScND_53768a_240810_B11205r_240906010819.h5"
+met = "oco2_L2MetND_53768a_240810_B11205r_240906013318.nc4"
+slots = 66960
+
+[[granules.queue]]
+l1b = "oco2_L1bScND_58704a_250715_B11213r_250811204620.h5"
+met = "oco2_L2MetND_58704a_250715_B11213r_250811211311.nc4"
+slots = 53616
+
+[[granules.queue]]
+l1b = "oco2_L1bScGL_58705a_250715_B11213r_250811204629.h5"
+met = "oco2_L2MetGL_58705a_250715_B11213r_250811211320.nc4"
+slots = 45936
+
+[[granules.queue]]
+l1b = "oco2_L1bScXS_58705a_250715_B11213r_250811204714.h5"
+met = "oco2_L2MetXS_58705a_250715_B11213r_250811211359.nc4"
+slots = 7728
+
+[[granules.queue]]
+l1b = "oco2_L1bScXS_58703a_250715_B11213r_250811204619.h5"
+met = "oco2_L2MetXS_58703a_250715_B11213r_250811211258.nc4"
+slots = 7200
+
+[[granules.queue]]
+l1b = "oco2_L1bScTG_58710a_250715_B11213r_250811204948.h5"
+met = "oco2_L2MetTG_58710a_250715_B11213r_250811211619.nc4"
+slots = 6216
+
+[[granules.queue]]
+l1b = "oco2_L1bScTG_58703a_250715_B11213r_250811204559.h5"
+met = "oco2_L2MetTG_58703a_250715_B11213r_250811211256.nc4"
+slots = 5760
+
+[granules.run]
+detect_potassium_emission = false
+
+[granules.run.oco]
+workers = 8

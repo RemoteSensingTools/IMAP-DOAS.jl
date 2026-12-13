@@ -32,7 +32,7 @@ upper bound and `maximum_pressure_factor × Met surface pressure`. With
 the recipe above the factor sets the bound, and the measured surface
 sets the prior center. The opt-in applies to a non-scattering window
 with fixed O₂ from an ABSCO table with a zero foreign-broadener node.
-It also accepts fixed H₂O in the [three-window SIF recipe](modern_sif_recipe.toml).
+It also accepts fixed H₂O in the [modern SIF recipe](modern_sif_recipe.toml).
 The hydrostatic native reader supplies the specific humidity and temperature from its
 deepest active Met layer. The slab uses the ABSCO cross section at the
 measured surface pressure and that temperature, with the foreign broadener
