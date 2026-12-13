@@ -20,6 +20,7 @@ kind_label(::Type{Shift}) = "shift"
 kind_label(::Type{WavelengthCalibration}) = "wavelength_calibration"
 kind_label(::Type{SolarStretch}) = "solar_stretch"
 kind_label(::Type{ResidualSolarVelocity}) = "residual_solar_velocity"
+kind_label(::Type{ResidualAtmosphericVelocity}) = "residual_atmospheric_velocity"
 kind_label(::Type{PotassiumWidth}) = "potassium_width"
 kind_label(::Type{ReflectorPressure{PhysicalReflectorPressure}}) = "reflector_pressure"
 kind_label(::Type{ReflectorPressure{EffectiveOxygenPath}}) = "effective_oxygen_path_pressure"
@@ -33,7 +34,7 @@ selects directly (profile modes and archived subcolumns come from
 `recipe_state_kind` builds the kind from the state table.
 """
 const STATE_KINDS = label_table(kind_label, (GasScale, GasLogScale, RelativeSIF, Shift, WavelengthCalibration,
-    SolarStretch, ResidualSolarVelocity, PotassiumWidth, ReflectorPressure{PhysicalReflectorPressure},
+    SolarStretch, ResidualSolarVelocity, ResidualAtmosphericVelocity, PotassiumWidth, ReflectorPressure{PhysicalReflectorPressure},
     ReflectorPressure{EffectiveOxygenPath}))
 
 """

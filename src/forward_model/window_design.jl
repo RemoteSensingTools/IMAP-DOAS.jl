@@ -238,7 +238,8 @@ function kernel_groups(a,row,solar_state_kind,basis_family,order,grid_center_nm,
                           solar_to_instrument_doppler_factor=a.solar_to_instrument_doppler_factor,
                           telluric_offset_nm=a.telluric_offset_nm, solar_offset_nm=a.solar_offset_nm),
               calibration=(; calibration_basis=a.calibration_basis, calibration_indices=a.calibration_indices),
-              rows=(; shift_row=row(Shift), solar_row=row(SolarWavelengthState), solar_state_kind, width_row=row(PotassiumWidth)),
+              rows=(; shift_row=row(Shift), solar_row=row(SolarWavelengthState), solar_state_kind, width_row=row(PotassiumWidth),
+                      atmosphere_row=row(ResidualAtmosphericVelocity)),
               spectral=(; basis_family, order, grid_center_nm, half_width, plane, potassium, interpolant))
 end
 

@@ -42,6 +42,7 @@ const TEST_FILES = [
     "sequence_priors.jl",
     "writers_native.jl",
     "solar_stretch.jl",
+    "telluric_velocity.jl",
     "solar.jl",
     "direct_sun.jl",
     "truth_recovery.jl",

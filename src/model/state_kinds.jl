@@ -1,5 +1,6 @@
 # Nonlinear state kinds (gas scales, shift, wavelength calibration, solar stretch and
-# velocity, K I width, reflector pressure, profile modes) and their units, bounds and steps.
+# velocity, residual atmospheric velocity, K I width, reflector pressure, profile modes)
+# and their units, bounds, steps and default priors.
 
 abstract type StateKind end
 """Multiplicative scale on a gas prior profile."""
@@ -85,7 +86,49 @@ struct SolarStretch <: StateKind end
 """Solar-only LOS velocity correction in m/s. Positive recession redshifts solar lines."""
 struct ResidualSolarVelocity <: StateKind end
 
+"""
+    ResidualAtmosphericVelocity()
+
+Residual line-of-sight velocity in m/s of the absorbing atmosphere relative to
+the instrument, on top of the telluric Doppler factor `D_t` of the geometry.
+Positive recession (the atmosphere moving away from the instrument) redshifts
+the telluric lines: a gas line at rest wavelength `λ_rest` is observed at
+`D_t (1 + v/c) λ_rest`. Only the gas optical depths move; the solar spectrum,
+the SIF shape, the K I line and the continuum keep the geometric telluric
+wavelength. Recipe kind `"residual_atmospheric_velocity"`.
+"""
+struct ResidualAtmosphericVelocity <: StateKind end
+
 const SolarWavelengthState = Union{SolarStretch,ResidualSolarVelocity}
+
+"""
+    VelocityStateDefaults(center_m_s, sigma_m_s, step_m_s)
+
+Defaults of a velocity state, in m/s: the center and standard deviation of
+the Gaussian prior a recipe state without a prior receives, and the state's
+finite-difference step. Those of `ResidualAtmosphericVelocity` are
+`ATMOSPHERIC_VELOCITY_DEFAULTS`, read from
+`src/parameters/atmospheric_velocity.toml`, which justifies each value.
+"""
+struct VelocityStateDefaults
+    center_m_s::Float64
+    sigma_m_s::Float64
+    step_m_s::Float64
+end
+function velocity_state_defaults(table, path)
+    keys = ("center_m_s","sigma_m_s","step_m_s")
+    fields(table, keys, path)
+    center, sigma, step = (finite_m_s(required(table,key,path),"$path.$key") for key in keys)
+    sigma > 0 && step > 0 || throw(ArgumentError("$path needs positive sigma_m_s and step_m_s"))
+    return VelocityStateDefaults(center,sigma,step)
+end
+finite_m_s(x::Real,path) = isfinite(x) ? Float64(x) : throw(ArgumentError("$path must be finite"))
+finite_m_s(x,path) = throw(ArgumentError("$path must be a number in m/s"))
+const ATMOSPHERIC_VELOCITY_DEFAULTS_PATH = joinpath(@__DIR__, "..", "parameters", "atmospheric_velocity.toml")
+include_dependency(ATMOSPHERIC_VELOCITY_DEFAULTS_PATH)
+"""Defaults of the residual atmospheric velocity state (`src/parameters/atmospheric_velocity.toml`)."""
+const ATMOSPHERIC_VELOCITY_DEFAULTS =
+    velocity_state_defaults(parsefile(ATMOSPHERIC_VELOCITY_DEFAULTS_PATH),"src/parameters/atmospheric_velocity.toml")
 
 """Solar stretch of the fixed Doppler mapping: the origin of its fitted coordinate."""
 const SOLAR_STRETCH_ORIGIN = 1.0
@@ -103,11 +146,25 @@ resolves `δ` to its own relative precision.
 fitted_origin(::StateKind) = zero(Float64)
 fitted_origin(::SolarStretch) = SOLAR_STRETCH_ORIGIN
 
+"""
+    recession_delta(v) -> δ
+
+Relative change `δ = 1/(1 + v/c) - 1 = -v/(c + v)` of a rest-frame wavelength
+for a residual line-of-sight recession `v` (m/s) of the source or absorber:
+the rest wavelength sampled at an observed wavelength `λ` is `λ (1 + δ)`.
+Carried as `δ` rather than as the factor `1 + δ`, it keeps its own relative
+precision in Float32 (`δ ≈ -3.3 × 10⁻⁸` for 10 m/s, below `eps(1f0)`).
+"""
+recession_delta(value) = -value/(oftype(value,SPEED_OF_LIGHT_M_S)+value)
+"""Derivative `dδ/dv = -c/(c + v)²` of [`recession_delta`](@ref), per m/s."""
+function recession_delta_derivative(value)
+    c = oftype(value,SPEED_OF_LIGHT_M_S)
+    return -c/(c+value)^2
+end
+
 # Relative change of the solar wavelength for the fitted coordinate of the state.
 solar_wavelength_delta(::SolarStretch, δ) = δ
-function solar_wavelength_delta(::ResidualSolarVelocity, value)
-    return -value/(oftype(value,SPEED_OF_LIGHT_M_S)+value)
-end
+solar_wavelength_delta(::ResidualSolarVelocity, value) = recession_delta(value)
 
 function solar_scale_limits(kind::SolarStretch,lower,upper,::Type{T}) where T
     origin = fitted_origin(kind)
@@ -119,20 +176,41 @@ function solar_scale_limits(kind::SolarStretch,lower,upper,::Type{T}) where T
     return min(lower,working_scale(δlo)), max(upper,working_scale(δhi))
 end
 
-function solar_scale_limits(::ResidualSolarVelocity,lower,upper,::Type{T}) where T
+solar_scale_limits(::ResidualSolarVelocity,lower,upper,::Type{T}) where T =
+    recession_scale_limits(lower,upper,T,"residual solar velocity")
+
+"""
+    recession_scale_limits(lower, upper, T, name) -> (lo, hi)
+
+Bounds of the rest-frame wavelength scale `1 + recession_delta(v)` over the
+velocity bounds `lower`, `upper` (m/s), enclosing both the exact scales and
+those of velocities rounded to the working precision `T`. `name` labels the
+state in errors.
+"""
+function recession_scale_limits(lower,upper,::Type{T},name) where T
     -T(SPEED_OF_LIGHT_M_S) < T(lower) < T(upper) < Inf ||
-        throw(ArgumentError("residual solar velocity requires distinct finite bounds in $T precision"))
-    correction = ResidualSolarVelocity()
+        throw(ArgumentError("$name requires distinct finite bounds in $T precision"))
     nominal_scale(v) = SPEED_OF_LIGHT_M_S/(SPEED_OF_LIGHT_M_S+v)
-    working_scale(v) = 1+Float64(solar_wavelength_delta(correction,T(v)))
+    working_scale(v) = 1+Float64(recession_delta(T(v)))
     # The scale decreases with recession. Enclose both exact configured
     # and working-precision endpoints before padding the wavelength grid.
     lo = prevfloat(min(nominal_scale(upper),working_scale(upper)))
     hi = nextfloat(max(nominal_scale(lower),working_scale(lower)))
     0 < lo < hi < Inf ||
-        throw(ArgumentError("residual solar velocity needs finite positive wavelength scale bounds in $T"))
+        throw(ArgumentError("$name needs finite positive wavelength scale bounds in $T"))
     return lo,hi
 end
+
+"""
+    telluric_scale_limits(kind, lower, upper, T) -> (lo, hi)
+
+Bounds of the scale from the geometric telluric wavelength to the wavelength
+at which the gas optical depths are sampled, for a state of `kind` that moves
+the telluric wavelength (`moves_telluric_wavelength`) with bounds `lower`,
+`upper`, in working precision `T`.
+"""
+telluric_scale_limits(::ResidualAtmosphericVelocity,lower,upper,::Type{T}) where T =
+    recession_scale_limits(lower,upper,T,"residual atmospheric velocity")
 
 abstract type ReflectorPressurePolicy end
 struct PhysicalReflectorPressure <: ReflectorPressurePolicy end
@@ -183,7 +261,7 @@ outside the package, declares its role, so a new kind that moves detector
 wavelengths cannot be ignored there by mistake.
 """
 detector_wavelength_role(::Union{GasProfileState,RelativeSIF,SolarStretch,ResidualSolarVelocity,
-                                 ReflectorPressure,PotassiumWidth}) = FixedDetectorWavelength()
+                                 ResidualAtmosphericVelocity,ReflectorPressure,PotassiumWidth}) = FixedDetectorWavelength()
 detector_wavelength_role(kind::Union{Shift,WavelengthCalibration}) = kind
 
 """
@@ -223,7 +301,20 @@ states, `SolarWavelengthState`). There is no fallback, so a new kind must answer
 """
 moves_solar_wavelength(::SolarWavelengthState) = true
 moves_solar_wavelength(::Union{GasProfileState,RelativeSIF,Shift,WavelengthCalibration,
-                               ReflectorPressure,PotassiumWidth}) = false
+                               ResidualAtmosphericVelocity,ReflectorPressure,PotassiumWidth}) = false
+"""
+    moves_telluric_wavelength(kind) -> Bool
+
+Whether `kind` scales the wavelength at which the gas optical depths are
+sampled relative to the geometric telluric wavelength (`ResidualAtmosphericVelocity`),
+so the absorption grid must cover its bounds (`absorption_spectral_support`
+in solar.jl, through `telluric_scale_limits`). A detector shift moves the
+telluric wavelength itself and is covered by the detector calibration bounds.
+There is no fallback, so a new kind must answer.
+"""
+moves_telluric_wavelength(::ResidualAtmosphericVelocity) = true
+moves_telluric_wavelength(::Union{GasProfileState,RelativeSIF,Shift,WavelengthCalibration,SolarWavelengthState,
+                                  ReflectorPressure,PotassiumWidth}) = false
 
 # One detector calibration term over the fine grid: its bounds `lo`, `hi` (pm), its
 # smallest contribution to the slope of the wavelength mapping and the number of
@@ -262,6 +353,8 @@ state_defaults(::Shift) = (unit="pm", lower=-Inf, step=0.05)
 state_defaults(::WavelengthCalibration) = state_defaults(Shift())
 state_defaults(::SolarStretch) = (unit="1", lower=0.0, step=1e-6)
 state_defaults(::ResidualSolarVelocity) = (unit="m/s", lower=-Inf, step=1e-6*SPEED_OF_LIGHT_M_S)
+state_defaults(::ResidualAtmosphericVelocity) =
+    (unit="m/s", lower=-Inf, step=ATMOSPHERIC_VELOCITY_DEFAULTS.step_m_s)
 state_defaults(::ReflectorPressure) = (unit="hPa", lower=0.0, step=1.0)
 
 function state_profile(::GasProfileState, species, pressure, path)
@@ -280,6 +373,19 @@ default_state_prior(::StateKind) = Uninformative()
 default_state_prior(::RelativeSIF) = GaussianPrior(0.0,1.0)
 default_state_prior(::SolarStretch) = GaussianPrior(1.0,0.001)
 nominal_prior_initial(::SolarStretch) = 1.0
+default_state_prior(::ResidualAtmosphericVelocity) =
+    GaussianPrior(ATMOSPHERIC_VELOCITY_DEFAULTS.center_m_s,ATMOSPHERIC_VELOCITY_DEFAULTS.sigma_m_s)
+
+"""
+    check_kind_bounds(kind, state, path)
+
+Bounds a state of `kind` requires beyond `lower < upper`, checked by
+`validate_state_options`; none by default.
+"""
+check_kind_bounds(::StateKind,state,path) = nothing
+check_kind_bounds(::ResidualAtmosphericVelocity,state,path) =
+    -SPEED_OF_LIGHT_M_S < state.lower < state.upper < Inf ||
+        throw(ArgumentError("$path needs finite atmospheric velocity bounds with the lower above −c"))
 
 """
 Whether a state kind may carry its first guess between batches: offsets that

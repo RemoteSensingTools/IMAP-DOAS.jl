@@ -320,7 +320,7 @@ native_optional_fields(::Val{false},fields) = NamedTuple{fieldnames(NativeOption
 # for the detector wavelengths `λ` over the Doppler factors `doppler`, padded by
 # the interpolation stencil's nodes at the largest grid spacing.
 function native_gas_bounds(recipe,input,window,states,λ,doppler,precision)
-    lower,upper = I.spectral_support(λ,window,states,s->s.upper,doppler,precision)
+    lower,upper = I.absorption_spectral_support(λ,window,states,s->s.upper,doppler,precision)
     padding = I.solar_padding_nodes(recipe.spectral_interpolant) * I.grid_spacing(input,window)
     return lower-padding, upper+padding
 end
@@ -385,10 +385,11 @@ function native_window_input(recipe,input,window,detector,band,atm,geometry,meta
             noise[i] = Inf
         end
     end
-    # The telluric rest grid spans all permitted detector calibrations; the
-    # solar source additionally pads for solar-specific Doppler and stretch.
+    # The telluric rest grid spans all permitted detector calibrations and a
+    # residual atmospheric velocity; the solar source additionally pads for
+    # solar-specific Doppler and stretch.
     λ = detector.wavelength
-    first_gas,last_gas = I.spectral_support(λ,window,states,s->s.upper,(geometry.telluric,),precision)
+    first_gas,last_gas = I.absorption_spectral_support(λ,window,states,s->s.upper,(geometry.telluric,),precision)
     count = ceil(Int, (last_gas-first_gas) / I.grid_spacing(input,window)) + 1
     # Keep the nodes the interpolation stencil reads beyond the support, at
     # the spacing of the unpadded grid, so samples at the ends never read held values.

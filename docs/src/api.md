@@ -68,6 +68,8 @@ Shift
 SolarStretch
 IMAPDOAS.fitted_origin
 ResidualSolarVelocity
+ResidualAtmosphericVelocity
+IMAPDOAS.recession_delta
 WavelengthCalibration
 DetectorOffset
 FlatShape

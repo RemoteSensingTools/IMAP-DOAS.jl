@@ -107,7 +107,7 @@ function validate_window_states(window, states)
     end
     isnothing(window.potassium) && any(s -> s.kind isa PotassiumWidth,states) &&
         throw(ArgumentError("$path needs a potassium line for its fitted width"))
-    for kind in (Shift, SolarWavelengthState, ReflectorPressure, PotassiumWidth)
+    for kind in (Shift, SolarWavelengthState, ResidualAtmosphericVelocity, ReflectorPressure, PotassiumWidth)
         count(state -> state.kind isa kind, states) <= 1 ||
             throw(ArgumentError("$path contains multiple $kind states"))
     end

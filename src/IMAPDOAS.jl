@@ -26,7 +26,7 @@ export RetrievalModel, Recipe, Window, State, Run, CPU, NVIDIA, DetectorConvolut
     WavelengthCoordinate, DetectorCoordinate,
     prepare, prepare_retrieval, PreparedRetrieval, simulate, compare_models, retrieve, retrieve_batch, run_retrieval, validate, profile_diagnostics, ColumnRatio, column_ratio, IDPCloudScreen, main,
     AbstractRadiativeTransfer, NonScattering, parse_radiative_transfer, prepare_transport, transport_evaluator, transport_name,
-    optical_depth, response_matrix, GasScale, GasLogScale, Shift, WavelengthCalibration, SolarStretch, ResidualSolarVelocity, ReflectorPressure, EffectiveOxygenPath, PotassiumWidth,
+    optical_depth, response_matrix, GasScale, GasLogScale, Shift, WavelengthCalibration, SolarStretch, ResidualSolarVelocity, ResidualAtmosphericVelocity, ReflectorPressure, EffectiveOxygenPath, PotassiumWidth,
     GasProfile, PressureLayers, ArchivedOCOSubcolumns, ProfileModes, ProfilePrior, ColumnScale, eigenprofile,
     FullLayerOptics, ArchivedAbscoSubcolumnOptics, BatchedLayerOptics,
     WarnTableNodes, ErrorTableNodes, AllowTableNodes,

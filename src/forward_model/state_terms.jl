@@ -80,6 +80,10 @@ struct SolarTerm <: RadianceTerm
 end
 """The Lorentz half-width of the potassium line in pm."""
 struct WidthTerm <: RadianceTerm end
+"""A residual atmospheric velocity in m/s, which moves the gas optical depths, with its state row."""
+struct AtmosphericVelocityTerm <: RadianceTerm
+    position::Int32
+end
 
 radiance_term(::RelativeSIF,slot::StateSlot) = RelativeSIFTerm()
 radiance_term(::Union{GasScale,ArchivedOCOSubcolumn,ProfileMode},slot::StateSlot) = GasTerm(slot.column,slot.position)
@@ -93,6 +97,7 @@ calibration_slot(::StateKind,m,states) = 0
 calibration_slot(::WavelengthCalibration,m,states) = count(k -> states[k].kind isa WavelengthCalibration,1:m)
 radiance_term(::SolarWavelengthState,slot::StateSlot) = SolarTerm(slot.position)
 radiance_term(::PotassiumWidth,slot::StateSlot) = WidthTerm()
+radiance_term(::ResidualAtmosphericVelocity,slot::StateSlot) = AtmosphericVelocityTerm(slot.position)
 
 """
     depth_term(kind, slot) -> Union{RadianceTerm,Nothing}

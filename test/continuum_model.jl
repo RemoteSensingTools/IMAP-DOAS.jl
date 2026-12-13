@@ -178,14 +178,16 @@ function check_state_kind_labels()
 end
 
 """
-Every package state kind says how it moves the detector and the solar
-wavelengths; there is no fallback, so a kind defined elsewhere must answer too.
+Every package state kind says how it moves the detector, the solar and the
+telluric absorption wavelengths; there is no fallback, so a kind defined elsewhere must answer too.
 """
 function check_state_kind_roles()
     for T in concrete_kind_types(IMAPDOAS.StateKind)
-        @test hasmethod(IMAPDOAS.detector_wavelength_role,Tuple{T}) && hasmethod(IMAPDOAS.moves_solar_wavelength,Tuple{T})
+        @test hasmethod(IMAPDOAS.detector_wavelength_role,Tuple{T}) && hasmethod(IMAPDOAS.moves_solar_wavelength,Tuple{T}) &&
+              hasmethod(IMAPDOAS.moves_telluric_wavelength,Tuple{T})
     end
     @test_throws MethodError IMAPDOAS.moves_solar_wavelength(ExternalTestKind())
+    @test_throws MethodError IMAPDOAS.moves_telluric_wavelength(ExternalTestKind())
     @test IMAPDOAS.moves_solar_support(SolarStretch()) && IMAPDOAS.moves_solar_support(WavelengthCalibration(1))
     @test !IMAPDOAS.moves_solar_support(Shift()) && !IMAPDOAS.moves_solar_support(GasScale())
 end

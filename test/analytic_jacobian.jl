@@ -32,6 +32,8 @@ function analytic_jacobian_cases()
     push!(cases,"AfterILS shift and log water" => (T -> ((r,s) = stacked_scenes(;precision=T); (r,first(s)))))
     push!(cases,"reflector, potassium width, solar velocity" =>
                 (T -> ((r,s) = effective_surface_scenes(;precision=T); (r,first(s)))))
+    push!(cases,"atmospheric velocity with a separate surface column" =>
+                (T -> ((r,s) = effective_surface_scenes(;precision=T,telluric=true); (r,first(s)))))
     push!(cases,"reflector inside the atmosphere, curved layer depths" => (T -> curved_reflector_scene(;precision=T)))
     push!(cases,"profile modes and log scale" => (T -> ((;recipe,scene) = profile_mode_problem(;precision=T); (recipe,scene))))
     push!(cases,"archived OCO subcolumns" => (T -> ((;model,scene) = archived_subcolumn_problem(;precision=T); (model,scene))))

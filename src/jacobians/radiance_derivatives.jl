@@ -49,22 +49,28 @@ end
     wavelength_derivative(h, s, d) -> (reflected, emitted)
 
 Radiance derivative of a state that moves the observed wavelength by `h` nm
-per unit, through the telluric and solar wavelengths, the continuum and the
-emission.
+per unit, through the telluric, absorption and solar wavelengths, the
+continuum and the emission. The absorption wavelength moves `1 + δ` times as
+far as the telluric wavelength under a residual atmospheric velocity
+(`s.telluric_delta`, zero without one).
 """
 @inline function wavelength_derivative(h,s,d)
     dλ_telluric = h/s.telluric_doppler_factor[d.j]
     dλ_solar = h/s.solar_to_instrument_doppler_factor[d.j]*(one(h)+s.delta)
+    absorption_scale = one(h)+s.telluric_delta
+    dλ_absorption = dλ_telluric*absorption_scale
 
-    # Product rule for P × S × T. The two spectral slopes use different rest frames.
+    # Product rule for P × S × T. The spectral slopes use different rest frames.
     solar_term = d.solar_slope*dλ_solar*s.attenuation
-    absorption_term = d.path*d.τ_slope*dλ_telluric*s.reflected
+    absorption_term = d.path*d.τ_slope*dλ_absorption*s.reflected
     continuum_term = s.reflected*d.dP*dλ_telluric/s.half_width
     reflected = (solar_term - absorption_term)*d.P + continuum_term
 
-    # Wavelength changes both the intrinsic emission spectrum and its transmission.
-    sif_slope = d.shape_slope*d.emission + d.shape*d.emission_slope*d.τ_surface_slope
-    line_slope = d.line_offset_slope*d.line_emission + d.line*d.line_emission_slope*d.τ_surface_slope
+    # Wavelength changes both the intrinsic emission spectrum and its transmission,
+    # whose optical depth is sampled at the absorption wavelength.
+    τ_surface_slope = d.τ_surface_slope*absorption_scale
+    sif_slope = d.shape_slope*d.emission + d.shape*d.emission_slope*τ_surface_slope
+    line_slope = d.line_offset_slope*d.line_emission + d.line*d.line_emission_slope*τ_surface_slope
     emitted = (d.emission_weight*sif_slope + d.line_weight*line_slope)*dλ_telluric
     return reflected, emitted
 end
@@ -77,6 +83,33 @@ end
 end
 @inline radiance_derivative(::WidthTerm,J,s,d) =
     (zero(d.P), d.line_weight*d.line_width_slope*oftype(d.P,NANOMETERS_PER_PICOMETER)*d.line_emission)
+
+"""
+    radiance_derivative(::AtmosphericVelocityTerm, J, s, d) -> (reflected, emitted)
+
+Derivative with respect to a residual atmospheric velocity `v` (m/s). The gas
+optical depths are sampled at `λ_a = λ_t (1 + δ(v))` (absolute wavelengths,
+`λ_t` the telluric wavelength, `δ = recession_delta(v)`), so
+
+    ∂λ_a/∂v = δ'(v) · λ_t,     ∂τ/∂v = τ'(λ_a) · ∂λ_a/∂v,
+
+with `δ'(v) = -c/(c + v)²` (`recession_delta_derivative`). Positive `v`
+samples shorter rest wavelengths, which moves the gas lines toward longer
+observed wavelengths. Through Beer–Lambert:
+
+    ∂reflected/∂v = -(m_sun + m_view) · τ'(λ_a) · ∂λ_a/∂v · reflected · P
+    ∂emitted/∂v   = (a_sif · shape · ∂T_sif/∂τ + a_line · line · ∂T_line/∂τ) · τ_surface'(λ_a) · ∂λ_a/∂v
+
+The solar spectrum, the emission shape, the K I profile and the continuum do
+not depend on `v`. A separately prepared surface column (`surface_depth`) is
+atmospheric absorption too and moves with the gas lines.
+"""
+@inline function radiance_derivative(t::AtmosphericVelocityTerm,J,s,d)
+    dλ = recession_delta_derivative(s.state[t.position,d.b])*(s.telluric_wavelength+s.grid_center_nm)
+    reflected = -d.path*d.τ_slope*dλ*s.reflected*d.P
+    emitted = (d.emission_weight*d.shape*d.emission_slope + d.line_weight*d.line*d.line_emission_slope)*d.τ_surface_slope*dλ
+    return reflected, emitted
+end
 
 # Storage of the contracted fine-grid derivatives. A detector-space continuum
 # multiplies the reflected beam after integration, so its reflected and
@@ -103,10 +136,7 @@ end
 
 """Derivative of `solar_wavelength_delta` with respect to the solar state."""
 solar_wavelength_delta_derivative(::SolarStretch,value) = one(value)
-function solar_wavelength_delta_derivative(::ResidualSolarVelocity,value)
-    c = oftype(value,SPEED_OF_LIGHT_M_S)
-    return -c/(c+value)^2
-end
+solar_wavelength_delta_derivative(::ResidualSolarVelocity,value) = recession_delta_derivative(value)
 
 @inline surface_slope(scheme,::Nothing,grid,k,f,x,b,slope) = slope
 @inline surface_slope(scheme,depth,grid,k,f,x,b,slope) = interpolant_slope(scheme,grid,depth,k,f,x,b)
@@ -172,7 +202,7 @@ end
 Quantities shared by the `radiance_derivative` methods of one fine-grid
 sample: its indices `i`, `b`, `j`; the total air mass `path` (incident plus
 viewing; the incident leg alone for a direct-sun window) and `viewing_airmass`; the wavelength slopes of the optical depth (`τ_slope`,
-`τ_surface_slope`), solar spectrum (`solar_slope`) and emission shape
+`τ_surface_slope`, per unit absorption wavelength), solar spectrum (`solar_slope`) and emission shape
 (`shape_slope`); the fine-grid continuum `P` and its derivative `dP` in the
 normalized wavelength; and the weighted emission and potassium line values and
 slopes. Terms that do not read a value leave its computation to be eliminated.
@@ -182,8 +212,9 @@ slopes. Terms that do not read a value leave its computation to be eliminated.
     scheme = s.interpolant
     path = s.incident_airmass[j] + s.viewing_airmass[j]
     viewing_airmass = s.viewing_airmass[j]
-    τ_slope = interpolant_slope(scheme,s.absorption_grid,s.depth,s.ka,s.fa,s.telluric_wavelength,b)
-    τ_surface_slope = surface_slope(scheme,s.surface_optical_depth,s.absorption_grid,s.ka,s.fa,s.telluric_wavelength,b,τ_slope)
+    # Optical-depth slopes per unit absorption wavelength, where the depths are sampled.
+    τ_slope = interpolant_slope(scheme,s.absorption_grid,s.depth,s.ka,s.fa,s.gas_wavelength,b)
+    τ_surface_slope = surface_slope(scheme,s.surface_optical_depth,s.absorption_grid,s.ka,s.fa,s.gas_wavelength,b,τ_slope)
     solar_slope = interpolant_slope(scheme,s.solar_grid,s.solar,s.ks,s.fs,s.solar_wavelength,b)
     weights = J.weights
     # Fine-grid continuum and its derivative in the normalized wavelength x.

@@ -235,6 +235,38 @@ function spectral_support(wavelength, window, states, upper_bound, doppler, ::Ty
     return lower,upper
 end
 
+"""
+    telluric_scale_limits(states, upper_bound, T) -> (lo, hi)
+
+Bounds of the scale from the geometric telluric wavelength to the wavelength
+at which the gas optical depths are sampled: those of the window's state that
+moves the telluric wavelength (`moves_telluric_wavelength`), with upper bound
+`upper_bound(state)`, or `(1, 1)` without one.
+"""
+function telluric_scale_limits(states,upper_bound,::Type{T}) where T
+    for state in states
+        moves_telluric_wavelength(state.kind) || continue
+        return telluric_scale_limits(state.kind,state.lower,upper_bound(state),T)
+    end
+    return (1.0,1.0)
+end
+
+"""
+    absorption_spectral_support(wavelength, window, states, upper_bound, doppler, T) -> (lower, upper)
+
+Absolute wavelength interval (nm) at which the gas optical depths of the
+window are sampled: the telluric `spectral_support` over the Doppler factors
+`doppler`, scaled by the bounds of a residual atmospheric velocity
+(`telluric_scale_limits`) and then padded for reduced precision. Without such
+a state it is the telluric `spectral_support`.
+"""
+function absorption_spectral_support(wavelength, window, states, upper_bound, doppler, ::Type{T}) where T
+    lower, upper = spectral_support(wavelength,window,states,upper_bound,doppler,T)
+    lo, hi = telluric_scale_limits(states,upper_bound,T)
+    isone(lo) && isone(hi) && return lower, upper
+    return rest_support_margin(lo*lower,hi*upper,window,T)
+end
+
 function solar_scale_limits(states,priors,::Type{T}) where T
     for state in states
         state.kind isa SolarWavelengthState || continue

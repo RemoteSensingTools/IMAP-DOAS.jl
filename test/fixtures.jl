@@ -198,8 +198,10 @@ end
 # The 770 nm window shared with `effective_surface_scenes`:
 # detector grid and response, a receding solar spectrum, an O₂ ABSCO table and
 # the recipe that fits an effective O₂ reflecting boundary, surface SIF and a
-# K I line with its width and a residual solar velocity.
-function effective_surface_setup(; precision=Float64)
+# K I line with its width and a residual solar velocity; with `telluric`, also
+# a residual atmospheric velocity, which moves the reflected-path and the
+# separately prepared surface optical depths.
+function effective_surface_setup(; precision=Float64, telluric=false)
     center, gaussian_hwhm = 770.108, 0.002
     λ = collect(769.6:0.001:770.3)
     detector = λ[30:8:end-30]
@@ -225,10 +227,15 @@ function effective_surface_setup(; precision=Float64)
     width = State(:width,PotassiumWidth();prior=Uninformative(10.0),lower=1.,upper=60.,step=0.1)
     velocity = State(:velocity,ResidualSolarVelocity();prior=Uninformative(0.),lower=-4000.,upper=4000.)
     line = PotassiumLine(center,gaussian_hwhm,0.015,SurfaceSIF(),false)
+    # The step of the solar velocity, so the reference differences of the
+    # analytic Jacobian test (`REFERENCE_STEP_FRACTION` of it) stay above rounding.
+    atmosphere = telluric ? (State(:telluric,ResidualAtmosphericVelocity();prior=Uninformative(0.),lower=-4000.,upper=4000.,
+                                   step=IMAPDOAS.state_defaults(ResidualSolarVelocity()).step),) : ()
     w = Window(:red;range_nm=extrema(λ),reference_nm=771.,continuum_degree=0,
-        emission=SurfaceSIF(),states=(:pressure,:width,:velocity),fixed_gases=("O2",),potassium=line)
+        emission=SurfaceSIF(),states=(:pressure,:width,:velocity,map(s -> Symbol(s.id),atmosphere)...),
+        fixed_gases=("O2",),potassium=line)
     tol = precision === Float32 ? 1e-5 : 1e-8
-    recipe = RetrievalModel((w,p_state,width,velocity);spectroscopy=Dict("O2"=>atlas),
+    recipe = RetrievalModel((w,p_state,width,velocity,atmosphere...);spectroscopy=Dict("O2"=>atlas),
         algorithm=OE.SafeguardedGaussNewton(max_iter=40,tol=tol))
     return (; center, gaussian_hwhm, λ, detector, R, solar_shape, receding, solar_factor, solar_grid, σ, p_state, recipe)
 end
@@ -236,19 +243,23 @@ end
 # Soundings with their own Met surface pressure, layer edges, humidity and
 # geometry fit an effective O₂ reflecting boundary, surface SIF and a K I line.
 # The window, tables and recipe are those of `effective_surface_setup`.
-function effective_surface_scenes(; precision=Float64)
-    setup = effective_surface_setup(; precision)
+function effective_surface_scenes(; precision=Float64, telluric=false)
+    setup = effective_surface_setup(; precision, telluric)
     (; detector, receding, recipe) = setup
     scenes = map(1:3) do k
         input, met = effective_surface_input(setup,k)
         scene = prepare(recipe,Dict("red"=>merge(input,Dict("radiance"=>zeros(length(detector)))));precision)
         truth = [0.92-0.01k,0.018+0.002k,0.0015]
-        modeled = simulate(scene,truth,[met-200+150k,17.0+k,receding-30k])
+        atmosphere = telluric ? [EFFECTIVE_SURFACE_TELLURIC_M_S*k] : Float64[]
+        modeled = simulate(scene,truth,[met-200+150k,17.0+k,receding-30k,atmosphere...])
         noisy = modeled .+ 5e-5 .* sin.(1.7 .* eachindex(modeled) .+ k)
         prepare(recipe,Dict("red"=>merge(input,Dict("radiance"=>noisy)));precision,frame=k,footprint=2,sounding_id=10+k)
     end
     return recipe, IMAPDOAS.SpectralScene[scenes...]
 end
+
+"""Residual atmospheric velocity (m/s) of sounding `k` of `effective_surface_scenes(; telluric=true)`, per `k`."""
+const EFFECTIVE_SURFACE_TELLURIC_M_S = 35.0
 
 # Inputs of sounding `k` of `effective_surface_scenes`, without radiance, and its Met surface pressure.
 function effective_surface_input(setup,k)
@@ -464,6 +475,7 @@ for K in (UndifferentiatedKind,InertKind)
     # Neither moves the detector or the solar wavelengths.
     @eval IMAPDOAS.detector_wavelength_role(::$K) = IMAPDOAS.FixedDetectorWavelength()
     @eval IMAPDOAS.moves_solar_wavelength(::$K) = false
+    @eval IMAPDOAS.moves_telluric_wavelength(::$K) = false
 end
 # Product labels of the kinds defined here.
 IMAPDOAS.kind_label(::Type{UndifferentiatedKind}) = "undifferentiated_test_kind"
@@ -915,7 +927,7 @@ with_interpolant(group,::Nothing) = group
 with_interpolant(group,scheme) = map(w -> (; w..., interpolant=scheme),group)
 
 """Whether a state moves the sample wavelengths, so its derivative uses the smoothed slopes."""
-wavelength_state(kind) = kind isa Union{Shift,WavelengthCalibration,IMAPDOAS.SolarWavelengthState}
+wavelength_state(kind) = kind isa Union{Shift,WavelengthCalibration,IMAPDOAS.SolarWavelengthState,ResidualAtmosphericVelocity}
 
 # Sixth-order central differences of the group model D(θ)c + offset(θ).
 function reference_jacobian(design!,D,θ,c,steps,affine)

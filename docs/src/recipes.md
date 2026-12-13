@@ -71,6 +71,7 @@ Each `[states.ID]` declares a `kind`. Use the [prior guide](priors.md) to specif
 | `"shift"` | Residual wavelength shift | `"pm"` | `-inf` | `0.05` |
 | `"solar_stretch"` | Multiplier of solar rest wavelength | `"1"` | Required positive bound | `1e-6` |
 | `"residual_solar_velocity"` | Additional solar-only recession | `"m/s"` | Required finite bound above `-c` | `299.792458` |
+| `"residual_atmospheric_velocity"` | Additional recession of the absorbing atmosphere, moving the gas lines only (prior N(0, 10 m/s) unless given) | `"m/s"` | Required finite bound above `-c` | `20` |
 | `"wavelength_calibration"` | One positive-order term in the detector wavelength correction | `"pm"` | Required finite bound | `0.05` |
 | `"potassium_width"` | Intrinsic Lorentz half-width at half maximum of the K I line (windows with a `potassium` line; see [potassium candidates](#Potassium-candidates-and-confirmed-fires)) | `"pm"` | `0` | `0.1` |
 | `"reflector_pressure"` | Reflecting pressure with fixed gas profiles, capped at the Met surface in native runs | `"hPa"` | `0` | `1.0` |
@@ -348,6 +349,26 @@ step = 29.9792458
 
 The [Doppler guide](retrieval.md#Detector-calibration-and-Doppler) gives the
 sign, parameter conversion and covariance transform.
+
+Use `kind = "residual_atmospheric_velocity"` to fit a residual line-of-sight
+velocity of the absorbing atmosphere in m/s, which moves only the gas
+optical depths relative to the instrument. Specify finite lower and upper
+bounds; the gas grid of a native OCO window is widened by them. Without
+`mean` and `sigma` or a `prior` table the state receives the Gaussian prior
+of [atmospheric_velocity.toml](../../src/parameters/atmospheric_velocity.toml),
+0 ± 10 m/s. A window accepts one such state.
+
+```toml
+[states.atmospheric_velocity_757]
+kind = "residual_atmospheric_velocity"
+unit = "m/s"
+lower = -100.0
+upper = 100.0
+```
+
+A window that already fits a `shift` and a `residual_solar_velocity` gains
+almost no information from it: the three move the gas and solar lines in only
+two independent ways (see [identifiability](retrieval.md#Detector-calibration-and-Doppler)).
 
 ## Compare gas columns across windows
 

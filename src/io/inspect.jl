@@ -102,5 +102,6 @@ state_description(k::WavelengthCalibration,s) = "detector wavelength correction,
 state_description(::Shift,s) = "common detector wavelength shift"
 state_description(::SolarStretch,s) = "solar wavelength multiplier"
 state_description(::ResidualSolarVelocity,s) = "residual solar LOS velocity, positive recession"
+state_description(::ResidualAtmosphericVelocity,s) = "residual atmospheric LOS velocity of the gas absorption, positive recession"
 Base.show(io::IO,::MIME"text/plain",r::Recipe) = inspect(io,r)
 inspect(r::Recipe) = inspect(stdout,r)

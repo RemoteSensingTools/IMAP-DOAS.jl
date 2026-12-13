@@ -122,6 +122,7 @@ function validate_state_options(state::State)
         throw(ArgumentError("$path.kind does not take a gas profile"))
     end
     state.lower < state.upper || throw(ArgumentError("invalid $path bounds"))
+    check_kind_bounds(kind,state,path)
     if kind isa PotassiumWidth
         state.lower >= 0 && isfinite(state.upper) ||
             throw(ArgumentError("$path needs nonnegative lower and finite upper potassium width bounds"))

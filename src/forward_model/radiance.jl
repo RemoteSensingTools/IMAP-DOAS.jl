@@ -105,15 +105,19 @@ interpolation scheme).
 
 Wavelengths (nm, relative to `grid_center_nm`):
 
-    observed            = λ[i] + shift + calibration polynomial      (instrument frame)
-    telluric_wavelength = (observed + telluric_offset_nm[j]) / telluric_doppler_factor[j]
-    solar_wavelength    = (observed + solar_offset_nm[j]) / solar_to_instrument_doppler_factor[j],
-                          then the fitted solar stretch
+    observed              = λ[i] + shift + calibration polynomial      (instrument frame)
+    telluric_wavelength   = (observed + telluric_offset_nm[j]) / telluric_doppler_factor[j]
+    absorption_wavelength = telluric_wavelength / (1 + v_atm/c)          (residual atmospheric velocity)
+    solar_wavelength      = (observed + solar_offset_nm[j]) / solar_to_instrument_doppler_factor[j],
+                            then the fitted solar stretch
 
-(`read_window` documents the Doppler factors and offsets.) Vertical optical
-depth `τ` (`depth`) is sampled at the telluric wavelength and solar
-irradiance `S` (`solar`) at the solar wavelength. The reflected beam per unit
-continuum is
+(`read_window` documents the Doppler factors and offsets; the division by
+`1 + v_atm/c` acts on absolute wavelengths and is applied as an offset,
+`absorption_wavelength`, and is absent without a residual atmospheric
+velocity state.) Vertical optical depth `τ` (`depth`) is sampled at the
+absorption wavelength, solar irradiance `S` (`solar`) at the solar
+wavelength, and the emission shape, K I line and pre-ILS continuum at the
+telluric wavelength. The reflected beam per unit continuum is
 
     reflected = S · exp[-(incident_airmass[j] + viewing_airmass[j]) · τ]
 
@@ -142,7 +146,7 @@ KernelAbstractions.
     (; columns, incident_airmass, viewing_airmass, telluric_doppler_factor, solar_to_instrument_doppler_factor,
        telluric_offset_nm, solar_offset_nm) = geometry
     (; calibration_basis, calibration_indices) = calibration
-    (; shift_row, solar_row, solar_state_kind, width_row) = rows
+    (; shift_row, solar_row, solar_state_kind, width_row, atmosphere_row) = rows
     (; basis_family, order, grid_center_nm, half_width, plane, potassium, interpolant) = spectral
     j = columns[b]
     # All wavelength grids are centered before conversion to the working precision.
@@ -156,10 +160,12 @@ KernelAbstractions.
     telluric_wavelength = (observed + telluric_offset_nm[j]) / telluric_doppler_factor[j]
     unstretched = (observed + solar_offset_nm[j]) / solar_to_instrument_doppler_factor[j]
     solar_wavelength, delta = stretched_solar_wavelength(solar_row,solar_state_kind,state,b,unstretched,grid_center_nm)
+    # A residual atmospheric velocity moves only the gas optical depths.
+    gas_wavelength, telluric_delta = absorption_wavelength(atmosphere_row,state,b,telluric_wavelength,grid_center_nm)
 
     # Sample each spectrum in its own rest frame.
     absorption_grid = sounding_grid(absorption_wavelength_nm,absorption_lengths,b)
-    ka, fa = bracket(absorption_grid,telluric_wavelength)
+    ka, fa = bracket(absorption_grid,gas_wavelength)
     τ = interpolant_value(interpolant,absorption_grid,depth,ka,fa,b)
     # Surface emission can traverse the full Met column even for a fitted reflector.
     τ_surface = surface_depth(interpolant,absorption_grid,surface_optical_depth,ka,fa,b,τ)
@@ -190,7 +196,8 @@ KernelAbstractions.
            emission_shape, emission_at, state, solar_state_kind, basis_family, order, incident_airmass, viewing_airmass,
            telluric_doppler_factor, solar_to_instrument_doppler_factor,
            calibration_basis, grid_center_nm, half_width, plane, potassium, width_row, interpolant,
-           telluric_wavelength, solar_wavelength, unstretched, delta, τ_surface, irradiance, attenuation, reflected))
+           telluric_wavelength, gas_wavelength, telluric_delta, solar_wavelength, unstretched, delta, τ_surface,
+           irradiance, attenuation, reflected))
 end
 
 fine_order(::BeforeILS, degree) = degree
