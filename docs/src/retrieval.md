@@ -176,7 +176,7 @@ The level excludes gas absorption, Fraunhofer lines, the potassium line and dete
 
 The polynomial multiplies the solar spectrum. Every built-in solar source is a transmission with unit continuum, so the normalized level is the continuum radiance in fit units. For native OCO this is the ratio to the L1B band continuum, which OCO derives per band from each sounding's own spectrum, so the ratio need not be one.
 
-**Which level to compare with the measurement.** In a SIF window the SIF-free level `continuum_no_sif` lies below the observed level outside the lines by the fitted SIF, about SIF/continuum = 1.6–2.2 % on orbit 58704a. Its departure from one is that SIF, not a calibration disagreement. Compare `continuum_with_sif` with observed radiance: in the physics review of orbit 58704a, its ratio to the brightest 5 % of the measured channels was 1.0007–1.0020 in the SIF windows, its σ about 8 times smaller than that of the SIF-free level, because the continuum and SIF coefficients are anticorrelated (ρ ≈ −0.99) and their sum is what the data constrain.
+**Which level to compare with the measurement.** In a SIF window the SIF-free level `continuum_no_sif` lies below the observed level outside the lines by the fitted SIF, about SIF/continuum = 1.6–2.2 % on orbit 58704a. Its departure from one is that fitted SIF, not a calibration disagreement. The fitted SIF of the modern recipe holds a zero-level offset of about that size: on SIF-free ocean, barren and snow scenes of orbits 58704a and 34792a it is 1.4–1.7 % (757 nm) and 1.9–2.2 % (771 nm) of the continuum, and it exceeds the unadjusted operational Lite SIF by 0.8 % of the continuum, so the fitted SIF needs a zero-level correction before use. Compare `continuum_with_sif` with observed radiance: in the physics review of orbit 58704a, its ratio to the brightest 5 % of the measured channels was 1.0007–1.0020 in the SIF windows, its σ about 8 times smaller than that of the SIF-free level, because the continuum and SIF coefficients are anticorrelated (ρ ≈ −0.99) and their sum is what the data constrain.
 
 The full-orbit CUDA Float32 run of the capped 771 nm recipe on orbit 58704a (53,080 accepted fits) gives, as medians with 5th and 95th percentiles:
 
@@ -186,7 +186,7 @@ The full-orbit CUDA Float32 run of the capped 771 nm recipe on orbit 58704a (53,
 | Level / brightest 5 % of measured channels | 0.983 [0.932, 0.998] | 0.999 [0.984, 1.002] |
 | σ / level | 6.4 × 10⁻³ | 8.3 × 10⁻⁴ |
 
-The SIF-inclusive level exceeds the SIF-free one by a median 1.6 % (5th–95th percentile 0.0–5.9 %), the fitted SIF.
+The SIF-inclusive level exceeds the SIF-free one by a median 1.6 % (5th–95th percentile 0.0–5.9 %), the fitted SIF, zero-level offset included.
 
 | Orbit 58704a | Median `continuum_no_sif_normalized` | SIF-free level / brightest 5 % of measured channels |
 |---|---|---|
