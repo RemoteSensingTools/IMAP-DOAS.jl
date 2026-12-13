@@ -334,9 +334,10 @@ print_sigma(io, label, d) = @printf(io, "    %-28s n=%6d  max %.3e σ  p99.9 %.3
 """
 Report how `candidate` differs from `reference` in posterior σ of the
 reference: per fit group, the changes of scene status, solver status,
-acceptance and SIF usability, and for every state and SIF window the
-differences over the rows whose solver status did not change
-(`sigma_differences`). Returns the largest state difference in σ.
+acceptance and SIF usability, and for every state (matched by name; states
+of only one product are listed) and SIF window the differences over the
+rows whose solver status did not change (`sigma_differences`). Returns the
+largest state difference in σ.
 """
 function sigma_report(io, reference, candidate)
     variable(p, n) = RIO.read_variable(PRODUCT_FORMAT, p, n)
@@ -354,12 +355,17 @@ function sigma_report(io, reference, candidate)
         end
         xa, xb, σ = variable(reference, "$(g)__state"), variable(candidate, "$(g)__state"), variable(reference, "$(g)__posterior_sigma")
         rows = [k for k in axes(xa, 2) if sa[k] == sb[k] && all(isfinite, view(xa, :, k)) && all(isfinite, view(xb, :, k))]
-        for (j, name) in pairs(variable(reference, "$(g)__states"))
-            d = sigma_differences(view(xa, j, :), view(xb, j, :), view(σ, j, :), rows)
+        # States are matched by name: a change of the recipe can add or remove states.
+        states, candidate_states = variable(reference, "$(g)__states"), variable(candidate, "$(g)__states")
+        for (j, name) in pairs(states)
+            i = findfirst(==(name), candidate_states)
+            isnothing(i) && (println(io, "    ", name, ": only in the reference"); continue)
+            d = sigma_differences(view(xa, j, :), view(xb, i, :), view(σ, j, :), rows)
             isnothing(d) && continue
             worst = max(worst, d.max)
             print_sigma(io, name, d)
         end
+        foreach(name -> println(io, "    ", name, ": only in the new product"), setdiff(candidate_states, states))
         "$(g)__sif_amplitude" in names || continue
         fa, fb, fσ = variable(reference, "$(g)__sif_amplitude"), variable(candidate, "$(g)__sif_amplitude"), variable(reference, "$(g)__sif_sigma")
         for w in axes(fa, 1)
