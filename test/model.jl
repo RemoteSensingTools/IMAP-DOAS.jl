@@ -1,4 +1,5 @@
 using IMAPDOAS, HDF5, LinearAlgebra, Test
+using IMAPDOAS.RetrievalIO: CDF5, read_attributes
 import OptimalEstimationRetrievals as OE
 import AtmosphericAbsorption as AA
 
@@ -22,17 +23,18 @@ import AtmosphericAbsorption as AA
     oxygen = Window(:a;range_nm=(758.,759.),fixed_gases=(:O2,))
     @test only(RetrievalModel((oxygen,)).windows).fixed_gases == ["O2"]
     mktempdir() do out
-        run = Run(model; scene=job.scene,output=joinpath(out,"typed.h5"))
+        # Spectra and the prior trace are optional product content.
+        product = ColumnarOutput(CDF5(), AllSpectra(); omit=())
+        run = Run(model; scene=job.scene,output=joinpath(out,"typed.nc"),product)
         @test isnothing(run.recipe_path)
         path = run_retrieval(run)
-        h5open(path) do h
-            fit = h["soundings/1/co2/1"]
-            @test read(fit["state"]) == reference.state
-            @test read(fit["modeled"]) == reference.modeled
-            @test read(fit["covariance"]) == reference.covariance
-            @test read(attributes(h)["recipe_source"]) == "programmatic"
-        end
-        trace = explain_prior(path,"co2_scale")
+        # The product stores the state in Float64, spectra and covariance in Float32.
+        fit = read_fit(CDF5(),path,1,"co2")
+        @test fit.state == reference.state
+        @test fit.spectra.modeled == Float32.(reference.modeled)
+        @test fit.covariance == Float32.(reference.covariance)
+        @test read_attributes(CDF5(),path)["recipe_source"] == "programmatic"
+        trace = explain_prior(CDF5(),path,"co2_scale")
         @test trace.fitted ≈ 1.04 atol=1e-6
         @test (trace.center,trace.sigma) == (1.,0.4)
     end
@@ -130,15 +132,13 @@ end
         independent=read_recipe(recipe)
         @test length(retrieve(independent,only(prepare(independent,scene))))==2
         run=joinpath(dir,"run.toml")
-        write(run,"run_version=1\nrecipe=\"science.toml\"\nscene=\"observations.h5\"\noutput=\"fit.h5\"\n")
+        write(run,"run_version=1\nrecipe=\"science.toml\"\nscene=\"observations.h5\"\noutput=\"fit.nc\"\n[product]\nomit=[]\n")
         config=read_run(run)
         @test validate(config)===config
         main(["inspect",run])
         main(["run",run])
-        h5open(config.output) do f
-            @test read(f["soundings/1/a/1/state"])≈fit.state
-        end
-        @test explain_prior(config.output,"a.P0").window == "b"
+        @test read_fit(CDF5(),config.output,1,"a").state≈fit.state
+        @test explain_prior(CDF5(),config.output,"a.P0").window == "b"
         @test_throws ArgumentError run_retrieval(config)
         write(recipe,base*"tyop=1\n")
         @test_throws "windows.a.tyop" read_recipe(recipe)

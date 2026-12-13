@@ -9,7 +9,7 @@ end
 """
     run_retrieval(run; measure)
 
-Write a new HDF5 result atomically with its science provenance. For profiling,
+Write the run's product (`run.product`) atomically with its science provenance. For profiling,
 supply a thread-safe `measure(f, stage)` callback that calls and returns
 `f()`. Native input, scene preparation, retrieval and writing are timed at
 the same boundaries used by the streaming runner.

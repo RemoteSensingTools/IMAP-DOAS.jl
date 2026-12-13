@@ -4,7 +4,7 @@
 module IMAPDOAS
 
 import HDF5
-using HDF5: h5open, attributes, Dataset, File, Group, create_group
+using HDF5: h5open, attributes, Dataset, File, Group
 import KernelAbstractions as KA
 import Adapt
 using KernelAbstractions: @kernel, @index
@@ -41,8 +41,8 @@ export RetrievalModel, Recipe, Window, State, Run, CPU, NVIDIA, DetectorConvolut
     AbstractSequencePolicy, Independent, PreviousAccepted, ResolvedPrior, PreparedPriorContext, estimate, parse_provider, provider_provenance,
     GasReference, GasVMR, PressureTableVMR, SolarRelativeVelocity, SpacecraftLOSVelocity, OCOGeometry, OCOMeteorology,
     OCOGeometryContext, GasProfileContext, PreparedPhysicalContext, explain_prior,
-    ProductOutput, SoundingGroupsHDF5, ColumnarOutput, SpectraPolicy, NoSpectra, SampledSpectra, AllSpectra,
-    PackedCovariance, FullCovariance, ProductSchemaViolation, read_averaging_kernel, read_covariance,
+    ProductOutput, ColumnarOutput, SpectraPolicy, NoSpectra, SampledSpectra, AllSpectra,
+    PackedCovariance, FullCovariance, ProductSchemaViolation, read_averaging_kernel, read_covariance, read_fit,
     catalog_entry, write_catalog
 
 # Numerical utilities and model components
@@ -130,7 +130,6 @@ include("io/inspect.jl")
 include("io/prior_audit.jl")
 include("io/sequence_checkpoint.jl")
 include("io/continuum.jl")
-include("io/writers/sounding_hdf5.jl")
 include("io/run_metadata.jl")
 include("io/run.jl")
 include("io/cli.jl")

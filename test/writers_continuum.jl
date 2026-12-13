@@ -1,15 +1,15 @@
-# The continuum model read from a columnar product equals the one the HDF5
-# product of the same run gives, for each polynomial family, fit space and
-# spectra policy, with the detector-polynomial coordinate taken from the stored
-# spectra. Where the columnar product cannot rebuild a model (no spectra for a
-# detector polynomial, a scene SIF shape, an unknown interpolation scheme,
-# no continuum content) the reader says why.
+# The continuum model read from a columnar product equals the one the fit in
+# memory gives, for each polynomial family, fit space and spectra policy, with
+# the detector-polynomial coordinate taken from the stored spectra. Where the
+# product cannot rebuild a model (no spectra for a detector polynomial, a scene
+# SIF shape, an unknown interpolation scheme, no continuum content) the reader
+# says why.
 
 using Test, IMAPDOAS, HDF5, LinearAlgebra
 import NCDatasets                       # netCDF-4 through RetrievalIO's NCDatasets extension
 const RetrievalIO = IMAPDOAS.RetrievalIO
-isdefined(Main, :ColumnarEquivalence) || Base.include(Main, joinpath(@__DIR__, "columnar_equivalence.jl"))
-using Main.ColumnarEquivalence
+isdefined(Main, :ProductChecks) || Base.include(Main, joinpath(@__DIR__, "product_checks.jl"))
+using Main.ProductChecks
 
 const CONTINUUM_FRAMES = 1:6
 const CONTINUUM_RANGE_NM = (769.96, 770.26)
@@ -103,7 +103,7 @@ function continuum_scene(dir; scene_shape=false, name="scene.h5")
     return path
 end
 
-"""The two models are the same continuum: types, coefficients, coordinate, scale and levels."""
+"""The two models (in memory, from a product) are the same continuum: types, coefficients, coordinate, scale and levels."""
 function same_continuum(h, c)
     @test typeof(h.basis) == typeof(c.basis) && typeof(h.space) == typeof(c.space)
     @test typeof(h.fluorescence) == typeof(c.fluorescence)
@@ -123,8 +123,23 @@ same_coordinate(a::IMAPDOAS.DetectorCoordinate, b::IMAPDOAS.DetectorCoordinate) 
     a.detector_nm == b.detector_nm && a.detector_id == b.detector_id && a.reference_id == b.reference_id
 same_coordinate(a, b) = false
 
-"""The HDF5 fit of `window` in `row`."""
-hdf5_fit(f, row, window) = f["soundings/$row/$(window == "b" ? "b" : MIXED_GROUP)/1"]
+"""
+The product of `recipe` on `scene` written with `product`, checked against
+the fits the run delivers, and the in-memory continuum model of a window in a
+row (`memory_model(row, window)`).
+"""
+function product_and_models(recipe, scene, stem, product)
+    run = Run(recipe; scene, output=stem * "." * product_extension(product.format), product)
+    path = run_retrieval(run)
+    delivered = delivered_soundings(run)
+    check_product_fits(run, path; soundings=delivered)
+    function memory_model(row, window)
+        scene, results = delivered[row]
+        k = only(k for (k, r) in enumerate(results) if window in r.windows && !isempty(r.fits))
+        return continuum_model(first(results[k].fits), only(w for w in scene.groups[k] if w.window.id == window))
+    end
+    return (; run, path, memory_model)
+end
 
 """Rows of `path` whose spectra are stored (all rows when the main table holds them)."""
 function rows_with_spectra(format, path)
@@ -167,25 +182,23 @@ end
                                                SampledSpectra(3, 1e9, 1)),
                    "none" => ColumnarOutput(RetrievalIO.NetCDF4(RetrievalIO.Deflate(1, RetrievalIO.ByteShuffle())), NoSpectra();
                                             covariance=FullCovariance()))
-        products = Dict(name => columnar_and_hdf5(recipe, scene, joinpath(dir, name), o) for (name, o) in outputs)
+        products = Dict(name => product_and_models(recipe, scene, joinpath(dir, name), o) for (name, o) in outputs)
 
         @testset "$name spectra" for (name, output) in outputs
-            (; h5, path) = products[name]
+            (; path, memory_model) = products[name]
             kept = rows_with_spectra(output.format, path)
             withheld = setdiff(CONTINUUM_FRAMES, kept)
             @test (name == "all" ? isempty(withheld) : name == "none" ? isempty(kept) : !isempty(kept) && !isempty(withheld))
-            h5open(h5) do f
-                # Every row: each row reads its own coefficients and covariance.
-                for row in CONTINUUM_FRAMES, window in ("a", "b")
-                    same_continuum(continuum_model(hdf5_fit(f, row, window), window), continuum_model(output.format, path, row, window))
-                end
-                # The detector polynomial needs the row's stored spectra.
-                for row in kept
-                    same_continuum(continuum_model(hdf5_fit(f, row, "c"), "c"), continuum_model(output.format, path, row, "c"))
-                end
-                for row in withheld
-                    @test_throws "detector samples" continuum_model(output.format, path, row, "c")
-                end
+            # Every row: each row reads its own coefficients and covariance.
+            for row in CONTINUUM_FRAMES, window in ("a", "b")
+                same_continuum(memory_model(row, window), continuum_model(output.format, path, row, window))
+            end
+            # The detector polynomial needs the row's stored spectra.
+            for row in kept
+                same_continuum(memory_model(row, "c"), continuum_model(output.format, path, row, "c"))
+            end
+            for row in withheld
+                @test_throws "detector samples" continuum_model(output.format, path, row, "c")
             end
         end
 
@@ -203,13 +216,11 @@ end
         end
 
         @testset "a mixed group: one table read, typed row assembly" begin
-            (; h5, path, run) = products["sampled"]
+            (; path, run, memory_model) = products["sampled"]
             format = run.product.format
             kept = rows_with_spectra(format, path)
-            h5open(h5) do f
-                for (row, m) in zip(kept, continuum_model(format, path, kept, "c"))
-                    same_continuum(continuum_model(hdf5_fit(f, row, "c"), "c"), m)
-                end
+            for (row, m) in zip(kept, continuum_model(format, path, kept, "c"))
+                same_continuum(memory_model(row, "c"), m)
             end
             # The spectra table is opened once and its variables are read once.
             p = IMAPDOAS.ColumnarProduct(format, path)
@@ -244,11 +255,8 @@ end
 
         @testset "a scene SIF shape is flagged, not stored" begin
             shaped = continuum_scene(dir; scene_shape=true, name="shaped-scene.h5")
-            (; h5, path) = columnar_and_hdf5(recipe, shaped, joinpath(dir, "shaped"), ColumnarOutput(RetrievalIO.CDF5(), AllSpectra()))
-            h5open(h5) do f
-                @test haskey(hdf5_fit(f, 1, "a"), "continuum_sif_shape/a")
-                @test continuum_model(hdf5_fit(f, 1, "a"), "a").fluorescence.shape isa IMAPDOAS.TabulatedFluorescenceShape
-            end
+            (; path, memory_model) = product_and_models(recipe, shaped, joinpath(dir, "shaped"), ColumnarOutput(RetrievalIO.CDF5(), AllSpectra()))
+            @test memory_model(1, "a").fluorescence.shape isa IMAPDOAS.TabulatedFluorescenceShape
             flags = RetrievalIO.read_variable(RetrievalIO.CDF5(), path, MIXED_GROUP * "__continuum_scene_sif_shape")
             @test all(==(IMAPDOAS.SCENE_SIF_SHAPE_TABULATED), flags[1, :]) && all(==(IMAPDOAS.SCENE_SIF_SHAPE_NONE), flags[2, :])
             @test_throws "scene's tabulated SIF shape" continuum_model(RetrievalIO.CDF5(), path, 1, "a")

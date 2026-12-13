@@ -1,7 +1,7 @@
 # End to end: a native OCO run TOML with `layer_optics = "batched_layer_sums"`
 # on CUDA, against the same run with host layer optics. The ABSCO table keeps
 # Float64 node wavenumbers and Float32 values, so both runs bracket exactly.
-using HDF5, TOML, Test
+using TOML, Test
 import IMAPDOAS as IRun
 import InstrumentOperator
 isdefined(Main, :TestFixtures) || Base.include(Main, joinpath(@__DIR__, "fixtures.jl"))
@@ -31,22 +31,18 @@ function synthetic_oxygen_absco(path)
     AA.save_absco_lut(path,lut)
 end
 
+"""Status, state and posterior σ of every fit of a product, by row and fit group."""
 function product_fits(path)
+    format = IRun.RetrievalIO.CDF5()
+    rows = collect(eachindex(IRun.RetrievalIO.read_variable(format,path,"sounding_id")))
     fits = Dict{String,Any}()
-    h5open(path) do f
-        for i in keys(f["soundings"]), g in keys(f["soundings/$i"])
-            node = f["soundings/$i/$g"]
-            node isa HDF5.Group || continue
-            for j in keys(node)
-                fit = node[j]
-                fit isa HDF5.Group && haskey(fit,"state") || continue
-                fits["$i/$g/$j"] = (; status=read(HDF5.attributes(fit)["status"]), state=read(fit["state"]),
-                                     sd=sqrt.(max.(0,[read(fit["covariance"])[k,k] for k in axes(read(fit["covariance"]),1)])))
-            end
-        end
+    for g in IRun.text_list(product_attributes(path)["fit_groups"]), (row,fit) in zip(rows,IRun.read_fit(format,path,rows,g))
+        isnothing(fit) && continue
+        fits["$row/$g"] = (; fit.status, fit.state, sd=Float64.(fit.posterior_sigma))
     end
     return fits
 end
+product_attributes(path) = IRun.RetrievalIO.read_attributes(IRun.RetrievalIO.CDF5(),path)
 
 @testset "Native run with batched device layer sums" begin
     mktempdir() do dir
@@ -57,7 +53,7 @@ end
         synthetic_oxygen_absco(joinpath(dir,"oxygen.absco"))
         shift_oxygen_recipe!(dir; spectroscopy=Dict("O2"=>Dict("source"=>"absco","file"=>"oxygen.absco")))
         function job(name,optics)
-            config = Dict("run_version"=>1,"recipe"=>"science.toml","output"=>name*".h5","backend"=>"cuda",
+            config = Dict("run_version"=>1,"recipe"=>"science.toml","output"=>name*".nc","backend"=>"cuda",
                           "precision"=>"Float32","layer_optics"=>optics,"sounding_batch_size"=>8,
                           "float32_table_nodes"=>"error",
                           "oco"=>Dict("l1b"=>l1,"met"=>met,"frames"=>[1,2],"footprints"=>collect(1:8),
@@ -70,9 +66,7 @@ end
         @test batched.layer_optics isa BatchedLayerOptics && batched.float32_table_nodes === ErrorTableNodes()
         host = job("host","full_layers")
         candidate, reference = product_fits(IRun.run_retrieval(batched)), product_fits(IRun.run_retrieval(host))
-        h5open(batched.output) do f
-            @test read(HDF5.attributes(f)["layer_optics_requested"]) == "batched_layer_sums"
-        end
+        @test product_attributes(batched.output)["layer_optics_requested"] == "batched_layer_sums"
         @test !isempty(reference) && keys(candidate) == keys(reference)
         @test count(fit -> fit.status == "converged",values(reference)) > 0
         for (key,fit) in reference
@@ -85,12 +79,9 @@ end
 
 """Run-level product attributes that say which detector convolution was requested and which ran."""
 function convolution_attributes(path)
-    h5open(path) do f
-        a = HDF5.attributes(f)
-        (; requested=read(a["detector_convolution_requested"]),
-           footprint_kernel=read(a["detector_convolution_footprint_kernel_responses"]),
-           cusparse=read(a["detector_convolution_cusparse_responses"]))
-    end
+    a = product_attributes(path)
+    return (; requested=a["detector_convolution_requested"], footprint_kernel=a["detector_convolution_footprint_kernel_responses"],
+            cusparse=a["detector_convolution_cusparse_responses"])
 end
 
 function check_same_fits(candidate,reference,tolerance)
@@ -116,7 +107,7 @@ end
         shift_oxygen_recipe!(dir)
         footprints = collect(1:8)
         function job(name,backend,precision;batch=8)
-            config = Dict("run_version"=>1,"recipe"=>"science.toml","output"=>name*".h5","backend"=>backend,
+            config = Dict("run_version"=>1,"recipe"=>"science.toml","output"=>name*".nc","backend"=>backend,
                           "precision"=>precision,"sounding_batch_size"=>batch,
                           "oco"=>Dict("l1b"=>l1,"met"=>met,"frames"=>[1,2],"footprints"=>footprints,
                                       "grid_step_nm"=>0.002,"pixel_ranges"=>Dict("a"=>[780,833])))

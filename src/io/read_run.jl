@@ -210,7 +210,7 @@ function read_run(path)
     ids = haskey(table,"fire") ? fire_ids(table["fire"]) : Set{Int64}()
     batch = checked_sounding_batch_size(get(table,"sounding_batch_size",default_sounding_batch_size(backend)))
     nodes = choice(FLOAT32_TABLE_NODE_POLICIES, get(table,"float32_table_nodes","warn"),"run.float32_table_nodes")
-    product = haskey(table,"product") ? product_output(table["product"]) : SoundingGroupsHDF5()
+    product = product_output(get(table,"product",Dict{String,Any}()))
     return Run(recipe, recipe_path, input, resolve("output"), backend, precision, ids, layer_optics, batch, nodes,
                product, emission_screen(table))
 end

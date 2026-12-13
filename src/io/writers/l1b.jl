@@ -213,28 +213,25 @@ function l1b_columns(::OCOL1BFields)
     value(F) = (K = Val(F); v -> l1b_value(v.scene.l1b, K))
     sg(name) = "L1B SoundingGeometry/sounding_$name"
     angle(name, standard_name, source, long_name; extra...) =
-        column(name, Float32, Scalar(), value(Symbol(name)); units="degree", standard_name, long_name, source=sg(source),
-               path="", extra...)
+        column(name, Float32, Scalar(), value(Symbol(name)); units="degree", standard_name, long_name, source=sg(source), extra...)
     return AbstractColumn[
         column("time", Float64, Scalar(), value(:time); units=COLUMNAR_TIME_UNITS, calendar="standard", standard_name="time",
-               long_name="sounding time (UTC)", source=sg("time_string"), path=""),
-        column("time_tai93", Float64, Scalar(), value(:time_tai93); units="s", path="",
+               long_name="sounding time (UTC)", source=sg("time_string")),
+        column("time_tai93", Float64, Scalar(), value(:time_tai93); units="s",
                long_name="sounding time in TAI seconds since 1993-01-01T00:00:00 UTC, leap seconds counted", source=sg("time_tai93")),
         column("latitude", Float32, Scalar(), value(:latitude); units="degrees_north", standard_name="latitude",
-               long_name="geodetic latitude of the sounding (Earth topography)", bounds="latitude_bounds", source=sg("latitude"),
-               path=""),
+               long_name="geodetic latitude of the sounding (Earth topography)", bounds="latitude_bounds", source=sg("latitude")),
         column("longitude", Float32, Scalar(), value(:longitude); units="degrees_east", standard_name="longitude",
-               long_name="longitude of the sounding (Earth topography)", bounds="longitude_bounds", source=sg("longitude"),
-               path=""),
+               long_name="longitude of the sounding (Earth topography)", bounds="longitude_bounds", source=sg("longitude")),
         column("latitude_bounds", Float32, OnVertices(), value(:vertex_latitude); units="degrees_north",
-               long_name="latitude of the footprint vertices (band 1, O2)", path="",
+               long_name="latitude of the footprint vertices (band 1, O2)",
                source="L1B FootprintGeometry/footprint_vertex_latitude", comment=FOOTPRINT_VERTEX_COMMENT),
         column("longitude_bounds", Float32, OnVertices(), value(:vertex_longitude); units="degrees_east",
-               long_name="longitude of the footprint vertices (band 1, O2)", path="",
+               long_name="longitude of the footprint vertices (band 1, O2)",
                source="L1B FootprintGeometry/footprint_vertex_longitude", comment=FOOTPRINT_VERTEX_COMMENT),
         column("surface_altitude", Float32, Scalar(), value(:surface_altitude); units="m", standard_name="surface_altitude",
                long_name="mean surface altitude within the sounding (Earth topography)", source=sg("altitude"),
-               cell_methods="area: mean", comment="above the geoid (0 m over water in the L1B)", path=""),
+               cell_methods="area: mean", comment="above the geoid (0 m over water in the L1B)"),
         angle("solar_zenith_angle", "solar_zenith_angle", "solar_zenith", "solar zenith angle at the sounding"),
         angle("solar_azimuth_angle", "solar_azimuth_angle", "solar_azimuth",
               "solar azimuth angle at the sounding"; comment=AZIMUTH_COMMENT),
@@ -243,15 +240,14 @@ function l1b_columns(::OCOL1BFields)
               "azimuth angle of the line of sight to the spacecraft";
               comment=AZIMUTH_COMMENT * "; undefined where sensor_zenith_angle is near 0 (nadir)"),
         column("land_fraction", Float32, Scalar(), value(:land_fraction); units="percent", standard_name="land_area_fraction",
-               cell_methods="area: mean", source=sg("land_fraction"), long_name="percentage of land surface within the sounding",
-               path=""),
+               cell_methods="area: mean", source=sg("land_fraction"), long_name="percentage of land surface within the sounding"),
         column("land_water_indicator", Int8, Scalar(), value(:land_water_indicator); units="1", source=sg("land_water_indicator"),
                long_name="surface type at the sounding", flag_values=Int8.(0:length(LAND_WATER_MEANINGS)-1),
-               flag_meanings=join(LAND_WATER_MEANINGS, " "), path=""),
+               flag_meanings=join(LAND_WATER_MEANINGS, " ")),
         column("operation_mode", UInt8, Scalar(), value(:operation_mode); units="1", encoding=Enumeration(OCO_OPERATION_MODES),
                long_name="science acquisition mode (L1B two-letter abbreviation)", source=sg("operation_mode"),
-               comment=OPERATION_MODE_COMMENT, path=""),
-        flag_column("operation_mode_substituted", value(:operation_mode_substituted); path="",
+               comment=OPERATION_MODE_COMMENT),
+        flag_column("operation_mode_substituted", value(:operation_mode_substituted);
                     long_name="1 where operation_mode is the granule mode because the sounding's own L1B entry was undecodable")]
 end
 

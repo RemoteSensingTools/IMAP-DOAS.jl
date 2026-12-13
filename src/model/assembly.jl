@@ -136,7 +136,7 @@ named fields and keep all others, so a field added to one of these types is
 never dropped by a hand-written rebuild. It does not rerun recipe validation,
 so a derived window (fire or screened selection) may switch its emission off
 while keeping the recipe's SIF shape. A `Run` is rebuilt through its checking
-constructor, for example `with_fields(run; output="other.h5")`, with the same
+constructor, for example `with_fields(run; output="other.nc")`, with the same
 checks and path normalization as `Run(model; …)`: a relative `output` becomes
 absolute, and a `recipe` whose windows the input does not name is an error.
 Every field not named is kept, including `sounding_batch_size`: when changing

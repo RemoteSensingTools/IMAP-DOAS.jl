@@ -48,9 +48,9 @@ isdefined(Main, :TestFixtures) || Base.include(Main, joinpath(@__DIR__, "fixture
 using Main.TestFixtures
 ```
 
-The columnar-product checks of the writer tests are loaded the same way from
-[columnar_equivalence.jl](columnar_equivalence.jl). Almost all of the suite's
-time is compilation: each distinct type combination of a recipe (windows,
+The product checks of the writer tests (every delivered fit read back from the
+product) are loaded the same way from [product_checks.jl](product_checks.jl).
+Almost all of the suite's time is compilation: each distinct type combination of a recipe (windows,
 states and their priors, solver, interpolant, precision) is compiled once per
 process. A test therefore reuses a fixture's recipe unless its own
 combination is the principle under test. The groups of
@@ -96,7 +96,7 @@ files' own test sets, and run those checks on the device.
 | Gas-column ratios and the OCO cloud decision | [column_ratios.jl](column_ratios.jl) |
 | The native OCO reader: measured ILS, quality bits, pressure, pixels, streaming and chunked runs | [native_oco.jl](native_oco.jl), [l1b_operation_mode.jl](l1b_operation_mode.jl) |
 | A walking run split into segments continues exactly as one continuous run | [native_sequence_checkpoint.jl](native_sequence_checkpoint.jl) |
-| Columnar products hold every value of the HDF5 product of the same run; prepared scenes fitted in chunks equal one-by-one fits | [writers.jl](writers.jl), [writers_native.jl](writers_native.jl), [writers_continuum.jl](writers_continuum.jl) |
+| Products hold every fit the run delivers, at the stored precision; prepared scenes fitted in chunks equal one-by-one fits | [writers.jl](writers.jl), [writers_native.jl](writers_native.jl), [writers_continuum.jl](writers_continuum.jl) |
 | Real OCO-2 soundings reproduce the recorded reference fits (golden tests, below) | [golden_oco2.jl](golden_oco2.jl) |
 
 ## Golden tests

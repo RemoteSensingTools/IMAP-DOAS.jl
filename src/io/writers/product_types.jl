@@ -1,16 +1,9 @@
 # Product output choices, parsed once from the run TOML `[product]` table.
 
 """How a run writes its product. Each choice is a type with `with_product`,
-`product_attributes`, `write_sounding!` and `finish_product!` methods."""
+`product_attributes`, `write_sounding!` and `finish_product!` methods
+(`writers/products.jl`); `ColumnarOutput` is the one IMAP-DOAS writes."""
 abstract type ProductOutput end
-
-"""
-    SoundingGroupsHDF5()
-
-The HDF5 product with one group per sounding (default). Required for native
-sequence checkpoints (`oco.continue_from`) and read by `explain_prior`.
-"""
-struct SoundingGroupsHDF5 <: ProductOutput end
 
 """Which per-pixel arrays (spectra, residuals, masks, detector maps) a columnar product keeps."""
 abstract type SpectraPolicy end
@@ -92,7 +85,7 @@ abstract type ViolationRecord end
 """Count violations and report them in the product (default)."""
 struct CountViolations <: ViolationRecord end
 """Also record the rows and sounding IDs of the affected soundings in the product, at most
-`VIOLATION_SOUNDINGS_CAP` (the smallest rows), to rerun them with the HDF5 product (debugging)."""
+`VIOLATION_SOUNDINGS_CAP` (the smallest rows), to rerun them (debugging)."""
 struct ViolationSoundings <: ViolationRecord end
 
 """
@@ -142,7 +135,6 @@ classic_netcdf(::RetrievalIO.Uncompressed) = RetrievalIO.CDF5()
 classic_netcdf(c::RetrievalIO.Codec) = throw(ArgumentError("product.format = \"netcdf\" (CDF-5) cannot be compressed; use netcdf4 or zarr"))
 const COLUMNAR_FORMATS = Dict("netcdf" => classic_netcdf, "netcdf4" => RetrievalIO.NetCDF4,
                               "zarr" => codec -> RetrievalIO.ZarrStore(codec))
-const HDF5_PRODUCT_FORMAT = "hdf5_soundings"
 const PRODUCT_TABLE_KEYS = ("format", "compression", "spectra", "spectra_every_nth_frame", "spectra_chi2_threshold",
                             "spectra_triggered_cap", "batch_rows", "writer_tasks", "omit", "pixel_capacity", "covariance",
                             "violation_soundings")
@@ -159,17 +151,14 @@ policy_keys(::SampledSpectra) = SAMPLED_SPECTRA_KEYS
 const COVARIANCE_STORAGE = Dict("packed" => PackedCovariance(), "full" => FullCovariance())
 const VIOLATION_RECORDS = Dict(false => CountViolations(), true => ViolationSoundings())
 
-"""Parse the run TOML `[product]` table into a `ProductOutput`. Keys the chosen format or policy ignores are errors."""
+"""
+Parse the run TOML `[product]` table into a `ProductOutput`; an empty table
+gives the defaults (`default_product`). Keys the chosen format or policy
+ignores are errors.
+"""
 function product_output(table)
     fields(table, PRODUCT_TABLE_KEYS, "product")
-    isempty(table) && return SoundingGroupsHDF5()
-    haskey(table, "format") || throw(ArgumentError("product needs a format ($HDF5_PRODUCT_FORMAT, $(join(keys(COLUMNAR_FORMATS), ", ")))"))
-    format = table["format"]
-    if format == HDF5_PRODUCT_FORMAT
-        length(table) == 1 || throw(ArgumentError("product options other than format apply to columnar products only"))
-        return SoundingGroupsHDF5()
-    end
-    make = choice(COLUMNAR_FORMATS, format, "product.format")
+    make = choice(COLUMNAR_FORMATS, get(table, "format", COLUMNAR_DEFAULT_FORMAT), "product.format")
     codec = choice(PRODUCT_CODECS, get(table, "compression", "none"), "product.compression")
     spectra = choice(SPECTRA_POLICIES, get(table, "spectra", "none"), "product.spectra")(table)
     ignored = setdiff(intersect(keys(table), SAMPLED_SPECTRA_KEYS), policy_keys(spectra))
@@ -182,6 +171,9 @@ function product_output(table)
                           covariance=choice(COVARIANCE_STORAGE, get(table, "covariance", "packed"), "product.covariance"),
                           violations=choice(VIOLATION_RECORDS, get(table, "violation_soundings", false), "product.violation_soundings"))
 end
+
+"""The product of a run that does not choose one: `product_output` of an empty `[product]` table."""
+default_product() = product_output(Dict{String,Any}())
 
 """Whether a column of this content is declared under the run's `product.omit`."""
 declared_content(o::ColumnarOutput, c::OptionalContent) = !(c in o.omit)

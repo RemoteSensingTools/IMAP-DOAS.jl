@@ -100,15 +100,14 @@ function check_external_scheme_product(scheme)
                 f["windows/$id/$name"] = value
             end
         end
-        path = run_retrieval(Run(recipe;scene=input,output=joinpath(dir,"fit.h5")))
-        h5open(path) do f
-            @test read(HDF5.attributes(f)["spectral_interpolation"]) == IJac.interpolation_name(scheme)
-            g = f["soundings/1/a+b/1"]
-            @test_throws "NaturalCubicSpline" continuum_model(g,"b")
-            @test_throws "does not match" continuum_model(g,"b";spectral_interpolant=LinearInterpolant())
-            # The log-radiance window has no tabulated shape and needs no scheme.
-            @test continuum_model(g,"a").fluorescence isa IJac.RelativeFluorescence
-        end
+        format = IJac.RetrievalIO.CDF5()
+        # A detector-polynomial continuum is rebuilt from the stored detector samples.
+        path = run_retrieval(Run(recipe;scene=input,output=joinpath(dir,"fit.nc"),product=ColumnarOutput(format,AllSpectra())))
+        @test IJac.RetrievalIO.read_attributes(format,path)["spectral_interpolation"] == IJac.interpolation_name(scheme)
+        @test_throws "NaturalCubicSpline" continuum_model(format,path,1,"b")
+        @test_throws "does not match" continuum_model(format,path,1,"b";spectral_interpolant=LinearInterpolant())
+        # The log-radiance window has no tabulated shape and needs no scheme.
+        @test continuum_model(format,path,1,"a").fluorescence isa IJac.RelativeFluorescence
     end
 end
 # The same recipe with another spectral interpolation scheme.

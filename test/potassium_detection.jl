@@ -1,4 +1,4 @@
-using Test, IMAPDOAS, LinearAlgebra, HDF5
+using Test, IMAPDOAS, LinearAlgebra
 isdefined(Main, :TestFixtures) || Base.include(Main, joinpath(@__DIR__, "fixtures.jl"))
 using Main.TestFixtures
 # JET is in the test environment, not in examples/cuda, whose CUDA suites reuse these checks.
@@ -90,19 +90,16 @@ end
     end
     @test !scene.is_fire
     mktempdir() do dir
-        h5open(joinpath(dir,"screened.h5"),"w") do f
-            sounding = create_group(f,"soundings/1")
-            IMAPDOAS.write_sounding(sounding,scene,groups)
-            @test read(attributes(sounding)["potassium_candidate"]) == 1
-            @test read(attributes(sounding)["is_fire"]) == 0
-            @test read(sounding["red/1/potassium_screen/red/status"]) == "candidate"
-            @test read(sounding["red/1/potassium_products/red/intrinsic_fwhm_sigma_nm"]) > 0
-            @test read(sounding["red/1/sif_products/red/usable"]) == 0
-            @test read(sounding["other/1/sif_products/other/usable"]) == 0
-            @test read(sounding["other/2/sif_products/other/usable"]) == 1
-            @test read(sounding["red/2/potassium_screen/red/status"]) == "not_detected"
-            @test !haskey(sounding,"red/2/potassium_products")
-        end
+        # A product holds one spectrum per scene: here the first, with the line and the candidate.
+        first_spectrum = [merge(r,(;fits=r.fits[1:1])) for r in groups]
+        path = product_of_results(model,scene,[first_spectrum],dir)
+        stored(name) = only(IMAPDOAS.RetrievalIO.read_variable(IMAPDOAS.RetrievalIO.CDF5(),path,name))
+        @test stored("potassium_candidate") == 1
+        @test stored("is_fire") == 0
+        @test IMAPDOAS.SCREEN_STATUS_MEANINGS[stored("red__potassium_screen_status")+1] == "candidate"
+        @test stored("red__potassium_intrinsic_fwhm_sigma_nm") > 0
+        @test stored("red__sif_usable") == 0
+        @test stored("other__sif_usable") == 0
     end
     # An externally labeled observation still receives a fit if the spectrum gives no detection.
     (;table,inputs,background) = screened_observation()

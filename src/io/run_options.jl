@@ -10,9 +10,8 @@ define a subtype carrying its parameters, with methods of `screen_cache`,
 `screen_product` (the per-sounding evaluation, `sounding_products.jl`),
 `screen_provenance!` (run attributes, `run_metadata.jl`) and `screen_columns`
 (columnar product, `writers/columns.jl`). The run TOML key (`emission_screen`
-in `read_run.jl`), the `potassium` field of `SoundingProducts` and its HDF5
-writer (`write_potassium_screen`) still name the one screen that exists and
-need a second entry as well.
+in `read_run.jl`) and the `potassium` field of `SoundingProducts` still name
+the one screen that exists and need a second entry as well.
 """
 abstract type EmissionScreen end
 
@@ -81,7 +80,7 @@ struct Run{R,B,T,S,O<:AbstractLayerOptics,N<:TableNodePolicy,P<:ProductOutput,E<
     emission_screen::E
     function Run(recipe, recipe_path, scene, output, backend, precision::Type, ids, layer_optics::AbstractLayerOptics,
                  sounding_batch_size, float32_table_nodes::TableNodePolicy=WarnTableNodes(),
-                 product::ProductOutput=SoundingGroupsHDF5(), emission_screen::EmissionScreen=NoEmissionScreen())
+                 product::ProductOutput=default_product(), emission_screen::EmissionScreen=NoEmissionScreen())
         precision in (Float32,Float64) || throw(ArgumentError("precision must be Float32 or Float64"))
         return Run(CheckedRunFields(),recipe,recipe_path,check_input_windows(recipe,run_input(scene)),abspath(output),
                    backend,precision,checked_fire_ids(ids),layer_optics,checked_sounding_batch_size(sounding_batch_size),
@@ -100,9 +99,12 @@ end
 """
     Run(model; scene, output, backend=CPU(), precision=Float64, fire_sounding_ids=(),
         layer_optics=FullLayerOptics(), sounding_batch_size=default_sounding_batch_size(backend),
-        float32_table_nodes=WarnTableNodes(), emission_screen=NoEmissionScreen())
+        float32_table_nodes=WarnTableNodes(), product=default_product(), emission_screen=NoEmissionScreen())
 
 Bind a model to a prepared HDF5 scene or native OCO input and an output file.
+`product` chooses how the product is written (`ColumnarOutput`); the default
+is an uncompressed CDF-5 netCDF file without spectra or prior trace
+(`default_product`).
 Pass the result to `run_retrieval`. For in-memory spectra, use `prepare` and
 `retrieve` directly.
 `ArchivedAbscoSubcolumnOptics()` selects device-side subcolumn accumulation
@@ -120,7 +122,7 @@ function Run(model::Recipe; scene::Union{AbstractString,OCOInput}, output::Abstr
              backend::ComputeBackend=CPU(), precision=Float64, fire_sounding_ids=(),
              layer_optics::AbstractLayerOptics=FullLayerOptics(),
              sounding_batch_size::Integer=default_sounding_batch_size(backend),
-             float32_table_nodes::TableNodePolicy=WarnTableNodes(), product::ProductOutput=SoundingGroupsHDF5(),
+             float32_table_nodes::TableNodePolicy=WarnTableNodes(), product::ProductOutput=default_product(),
              emission_screen::EmissionScreen=NoEmissionScreen())
     # Checked here too, so that a value that is not a type gets the same message.
     precision in (Float32,Float64) || throw(ArgumentError("precision must be Float32 or Float64"))

@@ -86,7 +86,7 @@ function recipe_provenance!(a, snapshot::RecipeSnapshot)
     a["recipe_sha256"] = bytes2hex(sha256(snapshot.text))
 end
 
-# Stream independent input files concurrently. All HDF5 updates stay on the writer.
+# Hash independent input files concurrently; the attributes are set on the calling task.
 hash_inputs(scene::String) = ["scene_sha256" => scene]
 hash_inputs(scene::OCOInput) = ["l1b_sha256" => scene.l1b, "met_sha256" => scene.met]
 # A Toon solar line list is a hashed input file; other solar sources are not.
@@ -209,18 +209,13 @@ function record_run_metadata!(a,r)
 end
 
 """
-File attributes stating the conventions of per-fit datasets, written once per
-product rather than on every fit.
+Global attributes stating the conventions of per-fit variables, written once
+per product rather than on every fit.
 """
 const PRODUCT_CONVENTIONS = (
     "prior_sigma_flat_prior" => "prior_sigma = Inf marks a flat (uninformative) prior",
     "log_radiance_linear_regularization_sigma" => ARCHIVE_LOG_CONTINUUM_LINEAR_SIGMA,
     "continuum_radiance_units" => "continuum_*_radiance: scene radiance units, continuum_*_normalized times continuum_radiance_scale (OCO L1B: photons s-1 m-2 sr-1 um-1)",
     "continuum_normalized_units" => "continuum_*_normalized: fit radiance units per unit solar continuum (native OCO: fraction of the L1B band continuum)",
-    "nonlinear_at_bound_meanings" => "nonlinear_at_bound (UInt8, one per nonlinear state in names order after the linear terms): " * STATE_BOUND_MEANINGS,
-    "nonlinear_at_bound_margin_fraction" => WALK_BOUND_MARGIN_FRACTION,
-    "matrix_storage_order" => "2-D datasets are written from Julia column-major arrays: element [i,j] of covariance and averaging_kernel appears as [j,i] to row-major readers (h5py, numpy, C)")
-function write_run_metadata(f,r)
-    record_run_metadata!(attributes(f),r)
-    write_continuum_windows(f,r.recipe)
-end
+    "nonlinear_at_bound_meanings" => "<group>__nonlinear_at_bound (UInt8, one per nonlinear state along <group>__nonlinear_states): " * STATE_BOUND_MEANINGS,
+    "nonlinear_at_bound_margin_fraction" => WALK_BOUND_MARGIN_FRACTION)

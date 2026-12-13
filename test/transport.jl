@@ -102,13 +102,16 @@ function check_transport(backend)
                     "optical_depth/CO2"=>τ,"radiance"=>measured,"noise_sigma"=>fill(noise,length(d),2))
         model = RetrievalModel((window,gas);radiative_transfer=AnalyticSlab())
         mktempdir() do dir
-            input = joinpath(dir,"slab.h5")
-            h5open(input,"w") do file
-                group = create_group(file,"windows/slab")
-                for (name,values) in data
-                    group[name] = values
+            function write_scene(path,data)
+                h5open(path,"w") do file
+                    group = create_group(file,"windows/slab")
+                    for (name,values) in data
+                        group[name] = values
+                    end
                 end
+                return path
             end
+            input = write_scene(joinpath(dir,"slab.h5"),data)
             scene = only(prepare(model,input;backend))
             for (j,s) in pairs(truth)
                 @test simulate(scene,coefficients,[s];sounding=j) ≈ measured[:,j] atol=2e-13
@@ -132,15 +135,17 @@ function check_transport(backend)
                     @test fit.covariance ≈ cov rtol=3e-6
                 end
                 if backend isa CPU
-                    run = Run(model;scene=input,output=joinpath(dir,"fit.h5"))
-                    h5open(run_retrieval(run)) do file
-                        @test read(attributes(file)["radiative_transfer"]) == "analytic_slab"
-                        # Prepared transport has no analytic window Jacobian.
-                        @test read(attributes(file)["nonlinear_jacobian_requested"]) == "analytic"
-                        @test read(attributes(file)["nonlinear_jacobian"]) == "finite_difference"
-                        @test read(attributes(file)["nonlinear_jacobian_finite_difference_reason"]) ==
-                              "no analytic derivative for radiative_transfer analytic_slab"
-                    end
+                    # A product holds one spectrum per scene: the run fits the first observation.
+                    single = merge(data,Dict("radiance"=>measured[:,1:1],"noise_sigma"=>fill(noise,length(d),1),
+                                            "incident_airmass"=>incident[1:1],"viewing_airmass"=>viewing[1:1]))
+                    run = Run(model;scene=write_scene(joinpath(dir,"single.h5"),single),output=joinpath(dir,"fit.nc"))
+                    a = IMAPDOAS.RetrievalIO.read_attributes(IMAPDOAS.RetrievalIO.CDF5(),run_retrieval(run))
+                    @test a["radiative_transfer"] == "analytic_slab"
+                    # Prepared transport has no analytic window Jacobian.
+                    @test a["nonlinear_jacobian_requested"] == "analytic"
+                    @test a["nonlinear_jacobian"] == "finite_difference"
+                    @test a["nonlinear_jacobian_finite_difference_reason"] ==
+                          "no analytic derivative for radiative_transfer analytic_slab"
                 end
             end
         end

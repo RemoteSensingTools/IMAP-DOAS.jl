@@ -155,7 +155,7 @@ end
         write(run,"""
         run_version = 1
         recipe = "science/recipe.toml"
-        output = "fit.h5"
+        output = "fit.nc"
         [oco]
         l1b = "l1b.h5"
         met = "met.nc4"

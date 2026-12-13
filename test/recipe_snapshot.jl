@@ -1,10 +1,15 @@
 # A product records how it was made: the recipe used for the fit (from a file,
 # a dictionary or a typed model) and the source of every prior, which it
 # explains without reopening the inputs.
-using Test, IMAPDOAS, HDF5
-using IMAPDOAS.RetrievalIO: CDF5
+using Test, IMAPDOAS
+using IMAPDOAS.RetrievalIO: CDF5, read_attributes
 import TOML
 using SHA: sha256
+
+# explain_prior reads the prior trace, which products omit unless asked.
+const TRACED = ColumnarOutput(CDF5(); omit=())
+traced(run) = IMAPDOAS.with_fields(run; product=TRACED)
+explained_sigma(path) = explain_prior(CDF5(),path,"co2_scale").sigma
 
 @testset "Products record the recipe used for the fit" begin
     ref = read_run(joinpath(@__DIR__,"..","examples","spectroscopy","run.toml"))
@@ -16,7 +21,7 @@ using SHA: sha256
         run_path = joinpath(dir,"run.toml")
         open(run_path,"w") do io
             TOML.print(io,Dict("run_version"=>1,"recipe"=>"science.toml","scene"=>ref.scene,
-                "output"=>"changed.h5"))
+                "output"=>"changed.nc","product"=>Dict("omit"=>String[])))
         end
         job = read_run(run_path)
         replacement = replace(original,"value = 0.4"=>"value = 0.7")
@@ -24,39 +29,36 @@ using SHA: sha256
         write(recipe_path,replacement)
         changed = run_retrieval(job)
         rm(recipe_path)
-        missing = run_retrieval(Run(job.recipe,job.recipe_path,job.scene,joinpath(dir,"removed.h5"),CPU(),Float64))
+        missing = run_retrieval(Run(job.recipe,job.recipe_path,job.scene,joinpath(dir,"removed.nc"),CPU(),Float64)|>traced)
         for output in (changed,missing)
-            h5open(output) do h
-                attrs = attributes(h)
-                @test read(attrs["recipe_source"]) == "file"
-                @test read(attrs["recipe_path"]) == recipe_path
-                @test read(attrs["recipe_directory"]) == dir
-                @test read(attrs["recipe_toml"]) == original
-                @test read(attrs["recipe_sha256"]) == bytes2hex(sha256(original))
-            end
-            @test explain_prior(output,"co2_scale").sigma == 0.4
+            attrs = read_attributes(CDF5(),output)
+            @test attrs["recipe_source"] == "file"
+            # Products keep the names of local files, not their directories.
+            @test attrs["recipe_path"] == basename(recipe_path)
+            @test attrs["recipe_directory"] == basename(dir)
+            @test attrs["recipe_toml"] == original
+            @test attrs["recipe_sha256"] == bytes2hex(sha256(original))
+            @test explained_sigma(output) == 0.4
         end
 
         config = TOML.parse(replacement)
         recipe = Recipe(config;directory=dir)
         config["states"]["co2_scale"]["prior"]["uncertainty"]["value"] = 0.9
-        output = run_retrieval(Run(recipe,recipe_path,job.scene,joinpath(dir,"dictionary.h5"),CPU(),Float64))
-        h5open(output) do h
-            attrs = attributes(h)
-            @test read(attrs["recipe_source"]) == "dictionary"
-            text = read(attrs["recipe_toml"])
-            @test TOML.parse(text)["states"]["co2_scale"]["prior"]["uncertainty"]["value"] == 0.7
-            @test read(attrs["recipe_sha256"]) == bytes2hex(sha256(text))
-            @test !haskey(attrs,"recipe_path")
-            hashes = IMAPDOAS.SOFTWARE_SOURCE_SHA256
-            @test read(attrs["software_source_hash_scheme"]) == "sha256-tree-v1"
-            @test read(attrs["julia_version"]) == string(VERSION)
-            @test read(attrs["imapdoas_source_sha256"]) == hashes.imapdoas
-            @test read(attrs["optimal_estimation_source_sha256"]) == hashes.optimal_estimation
-            @test read(attrs["atmospheric_absorption_source_sha256"]) == hashes.atmospheric_absorption
-            @test !haskey(attrs,"instrument_operator_source_sha256")
-        end
-        @test explain_prior(output,"co2_scale").sigma == 0.7
+        output = run_retrieval(Run(recipe,recipe_path,job.scene,joinpath(dir,"dictionary.nc"),CPU(),Float64)|>traced)
+        attrs = read_attributes(CDF5(),output)
+        @test attrs["recipe_source"] == "dictionary"
+        text = attrs["recipe_toml"]
+        @test TOML.parse(text)["states"]["co2_scale"]["prior"]["uncertainty"]["value"] == 0.7
+        @test attrs["recipe_sha256"] == bytes2hex(sha256(text))
+        @test !haskey(attrs,"recipe_path")
+        hashes = IMAPDOAS.SOFTWARE_SOURCE_SHA256
+        @test attrs["software_source_hash_scheme"] == "sha256-tree-v1"
+        @test attrs["julia_version"] == string(VERSION)
+        @test attrs["imapdoas_source_sha256"] == hashes.imapdoas
+        @test attrs["optimal_estimation_source_sha256"] == hashes.optimal_estimation
+        @test attrs["atmospheric_absorption_source_sha256"] == hashes.atmospheric_absorption
+        @test !haskey(attrs,"instrument_operator_source_sha256")
+        @test explained_sigma(output) == 0.7
 
         fields = (recipe.windows,recipe.states,recipe.algorithm,recipe.spectroscopy,recipe.solar,recipe.detection)
         # A parameterized acceptance policy is never reset by a typed rebuild.
@@ -66,14 +68,12 @@ using SHA: sha256
         rebuilt = typeof(recipe)(fields...,nothing,loose)
         @test rebuilt.acceptance === loose && rebuilt.acceptance.policy.bound == 0.2
         programmatic = Recipe(fields...)
-        output = run_retrieval(Run(programmatic,recipe_path,job.scene,joinpath(dir,"programmatic.h5"),CPU(),Float64))
-        h5open(output) do h
-            attrs = attributes(h)
-            @test read(attrs["recipe_source"]) == "programmatic"
-            @test !haskey(attrs,"recipe_toml")
-            @test !haskey(attrs,"recipe_sha256")
-        end
-        @test explain_prior(output,"co2_scale").sigma == 0.7
+        output = run_retrieval(Run(programmatic,recipe_path,job.scene,joinpath(dir,"programmatic.nc"),CPU(),Float64)|>traced)
+        attrs = read_attributes(CDF5(),output)
+        @test attrs["recipe_source"] == "programmatic"
+        @test !haskey(attrs,"recipe_toml")
+        @test !haskey(attrs,"recipe_sha256")
+        @test explained_sigma(output) == 0.7
     end
 end
 
@@ -83,9 +83,7 @@ end
         # This copy lets us remove the source after the run.
         scene = joinpath(dir,"observations.h5")
         cp(ref.scene,scene)
-        # The prior trace is optional product content; explain_prior needs it.
-        product = ColumnarOutput(CDF5(); omit=())
-        file = run_retrieval(Run(ref.recipe;scene,output=joinpath(dir,"result.nc"),product))
+        file = run_retrieval(Run(ref.recipe;scene,output=joinpath(dir,"result.nc"),product=TRACED))
         rm(scene)
         a = explain_prior(CDF5(),file,"co2_scale")
         @test a == explain_prior(CDF5(),file,a.sounding_id,"co2_scale")

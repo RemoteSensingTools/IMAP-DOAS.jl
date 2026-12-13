@@ -88,11 +88,10 @@ import AtmosphericAbsorption as AA
                 file["windows/co2/$name"] = value
             end
         end
-        output = run_retrieval(Run(model;scene=observations,output=joinpath(dir,"result.h5")))
-        h5open(output,"r") do file
-            @test read(attributes(file)["spectroscopy_CO2:2_hitran_molecule"]) == 2
-            @test read(attributes(file)["spectroscopy_CO2:2_local_isotope"]) == 2
-            @test read(attributes(file)["spectroscopy_CO2:2_hitran_reference_abundance"]) == abundances[2]
-        end
+        output = run_retrieval(Run(model;scene=observations,output=joinpath(dir,"result.nc")))
+        a = IMAPDOAS.RetrievalIO.read_attributes(IMAPDOAS.RetrievalIO.CDF5(),output)
+        @test a["spectroscopy_CO2:2_hitran_molecule"] == 2
+        @test a["spectroscopy_CO2:2_local_isotope"] == 2
+        @test a["spectroscopy_CO2:2_hitran_reference_abundance"] == abundances[2]
     end
 end

@@ -1,33 +1,34 @@
 import JET
-using Test, LinearAlgebra, IMAPDOAS, HDF5
+using Test, LinearAlgebra, IMAPDOAS
 
 """
 A product written by `run_retrieval` is self-contained for the continuum: the
-file conventions, `continuum_windows/<window>` per window, and every fit's
-stored SIF-inclusive level reproduced from the file alone.
+product conventions, the continuum windows, and every fit's stored levels
+reproduced from the product alone. One bound flag per nonlinear state, as
+recomputed from the stored state and prior trace.
 """
-function check_run_continuum(h)
+function check_run_continuum(format,path)
+    attributes = IMAPDOAS.RetrievalIO.read_attributes(format,path)
+    column(name) = IMAPDOAS.RetrievalIO.read_variable(format,path,name)
     for (key,value) in IMAPDOAS.PRODUCT_CONVENTIONS
-        @test read(HDF5.attributes(h)[key]) == value
+        @test attributes[key] == value
     end
-    @test read(HDF5.attributes(h)["fit_acceptance_reduced_chi2_ceiling"]) == IMAPDOAS.DEFAULT_REDUCED_CHI2_CEILING
-    sounding = h["soundings/1"]
-    fitted = [k for k in keys(sounding) if all(w -> haskey(h,"continuum_windows/$w"),split(k,"+"))]
+    @test attributes["fit_acceptance_reduced_chi2_ceiling"] == IMAPDOAS.DEFAULT_REDUCED_CHI2_CEILING
+    fitted = [g for g in IMAPDOAS.text_list(attributes["fit_groups"]) if column(g*"__fit_present")[1] == 1]
     @test !isempty(fitted)
-    for k in fitted, slot in keys(sounding[k])
-        g = sounding[k][slot]
-        # One bound flag per nonlinear state, as recomputed from the stored state and prior trace.
-        flags = read(g["nonlinear_at_bound"])
-        trace = read(g["prior_trace"])
-        @test eltype(flags) == UInt8 && length(flags) == length(trace)
-        nonlinear = read(g["state"])[end-length(trace)+1:end]
-        @test flags == [UInt8(IMAPDOAS.state_bound(x,t.lower,t.upper)) for (x,t) in zip(nonlinear,trace)]
-        @test read(g["accepted"]) == 0 || read(g["chi2"]) <= IMAPDOAS.DEFAULT_REDUCED_CHI2_CEILING
-        for (i,w) in enumerate(split(k,"+"))
-            model = continuum_model(g,w)
-            λ = read(g["continuum_wavelength_nm"])[i]
-            @test isequal(fitted_continuum(model,λ,WithFluorescence()),read(g["continuum_with_sif_radiance"])[i])
-            @test isequal(fitted_continuum(model,λ),read(g["continuum_no_sif_radiance"])[i])
+    for g in fitted
+        fit = read_fit(format,path,1,g)
+        k = [findfirst(==(n),column(g*"__nonlinear_states")) for n in fit.nonlinear]
+        flags = column(g*"__nonlinear_at_bound")[k,1]
+        @test eltype(flags) == UInt8 && length(flags) == length(fit.nonlinear)
+        nonlinear = fit.state[[findfirst(==(n),fit.names) for n in fit.nonlinear]]
+        @test flags == UInt8.(IMAPDOAS.state_bound.(nonlinear,column(g*"__prior_lower")[k,1],column(g*"__prior_upper")[k,1]))
+        @test !fit.accepted || fit.chi2 <= IMAPDOAS.DEFAULT_REDUCED_CHI2_CEILING
+        for (i,w) in enumerate(column(g*"__windows"))
+            model = continuum_model(format,path,1,w)
+            λ = column(g*"__continuum_wavelength_nm")[i,1]
+            @test isequal(fitted_continuum(model,λ,WithFluorescence()),column(g*"__continuum_with_sif_radiance")[i,1])
+            @test isequal(fitted_continuum(model,λ),column(g*"__continuum_no_sif_radiance")[i,1])
         end
     end
     return nothing
@@ -91,14 +92,13 @@ end
                            spectroscopy=model.spectroscopy)
     @test sprint(inspect,typed) == sprint(inspect,model)
     mktempdir() do dir
-        outfile = run_retrieval(Run(model;scene=run.scene,output=joinpath(dir,"out.h5")))
-        h5open(outfile) do h
-            r = "soundings/1/column_ratios/reference/"
-            @test only(read(h[r*"value"])) ≈ 1.04 atol=0.01
-            @test only(read(h[r*"status"])) == "ok"
-            @test only(read(h[r*"sigma"])) > 0
-            check_run_continuum(h)
-        end
+        format = IMAPDOAS.RetrievalIO.CDF5()
+        outfile = run_retrieval(Run(model;scene=run.scene,output=joinpath(dir,"out.nc")))
+        r(field) = only(IMAPDOAS.RetrievalIO.read_variable(format,outfile,"column_ratios__reference__"*field))
+        @test r("value") ≈ 1.04 atol=0.01
+        @test IMAPDOAS.RATIO_STATUS_MEANINGS[r("status")+1] == "ok"
+        @test r("sigma") > 0
+        check_run_continuum(format,outfile)
     end
     config["column_ratios"]["reference"]["species"] = "H2O"
     @test_throws ArgumentError Recipe(config;directory=dirname(run.recipe_path))

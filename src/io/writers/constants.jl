@@ -3,7 +3,7 @@
 
 """Version of the columnar product layout (names, axes, types, encodings). Raise it with every
 change of the declared description that a reader can notice; `schema_sha256` identifies the exact schema."""
-const COLUMNAR_SCHEMA_VERSION = "1.3.0"
+const COLUMNAR_SCHEMA_VERSION = "2.0.0"
 """
 Polarization of SIF in mW m-2 sr-1 nm-1 in a product: the unit conversion keeps
 the polarization of the scene radiance, and OCO L1B measures one linear
@@ -19,7 +19,7 @@ const COLUMNAR_CONVENTIONS = "CF-1.10, ACDD-1.3"
 """Separator between name components: `<fit group>__<field>`, `column_ratios__<id>__<field>`.
 Recipe IDs may contain '.', '+' and '_', but not this separator."""
 const COLUMNAR_NAME_SEPARATOR = "__"
-"""Joins the windows of a fit group into its name (`a+b`), as the HDF5 product does."""
+"""Joins the windows of a fit group into its name (`a+b`)."""
 const FIT_GROUP_SEPARATOR = "+"
 """Spectrum of a scene that columnar products hold (they hold one per scene)."""
 const COLUMNAR_FIT_INDEX = 1
@@ -35,9 +35,6 @@ const SPECTRA_ROW_INDEX_VARIABLE = "sounding_row"
 const SPECTRA_SELECTION_VARIABLE = "selection_reason"
 """Suffix that turns a main product path (`orbit.nc`) into its spectra table (`orbit.spectra.nc`)."""
 const SPECTRA_FILE_TAG = "spectra"
-"""Variable attribute holding the HDF5 sounding-product path of a column (`{window}`, `{column}`
-stand for the window or column-product ID along the variable's window or column axis)."""
-const COLUMNAR_PATH_ATTRIBUTE = "hdf5_path"
 
 # Dimension (and coordinate) suffixes of a fit group `g`, plural so that they
 # differ from the variables: `g__states` (retrieved state, its coordinate the
@@ -50,19 +47,13 @@ const NONLINEAR_SUFFIX = "nonlinear_states"
 const WINDOW_SUFFIX = "windows"
 const PIXEL_SUFFIX = "pixels"
 const COLUMN_PRODUCT_SUFFIX = "column_products"
-"""Sounding-level groups of the HDF5 product that become `<prefix>__<id>__<field>` columns."""
+"""Prefixes of the sounding-level products stored as `<prefix>__<id>__<field>` columns."""
 const COLUMN_RATIO_PREFIX = "column_ratios"
 const CLOUD_SCREEN_PREFIX = "cloud_screen"
 
-"""Paths of a fit group in the HDF5 product that the columnar product leaves out on purpose,
-because the sounding-level column of the same name holds the same value."""
-const DUPLICATED_FIT_PATHS = ("frame", "footprint", "sounding_id", "is_fire")
-"""Fit-group paths of the HDF5 product that columnar products do not store: the scene's tabulated
-SIF shape (`continuum_sif_shape/<window>/…`, fine-grid samples of the scene input), which
-`<group>__continuum_scene_sif_shape` flags instead."""
-const HDF5_ONLY_FIT_PATHS = ("continuum_sif_shape",)
 """Codes of `<group>__continuum_scene_sif_shape`: the fit used no tabulated SIF shape from the scene input
-(a flat or recipe shape, see `continuum_windows_toml`), or used one (stored only in the HDF5 product)."""
+(a flat or recipe shape, see `continuum_windows_toml`), or used one (whose fine-grid samples the product
+does not store)."""
 const SCENE_SIF_SHAPE_NONE = 0x00
 const SCENE_SIF_SHAPE_TABULATED = 0x01
 const SCENE_SIF_SHAPE_MEANINGS = ("none", "tabulated_by_scene")    # codes 0, 1
@@ -91,10 +82,10 @@ const RATIO_OPERAND_MEANINGS = ("skipped", "missing_column")
 """IDP cloud-screen outcomes (`idp_cloud`)."""
 const CLOUD_STATUS_MEANINGS = ("fit_failed", "solar_zenith_limit", "classified", "unavailable")
 """Cloud classes (`cloud_screen__category`, one meaning per stored code). Outcomes of `idp_cloud` other
-than `classified` are classes of their own, with their IDP category (HDF5 `cloud_screen/category`)."""
+than `classified` are classes of their own, with their IDP category (`idp_category_values`)."""
 const CLOUD_UNCLASSIFIED_CATEGORIES = (fit_failed=-1, solar_zenith_limit=-2, unavailable=-127)
 """Classes of classified soundings by IDP category: 0 cloudy by the O2 ratio; 1-3 by the CO2 and H2O
-ratio bands (3 nearest 1, the clearest); -2 on a band edge (the HDF5 category also uses -2 for the solar
+ratio bands (3 nearest 1, the clearest); -2 on a band edge (the IDP category also uses -2 for the solar
 zenith limit)."""
 const CLOUD_CLASSIFIED_CLASSES = ("cloudy_by_oxygen_ratio" => 0, "idp_category_1" => 1, "idp_category_2" => 2,
                                   "idp_category_3" => 3, "on_category_threshold" => -2)
@@ -130,6 +121,8 @@ const SPLITMIX64_MULTIPLIERS = (0xbf58476d1ce4e5b9, 0x94d049bb133111eb)
 """Version of the prior-audit attributes written into columnar products."""
 const COLUMNAR_PRIOR_AUDIT_VERSION = 1
 
+"""Default `product.format` (CDF-5 netCDF, uncompressed) of a run without a `[product]` choice."""
+const COLUMNAR_DEFAULT_FORMAT = "netcdf"
 """Default rows per columnar write batch and concurrent writing tasks."""
 const COLUMNAR_DEFAULT_BATCH_ROWS = 256
 const COLUMNAR_DEFAULT_WRITER_TASKS = 4
@@ -149,11 +142,8 @@ const VIOLATION_SOUNDINGS_CAP = 1000
 """At most this many example messages per column are kept for the violation report."""
 const VIOLATION_EXAMPLES = 3
 
-"""Global attribute holding the per-window continuum metadata (TOML; the HDF5 product's `continuum_windows/<window>`)."""
+"""Global attribute holding the per-window continuum metadata (TOML, one table per window)."""
 const CONTINUUM_WINDOWS_ATTRIBUTE = "continuum_windows_toml"
-"""Run attributes describing the HDF5 product's layout, left out of columnar products (they state their own
-`matrix_convention`)."""
-const HDF5_LAYOUT_ATTRIBUTES = ("matrix_storage_order",)
 
 """Path of the L1B sounding-ID grid, used only to count slots before a native run."""
 const OCO_L1B_SOUNDING_ID_PATH = "SoundingGeometry/sounding_id"

@@ -12,40 +12,6 @@
 
 record_product_metadata!(sink, r) = record_run_metadata!(product_attributes(sink), r)
 
-#### Today's HDF5 product, unchanged
-
-function with_product(f, ::SoundingGroupsHDF5, r)
-    mkpath(dirname(r.output))
-    tmp, handle = mktemp(dirname(r.output))
-    close(handle)
-    try
-        h5open(f, tmp, "w")
-        mv(tmp, r.output)
-    finally
-        isfile(tmp) && rm(tmp)
-    end
-    return r.output
-end
-product_attributes(f::File) = attributes(f)
-record_product_metadata!(f::File, r) = write_run_metadata(f, r)
-function write_sounding!(f::File, i, scene, results; prior_sources, recipe,
-                        products=sounding_products(recipe, scene, results))
-    parent = create_group(f, "soundings/$i")
-    try
-        write_sounding(parent, scene, results; prior_sources, recipe, products)
-    finally
-        close(parent)
-    end
-end
-function finish_product!(f::File, recipe, ids, prior_sources, checkpoint, late_attributes=Dict{String,Any}())
-    write_prior_index(f, recipe, ids, prior_sources)
-    for (key, value) in late_attributes
-        attributes(f)[key] = value
-    end
-    isnothing(checkpoint) || write_sequence_checkpoint(f, checkpoint)
-    return nothing
-end
-
 #### Columnar products
 
 mutable struct ColumnarSink{O<:ColumnarOutput,W<:RetrievalIO.ProductWriter,A<:Assembler,L}
@@ -128,37 +94,9 @@ function record_product_metadata!(s::ColumnarSink, r)
     return s
 end
 
-"""
-Per-window continuum metadata as TOML, one table per window: the keys and
-values `write_continuum_windows` writes under `continuum_windows/<window>` of
-the HDF5 product (`sif_shape_offset_nm` and `sif_shape_values` for a recipe
-table).
-"""
-function continuum_windows_toml(recipe)
-    windows = Dict{String,Any}()
-    for w in recipe.windows
-        t = Dict{String,Any}("basis" => basis_name(w.polynomial.basis), "degree" => w.degree,
-            "fit_space" => fit_space_name(w.fit_space), "placement" => placement_name(w.continuum),
-            "emission" => emission_name(w.emission), "range_nm" => collect(Float64, w.range_nm),
-            "center_nm" => window_center_nm(w), "half_width_nm" => window_half_width_nm(w),
-            "coordinate" => continuum_coordinate_description(w.polynomial.basis),
-            "frame" => continuum_frame(w.continuum, w.polynomial.basis),
-            "sif_shape" => sif_shape_kind(w.emission, w.sif_shape), "sif_reference_nm" => Float64(w.reference_nm))
-        recipe_sif_shape!(t, w.emission, w.sif_shape, w.range_nm)
-        windows[w.id] = t
-    end
-    return sprint(io -> TOML.print(io, windows; sorted=true))
-end
-recipe_sif_shape!(t, plane, shape, range_nm) = t
-function recipe_sif_shape!(t, plane::Union{ApparentSIF,SurfaceSIF}, shape::TabulatedShape, range_nm)
-    t["sif_shape_offset_nm"] = collect(Float64, shape.wavelength_nm .- interval_center_nm(range_nm))
-    t["sif_shape_values"] = collect(Float64, shape.values)
-    return t
-end
-
 """Global attributes of the columnar product: the run's provenance (local paths as file names) and the product's own."""
 function product_global_attributes(s::ColumnarSink)
-    attrs = Dict{String,Any}(k => public_value(k, v) for (k, v) in s.attributes if columnar_attribute(k))
+    attrs = Dict{String,Any}(k => public_value(k, v) for (k, v) in s.attributes)
     merge!(attrs, Dict{String,Any}(
         "Conventions" => COLUMNAR_CONVENTIONS,
         "title" => "IMAP-DOAS retrieval product",
@@ -168,20 +106,18 @@ function product_global_attributes(s::ColumnarSink)
         FIT_GROUPS_ATTRIBUTE => String[g.name for g in s.description.groups],
         "date_created" => Dates.format(Dates.now(Dates.UTC), COLUMNAR_DATE_FORMAT),
         "product_layout" => "columnar: one row per acquisition slot along '$COLUMNAR_ROW_DIMENSION'; fit-group variables " *
-            "'<group>$(COLUMNAR_NAME_SEPARATOR)<field>' hold the HDF5 group <group>/1 (columnar products hold one spectrum " *
-            "per scene, so the fit index is always 1); the hdf5_path attribute names the HDF5 dataset",
+            "'<group>$(COLUMNAR_NAME_SEPARATOR)<field>' hold the fit of fit group <group> (its windows joined by " *
+            "'$FIT_GROUP_SEPARATOR'), one spectrum per scene",
         "index_convention" => "stored indices (sounding_row, window_pixel_start) are 0-based (C/NumPy); frame, footprint, " *
             "detector_pixel, reference_pixel and native_band are the 1-based numbers of the L1B",
         "matrix_convention" => "per-row matrices are stored so that C/NumPy order reads [sounding, i, j] = M[i, j]: " *
             "averaging_kernel A[i,j] = d x_hat_i / d x_j over the dimensions (<group>__states, <group>__states_true); covariance is a packed " *
-            "lower triangle in NumPy tril_indices order (the HDF5 product's matrix_storage_order does not apply here)",
+            "lower triangle in NumPy tril_indices order",
         "product_format" => string(nameof(typeof(s.output.format)))))
     merge!(attrs, spectra_attributes(s.output.spectra), l1b_attributes(s.l1b))
     return attrs
 end
 public_value(key, v) = key in LOCAL_PATH_ATTRIBUTES ? local_names(v) : v
-# Run attributes that describe the HDF5 product's own layout.
-columnar_attribute(key) = !(key in HDF5_LAYOUT_ATTRIBUTES)
 local_names(v::AbstractString) = basename(v)
 local_names(v::AbstractVector{<:AbstractString}) = basename.(v)
 local_names(v) = v
@@ -245,7 +181,7 @@ function flush_pending!(s::ColumnarSink)
 end
 
 """Attributes on the soundings behind schema violations: their number, and for `ViolationSoundings` the
-0-based rows and sounding IDs of the first `VIOLATION_SOUNDINGS_CAP` of them (rerun them with the HDF5 product)."""
+0-based rows and sounding IDs of the first `VIOLATION_SOUNDINGS_CAP` of them (to rerun them)."""
 violation_sounding_attributes(::CountViolations, o::BatchOutcomes) = Dict{String,Any}("schema_violation_rows" => o.violation_rows[])
 function violation_sounding_attributes(::ViolationSoundings, o::BatchOutcomes)
     kept = sort(o.violation_soundings; by=first)

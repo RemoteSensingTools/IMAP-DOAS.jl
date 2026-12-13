@@ -28,8 +28,8 @@ export DENSE_MIXED_WAVELENGTH, DENSE_MIXED_OFFSET_SHAPE, DENSE_MIXED_NOISE,
 export UndifferentiatedKind, InertKind, InertTerm, NaturalCubicSpline
 export recipe_files, walking_water_recipe!, shift_oxygen_recipe!, offline_l1, offline_met
 export STATE_OFFSET_FRACTION, FULL_STATE_COVARIANCE_TOL, COVARIANCE_REFERENCE_STEP_FRACTION,
-       PRODUCT_ROUND_TRIP_RTOL, dense_joint_covariance, check_dense_covariance,
-       check_product_round_trip, single_sounding_fits, compare_stacked
+       PRODUCT_ROUND_TRIP_RTOL, PRODUCT_SIGMA_RTOL, dense_joint_covariance, check_dense_covariance,
+       check_product_round_trip, product_of_results, single_sounding_fits, compare_stacked
 
 """
 Drop a top-level `@testset` when including a CPU test file: the CUDA suites
@@ -717,53 +717,80 @@ function check_dense_covariance(scene,fit,k)
 end
 
 """
-The full-state datasets of `fits` as a product stores them, and each window's
-continuum rebuilt from the product: it reproduces the stored reference levels
-exactly and the in-memory model at every detector wavelength. The fit group
-is named after the group's windows, so joint groups (`a+b`) are read by
-position.
+A columnar product of the prepared `scene` whose row `k` holds the results
+`rows[k]` (one per fit group, as `retrieve` returns them), written through the
+product interface of `run_retrieval` with every spectrum and every optional
+content. The run behind it reads a scene file that gives only the window grids.
+"""
+function product_of_results(recipe,scene,rows,dir)
+    grids = joinpath(dir,"grids.h5")
+    h5open(grids,"w") do f
+        for k in eachindex(rows), group in scene.groups, w in group
+            f["soundings/$k/windows/$(w.window.id)/detector_nm"] = w.center_nm .+ Float64.(w.detector_offset_nm)
+        end
+    end
+    product = ColumnarOutput(IMAPDOAS.RetrievalIO.CDF5(),AllSpectra();omit=())
+    run = Run(recipe;scene=grids,output=joinpath(dir,"fit.nc"),product)
+    return IMAPDOAS.with_product(product,run) do sink
+        IMAPDOAS.record_product_metadata!(sink,run)
+        sources = Dict{String,UInt32}()
+        for (k,results) in enumerate(rows)
+            IMAPDOAS.write_sounding!(sink,k,scene,results;prior_sources=sources,recipe)
+        end
+        IMAPDOAS.finish_product!(sink,recipe,fill(scene.sounding_id,length(rows)),sources,nothing)
+    end
+end
+
+"""The product of `product_of_results` whose row `k` holds `fits[k]`, fits of the scene's one fit group."""
+function product_of_fits(recipe,scene,fits,dir)
+    windows = [w.window.id for w in only(scene.groups)]
+    result(fit) = (;windows,frame=scene.frame,footprint=scene.footprint,sounding_id=scene.sounding_id,fits=[fit])
+    return product_of_results(recipe,scene,[[result(fit)] for fit in fits],dir)
+end
+
+"""
+The full state of `fits` as a product stores it (at the stored precision,
+placed by its state names), and each window's continuum rebuilt from the
+product: it reproduces the stored reference levels and the in-memory model at
+every detector wavelength. The fit group is named after the group's windows,
+so joint groups (`a+b`) are read by position.
 """
 function check_product_round_trip(recipe,scene,fits;spectral_interpolant=nothing)
     group = only(scene.groups)
-    windows = [w.window.id for w in group]
+    name = join([w.window.id for w in group],"+")
+    format = IMAPDOAS.RetrievalIO.CDF5()
     mktempdir() do dir
-        path = joinpath(dir,"fit.h5")
-        h5open(path,"w") do f
-            HDF5.attributes(f)["spectral_interpolation"] = IMAPDOAS.interpolation_name(recipe.spectral_interpolant)
-            IMAPDOAS.write_continuum_windows(f,recipe)
-            for (k,fit) in enumerate(fits)
-                g = create_group(f,"soundings/$k/$(join(windows,"+"))/1")
-                IMAPDOAS.write_result(g,fit)
-                IMAPDOAS.write_fit_continuum(g,group)
+        path = product_of_fits(recipe,scene,fits,dir)
+        column(field) = IMAPDOAS.RetrievalIO.read_variable(format,path,name*"__"*field)
+        for (k,fit) in enumerate(fits)
+            stored = read_fit(format,path,k,name)
+            p = [findfirst(==(n),fit.names) for n in stored.names]
+            @test sort(stored.names) == sort(fit.names)
+            for key in (:kinds,:state_window,:prior_mean,:prior_sigma)
+                @test isequal(getproperty(stored,key),getproperty(fit,key)[p])
             end
-        end
-        h5open(path) do f
-            for (k,fit) in enumerate(fits)
-                g = f["soundings/$k/$(join(windows,"+"))/1"]
-                for key in (:names,:kinds,:state_window,:prior_mean,:prior_sigma,:posterior_sigma)
-                    @test isequal(read(g[string(key)]),getproperty(fit,key))
-                end
-                @test isequal(read(g["covariance"]),fit.covariance)
-                for (label,terms) in (("no_sif",:no_sif),("with_sif",:with_sif)),
-                        key in (:radiance,:radiance_sigma,:normalized,:normalized_sigma)
-                    @test isequal(read(g["continuum_$(label)_$(key)"]),[getproperty(getproperty(c,terms),key) for c in fit.continuum])
-                end
-                for (i,window) in enumerate(group)
-                    id = window.window.id
-                    stored = continuum_model(g,id;spectral_interpolant)
-                    memory = continuum_model(fit,window)
-                    @test typeof(stored) == typeof(memory)
-                    λ = read(g["continuum_wavelength_nm"])[i]
-                    @test isequal(fitted_continuum(stored,λ),read(g["continuum_no_sif_radiance"])[i])
-                    @test isequal(fitted_continuum(stored,λ,WithFluorescence()),read(g["continuum_with_sif_radiance"])[i])
-                    @test isequal(fitted_continuum_sigma(stored,λ),read(g["continuum_no_sif_radiance_sigma"])[i])
-                    @test isequal(fitted_continuum_sigma(stored,λ,WithFluorescence()),read(g["continuum_with_sif_radiance_sigma"])[i])
-                    all(isfinite,fit.product_state) || continue
-                    detector = window.center_nm .+ Float64.(window.detector_offset_nm)
-                    for terms in (ContinuumOnly(),WithFluorescence())
-                        @test fitted_continuum(stored,detector,terms) ≈ fitted_continuum(memory,detector,terms) rtol=PRODUCT_ROUND_TRIP_RTOL
-                        @test fitted_continuum_sigma(stored,detector,terms) ≈ fitted_continuum_sigma(memory,detector,terms) rtol=PRODUCT_ROUND_TRIP_RTOL
-                    end
+            @test isequal(stored.posterior_sigma,Float32.(fit.posterior_sigma[p]))
+            @test isequal(stored.covariance,Float32.(fit.covariance[p,p]))
+            for (label,terms) in (("no_sif",:no_sif),("with_sif",:with_sif)),
+                    (key,T) in ((:radiance,Float64),(:radiance_sigma,Float32),(:normalized,Float64),(:normalized_sigma,Float32))
+                @test isequal(column("continuum_$(label)_$(key)")[:,k],[T(getproperty(getproperty(c,terms),key)) for c in fit.continuum])
+            end
+            for (i,window) in enumerate(group)
+                id = window.window.id
+                model = continuum_model(format,path,k,id;spectral_interpolant)
+                memory = continuum_model(fit,window)
+                @test typeof(model.basis) == typeof(memory.basis) && typeof(model.fluorescence) == typeof(memory.fluorescence)
+                λ = column("continuum_wavelength_nm")[i,k]
+                @test isequal(fitted_continuum(model,λ),column("continuum_no_sif_radiance")[i,k])
+                @test isequal(fitted_continuum(model,λ,WithFluorescence()),column("continuum_with_sif_radiance")[i,k])
+                @test isapprox(fitted_continuum_sigma(model,λ),column("continuum_no_sif_radiance_sigma")[i,k];rtol=PRODUCT_SIGMA_RTOL,nans=true)
+                @test isapprox(fitted_continuum_sigma(model,λ,WithFluorescence()),column("continuum_with_sif_radiance_sigma")[i,k];
+                               rtol=PRODUCT_SIGMA_RTOL,nans=true)
+                all(isfinite,fit.product_state) || continue
+                detector = window.center_nm .+ Float64.(window.detector_offset_nm)
+                for terms in (ContinuumOnly(),WithFluorescence())
+                    @test fitted_continuum(model,detector,terms) ≈ fitted_continuum(memory,detector,terms) rtol=PRODUCT_ROUND_TRIP_RTOL
+                    @test fitted_continuum_sigma(model,detector,terms) ≈ fitted_continuum_sigma(memory,detector,terms) rtol=PRODUCT_SIGMA_RTOL
                 end
             end
         end
@@ -772,6 +799,9 @@ end
 # Product and in-memory continuum at the detector wavelengths: the same
 # Float64 arithmetic on identical inputs, up to the order of operations.
 const PRODUCT_ROUND_TRIP_RTOL = 1e-12
+# Continuum uncertainties rebuilt from a product: the product stores the
+# covariance and the reference-level uncertainties in Float32.
+const PRODUCT_SIGMA_RTOL = 1e-5
 
 # The batched solver on one sounding at a time, as the unchunked CUDA path fits each scene.
 function single_sounding_fits(recipe,scene,backend)

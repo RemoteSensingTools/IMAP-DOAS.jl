@@ -1,11 +1,28 @@
 using Test
-using HDF5: h5open, create_group, attributes
+using HDF5: h5open, create_group
 using Printf: @sprintf
 using SHA: sha256
 using LinearAlgebra: Diagonal
 import AtmosphericAbsorption as AA
 import IMAPDOAS
 using IMAPDOAS: SpectralScene, prepare, read_recipe, read_run, run_retrieval, simulate
+import IMAPDOAS.RetrievalIO as RIO
+
+product_attributes(path) = RIO.read_attributes(RIO.CDF5(), path)
+
+"""A scene file of the observations `data` of window `red`."""
+function write_scene(path, data)
+    h5open(path, "w") do file
+        group = create_group(file, "windows/red")
+        for (name, value) in data
+            group[name] = value
+        end
+    end
+    return path
+end
+"""The first observation of `data`: a product holds one spectrum per scene."""
+first_observation(data) = merge(data, Dict(k => data[k][:, 1:1] for k in ("radiance", "noise_sigma")),
+                                Dict(k => data[k][1:1] for k in ("telluric_doppler_factor", "solar_doppler_factor")))
 
 @testset "TOON solar source from a recipe" begin
     mktempdir() do directory
@@ -76,28 +93,21 @@ using IMAPDOAS: SpectralScene, prepare, read_recipe, read_run, run_retrieval, si
 
         scene_path = joinpath(directory, "scene.h5")
         data["radiance"] = hcat(modeled...)
-        h5open(scene_path, "w") do file
-            group = create_group(file, "windows/red")
-            for (name, value) in data
-                group[name] = value
-            end
-        end
-        from_file = only(prepare(recipe, scene_path))
+        from_file = only(prepare(recipe, write_scene(scene_path, data)))
         @test simulate(from_file, [0.8], [-24.0]; sounding=2) == modeled[2]
+        write_scene(scene_path, first_observation(data))
         run_path = joinpath(directory, "run.toml")
         write(run_path, """
         run_version = 1
         recipe = "recipe.toml"
         scene = "scene.h5"
-        output = "result.h5"
+        output = "result.nc"
         """)
-        h5open(run_retrieval(read_run(run_path)), "r") do result
-            attrs = attributes(result)
-            @test read(attrs["solar_source"]) == "toon"
-            @test read(attrs["solar_disk_fraction"]) == 0.35
-            @test read(attrs["solar_line_margin_cm1"]) == 90.0
-            @test length(read(attrs["solar_file_sha256"])) == 64
-        end
+        attrs = product_attributes(run_retrieval(read_run(run_path)))
+        @test attrs["solar_source"] == "toon"
+        @test attrs["solar_disk_fraction"] == 0.35
+        @test attrs["solar_line_margin_cm1"] == 90.0
+        @test length(attrs["solar_file_sha256"]) == 64
 
         # Reopen published spline nodes without invoking line synthesis during the fit.
         atlas = AA.generate_solar_transmission("fixture", 771.5, 772.9, 0.35;
@@ -109,7 +119,7 @@ using IMAPDOAS: SpectralScene, prepare, read_recipe, read_run, run_retrieval, si
         spline_config = replace(config, r"(?s)source = \"toon\".*?90.0" =>
                                 "source = \"solar_spline\"\nfiles = [\"red.tsv\", \"blue.tsv\"]")
         write(recipe_path,spline_config)
-        write(run_path,replace(read(run_path,String),"result.h5"=>"spline-result.h5"))
+        write(run_path,replace(read(run_path,String),"result.nc"=>"spline-result.nc"))
         spline_run = read_run(run_path)
         bands = spline_run.recipe.solar
         @test [b.path for b in bands.bands] == [red_file, blue_file]
@@ -124,13 +134,11 @@ using IMAPDOAS: SpectralScene, prepare, read_recipe, read_run, run_retrieval, si
         for (i,shift) in enumerate((30.0,-24.0))
             @test maximum(abs, simulate(spline_scene,[0.8],[shift];sounding=i) - modeled[i]) < 5e-4
         end
-        h5open(run_retrieval(spline_run), "r") do result
-            attrs = attributes(result)
-            @test read(attrs["solar_source"]) == "solar_spline"
-            @test read(attrs["solar_disk_fraction"]) == 0.35
-            @test read(attrs["solar_linelist_sha256"]) == bytes2hex(open(sha256,line_path))
-            @test read(attrs["solar_band_sha256"]) == [b.sha256 for b in bands.bands]
-        end
+        attrs = product_attributes(run_retrieval(spline_run))
+        @test attrs["solar_source"] == "solar_spline"
+        @test attrs["solar_disk_fraction"] == 0.35
+        @test attrs["solar_linelist_sha256"] == bytes2hex(open(sha256,line_path))
+        @test IMAPDOAS.text_list(attrs["solar_band_sha256"]) == [b.sha256 for b in bands.bands]
         write(recipe_path, config)
 
         data["solar_wavelength_nm"] = fine
@@ -216,29 +224,22 @@ end
             @test simulate(scene, [2.0], [shift]; sounding=i) ≈ simulate(prepared_scene, [2.0], [shift]; sounding=i)
         end
 
-        scene_path = joinpath(directory, "scene.h5")
-        h5open(scene_path, "w") do file
-            group = create_group(file, "windows/red")
-            for (key,value) in data
-                group[key] = value
-            end
-        end
+        write_scene(joinpath(directory, "scene.h5"), first_observation(data))
         run_path = joinpath(directory, "run.toml")
         write(run_path, """
         run_version = 1
         recipe = "recipe.toml"
         scene = "scene.h5"
-        output = "result.h5"
+        output = "result.nc"
         """)
         run = read_run(run_path)
         digest = bytes2hex(open(sha256, table_path))
         # The source and its provenance refer to the same loaded bytes.
         write(table_path, "changed after reading the run")
-        h5open(run_retrieval(run), "r") do result
-            @test read(attributes(result)["solar_source"]) == "tabulated"
-            @test read(attributes(result)["solar_file_sha256"]) == digest
-            @test !haskey(attributes(result), "solar_disk_fraction")
-        end
+        attrs = product_attributes(run_retrieval(run))
+        @test attrs["solar_source"] == "tabulated"
+        @test attrs["solar_file_sha256"] == digest
+        @test !haskey(attrs, "solar_disk_fraction")
 
         # The shortest accepted table: `lo` to `hi` and the stencil reach beyond them.
         write_table(grid[kept], transmission[kept])

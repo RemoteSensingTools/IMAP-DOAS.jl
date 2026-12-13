@@ -1,17 +1,17 @@
 # Columnar products: declared from the run before the first sounding, they
-# must hold every value of the HDF5 sounding product of the same run at the
-# position its names give, keep fill where a row lacks content, fail QA on
-# values their declaration cannot hold, and have headers that depend only on
-# the recipe and product options. Recipes beyond one plain window (a
-# fire-only K I line with a detection screen, column ratios with cloud
-# decisions) declare every value too. A run of prepared scenes fitted in
-# chunks delivers the fits of one-by-one fitting, in order.
+# must hold every fit the run delivers at the position its names give, keep
+# fill where a row lacks content, fail QA on values their declaration cannot
+# hold, and have headers that depend only on the recipe and product options.
+# Recipes beyond one plain window (a fire-only K I line with a detection
+# screen, column ratios with cloud decisions) declare every value too. A run of
+# prepared scenes fitted in chunks delivers the fits of one-by-one fitting, in
+# order.
 
 using Test, IMAPDOAS, HDF5, LinearAlgebra
 const IM = IMAPDOAS
 const RetrievalIO = IMAPDOAS.RetrievalIO
-isdefined(Main, :ColumnarEquivalence) || Base.include(Main, joinpath(@__DIR__, "columnar_equivalence.jl"))
-using Main.ColumnarEquivalence
+isdefined(Main, :ProductChecks) || Base.include(Main, joinpath(@__DIR__, "product_checks.jl"))
+using Main.ProductChecks
 isdefined(Main, :TestFixtures) || Base.include(Main, joinpath(@__DIR__, "fixtures.jl"))
 using Main.TestFixtures
 
@@ -85,13 +85,15 @@ end
 """A fit whose state includes a name the recipe never declared."""
 unknown_state_fit(fit) = merge(fit, (; names=vcat(fit.names[1:end-1], "red.undeclared")))
 
-"""A CDF-5 product of `recipe` on `scene` that agrees with its HDF5 product and passes QA."""
+"""A CDF-5 product of `recipe` on `scene` that holds the fits the run delivers and passes QA."""
 function scenario_product(recipe, scene, stem; spectra=AllSpectra())
-    r = columnar_and_hdf5(recipe, scene, stem, ColumnarOutput(RetrievalIO.CDF5(), spectra; batch_rows=2))
-    header = RetrievalIO.read_classic_header(r.path)
+    run = Run(recipe; scene, output=stem * ".nc", product=ColumnarOutput(RetrievalIO.CDF5(), spectra; batch_rows=2))
+    path = run_retrieval(run)
+    check_product_fits(run, path)
+    header = RetrievalIO.read_classic_header(path)
     @test header.attributes["schema_violation_count"] == 0
     @test header.attributes["product_qa"] == "passed"
-    return r
+    return (; run, path)
 end
 
 """Scene file of single-spectrum soundings: `spectra[i]` is a Dict of window ID => observation Dict."""
@@ -114,8 +116,8 @@ end
     mktempdir() do dir
         science, scene = writer_scene(dir)
         recipe = read_recipe(science)
-        job(output, product=SoundingGroupsHDF5(); scene=scene) = Run(recipe; scene, output=joinpath(dir, output), product)
-        legacy = run_retrieval(job("legacy.h5"))
+        job(output, product=ColumnarOutput(RetrievalIO.CDF5()); scene=scene) = Run(recipe; scene, output=joinpath(dir, output), product)
+        delivered = delivered_soundings(job("delivered.nc"))
 
         @testset "declared before the first sounding" begin
             o = ColumnarOutput(RetrievalIO.CDF5(), AllSpectra())
@@ -130,34 +132,33 @@ end
             @test "red__states" in [s.name for s in d.main.schema.statics]
         end
 
-        @testset "every HDF5 value, in batches written by two tasks" begin
+        @testset "every delivered fit, in batches written by two tasks" begin
             o = ColumnarOutput(RetrievalIO.CDF5(), AllSpectra(); batch_rows=3, writer_tasks=2, omit=())
             run = job("all.nc", o)
             path = run_retrieval(run)
-            check = check_equivalence(run, legacy, path)
-            @test check.compared > 100
+            @test check_product_fits(run, path; soundings=delivered) == length(WRITER_FRAMES)
             @test all(==(1), RetrievalIO.read_variable(o.format, path, RetrievalIO.ROW_WRITTEN_VARIABLE))
             counts = RetrievalIO.read_variable(o.format, path, "red__window_channel_count")
             @test counts[1, WIDE_FRAME] < counts[1, 1]
             A = read_averaging_kernel(o.format, path, "red")
             S = read_covariance(o.format, path, "red")
-            h5open(legacy) do f
-                @test A[:, :, 2] ≈ read(f["soundings/2/red/1/averaging_kernel"]) rtol=1e-6
-                @test S[:, :, 2] ≈ read(f["soundings/2/red/1/covariance"]) rtol=1e-6
-            end
+            fit = only(only(delivered[2][2]).fits)
+            @test A[:, :, 2] ≈ fit.averaging_kernel rtol=1e-6
+            @test S[:, :, 2] ≈ fit.covariance rtol=1e-6
         end
 
         @testset "no spectra by default; sampled spectra by acceptance and by chi2" begin
             o = ColumnarOutput(RetrievalIO.CDF5())
             run = job("none.nc", o)
             path = run_retrieval(run)
-            check_equivalence(run, legacy, path)
+            check_product_fits(run, path; soundings=delivered)
             @test !ispath(joinpath(dir, "none.spectra.nc"))
             @test !any(v -> v.name == "red__radiance", RetrievalIO.read_schema(RetrievalIO.CDF5(), path)[1].variables)
             # Every fit above the chi2 threshold: all are candidates, the cap keeps two plus the systematic frames.
             sampled = ColumnarOutput(RetrievalIO.CDF5(), SampledSpectra(3, 2.0, 2); batch_rows=2)
             run = job("sampled.nc", sampled)
-            path = write_transformed(run, fit -> merge(fit, (; chi2=oftype(fit.chi2, 10))))
+            high_chi2(fit) = merge(fit, (; chi2=oftype(fit.chi2, 10)))
+            path = write_transformed(run, high_chi2)
             spectra = joinpath(dir, "sampled.spectra.nc")
             rows = RetrievalIO.read_variable(RetrievalIO.CDF5(), spectra, IM.SPECTRA_ROW_INDEX_VARIABLE)
             reasons = RetrievalIO.read_variable(RetrievalIO.CDF5(), spectra, IM.SPECTRA_SELECTION_VARIABLE)
@@ -170,11 +171,11 @@ end
             others = [f for f in WRITER_FRAMES if !(f in systematic)]
             kept = sort(others; by=f -> (IM.spectra_selection_hash(1000 + f), f))[1:2]
             @test sort(rows .+ 1) == sort(vcat(systematic, kept))
-            d = IM.describe_product(run, sampled)
-            index = Dict(Int(r) + 1 => k for (k, r) in enumerate(rows))
-            check = compare_with_hdf5(d, legacy, ColumnarReader(RetrievalIO.CDF5(), spectra); table=d.spectra,
-                                      rows=sort(collect(keys(index))), rowmap=i -> index[i])
-            @test isempty(check.mismatches) && check.compared > 10
+            # The spectra table holds the spectra of the rows it names, read back with each row's fit.
+            transformed = [(scene, [merge(g, (; fits=high_chi2.(g.fits))) for g in results], products)
+                           for (scene, results, products) in delivered]
+            check_product_fits(run, path; soundings=transformed)
+            @test count(row -> !isnothing(read_fit(sampled.format, path, row, "red").spectra), WRITER_FRAMES) == length(rows)
             # By acceptance: rejected fits are candidates.
             strict = ColumnarOutput(RetrievalIO.CDF5(), SampledSpectra(1000, 1e9, 1000))
             path = write_transformed(job("rejected.nc", strict), fit -> merge(fit, (; accepted=fit.chi2 > 0 && isodd(round(Int, 1e6 * fit.chi2)))))
@@ -235,9 +236,8 @@ end
             science, dotted = writer_scene(dir; name="dotted.h5", window="red.v2")
             run = Run(read_recipe(science); scene=dotted, output=joinpath(dir, "dotted.nc"),
                       product=ColumnarOutput(RetrievalIO.CDF5(), AllSpectra()))
-            h5 = run_retrieval(Run(read_recipe(science); scene=dotted, output=joinpath(dir, "dotted-legacy.h5")))
             path = run_retrieval(run)
-            check_equivalence(run, h5, path)
+            check_product_fits(run, path)
             @test "red.v2__state" in [v.name for v in RetrievalIO.read_schema(RetrievalIO.CDF5(), path)[1].variables]
         end
 
@@ -287,7 +287,7 @@ end
             chunked = delivered_soundings(IM.with_fields(run; sounding_batch_size=2))
             @test [scene.sounding_id for (scene, _) in chunked] == [scene.sounding_id for (scene, _) in single] ==
                   1000 .+ collect(WRITER_FRAMES)
-            compare_stacked(last.(chunked), last.(single); tol=CHUNKED_FIT_TOL)
+            compare_stacked(getindex.(chunked, 2), getindex.(single, 2); tol=CHUNKED_FIT_TOL)
         end
 
         @testset "independent of the number of writer tasks" begin

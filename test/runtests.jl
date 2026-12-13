@@ -79,7 +79,7 @@ const TEST_FILES = [
 ]
 
 """Files in this directory that are not test files: helpers and the CUDA suites."""
-const HELPER_FILES = ["runtests.jl", "run_file.jl", "test_groups.jl", "fixtures.jl", "columnar_equivalence.jl",
+const HELPER_FILES = ["runtests.jl", "run_file.jl", "test_groups.jl", "fixtures.jl", "product_checks.jl",
                       "cuda.jl", "cuda_fp32.jl", "footprint_response.jl", "batched_layer_run.jl"]
 unlisted = setdiff(filter(endswith(".jl"), readdir(@__DIR__)), TEST_FILES, HELPER_FILES)
 isempty(unlisted) || error("add $(unlisted) to TEST_FILES or HELPER_FILES in runtests.jl")

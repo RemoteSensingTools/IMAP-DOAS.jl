@@ -108,13 +108,11 @@ abstract type AbstractColumn end
 
 """
 One declared variable: `name`, element type `T`, `placement` (its axes),
-`encoding`, `get` (view -> value, `nothing` when absent in this row), its
-attributes and the HDF5 sounding-product `path` it corresponds to ("" for
-product-only variables). `content` is the `Content` it belongs to.
+`encoding`, `get` (view -> value, `nothing` when absent in this row) and its
+attributes. `content` is the `Content` it belongs to.
 """
 struct Column{T,P<:Placement,E,G,M<:RetrievalIO.FillMarking,C<:Content} <: AbstractColumn
     name::String
-    path::String
     placement::P
     encoding::E
     get::G
@@ -125,10 +123,9 @@ end
 column_eltype(::Column{T}) where {T} = T
 column_fill(::Column{T}) where {T} = RetrievalIO.default_fill(T)
 
-function column(name, ::Type{T}, placement, get; units, long_name, path=name, content::Content=CoreContent(),
+function column(name, ::Type{T}, placement, get; units, long_name, content::Content=CoreContent(),
                 encoding=Plain(), marking=RetrievalIO.MarkedFill(), extra...) where {T}
     attributes = Dict{String,Any}("units" => units, "long_name" => long_name)
-    isempty(path) || (attributes[COLUMNAR_PATH_ATTRIBUTE] = path)
     for (k, v) in encoding_attributes(encoding)
         attributes[k] = v
     end
@@ -136,10 +133,10 @@ function column(name, ::Type{T}, placement, get; units, long_name, path=name, co
         attributes[String(k)] = v
     end
     return Column{T,typeof(placement),typeof(encoding),typeof(get),typeof(marking),typeof(content)}(
-        String(name), String(path), placement, encoding, get, attributes, content, marking)
+        String(name), placement, encoding, get, attributes, content, marking)
 end
-flag_column(name, get; long_name, path=name, content=CoreContent(), placement=Scalar()) =
-    column(name, UInt8, placement, get; units="1", long_name, path, content, encoding=Plain(),
+flag_column(name, get; long_name, content=CoreContent(), placement=Scalar()) =
+    column(name, UInt8, placement, get; units="1", long_name, content, encoding=Plain(),
            flag_values=UInt8[0, 1], flag_meanings=join(BOOLEAN_FLAG_MEANINGS, " "))
 
 #### Fit groups
@@ -229,7 +226,6 @@ struct ProductDescription{M<:TableDescription,S<:TableDescription}
     main::M
     spectra::S
     schema_sha256::String
-    omitted::Vector{String}
 end
 
 """IDs must not contain the name separator (they would make column names ambiguous)."""
@@ -354,10 +350,8 @@ function describe_product(r, o::ColumnarOutput)
         allunique(g.states) || throw(ArgumentError("fit group $name repeats a state name"))
         candidates = fit_columns(g, recipe, ws, o.covariance)
         append!(g.fields, filter(c -> declared(g, c) && declared_content(o, c.content), candidates))
-        g, String[c.path for c in candidates if !(c in g.fields)]
+        g
     end
-    omitted = sort!(unique!(reduce(vcat, last.(groups); init=String[])))
-    groups = first.(groups)
     fields = l1b_fields(r.scene)
     sounding = filter(c -> declared_content(o, c.content),
                       vcat(sounding_columns(recipe, fields; emission_screen=r.emission_screen), l1b_columns(fields), fit_present_columns(groups)))
@@ -365,10 +359,7 @@ function describe_product(r, o::ColumnarOutput)
     main = table_description(COLUMNAR_ROW_DIMENSION, sounding, groups, main_content)
     add_coordinates!(fields, main.schema)
     spectra = spectra_table_description(groups)
-    # HDF5 paths the main table does not hold: optional content left out, axes this recipe lacks, spectra by policy.
-    append!(omitted, String[c.path for g in groups for c in g.fields if !main_content(c)])
-    return ProductDescription(groups, sounding, main, spectra, RetrievalIO.schema_fingerprint(main.schema),
-                              sort!(unique!(filter(!isempty, omitted))))
+    return ProductDescription(groups, sounding, main, spectra, RetrievalIO.schema_fingerprint(main.schema))
 end
 
 keeps_spectra(::NoSpectra) = false
@@ -411,22 +402,18 @@ text_static(name, values, dims; attributes...) = RetrievalIO.StaticVariable(name
 function group_statics(g::GroupDescription, pixels::Bool)
     state, window = dimension(g, STATE_SUFFIX), dimension(g, WINDOW_SUFFIX)
     statics = [
-        text_static(state, g.states, [state]; long_name="state names of fit group $(g.name) in solver order",
-                    hdf5_path="names", units="1"),
+        text_static(state, g.states, [state]; long_name="state names of fit group $(g.name) in solver order", units="1"),
         text_static(dimension(g, STATE_TRUE_SUFFIX), g.states, [dimension(g, STATE_TRUE_SUFFIX)];
                     long_name="state names along the true-state axis of averaging kernels", units="1"),
-        text_static(group_column(g, "state_units"), g.units, [state]; long_name="units of each state", hdf5_path="units", units="1"),
-        text_static(group_column(g, "state_kind"), g.kinds, [state]; long_name="kind of each state", hdf5_path="kinds", units="1"),
+        text_static(group_column(g, "state_units"), g.units, [state]; long_name="units of each state", units="1"),
+        text_static(group_column(g, "state_kind"), g.kinds, [state]; long_name="kind of each state", units="1"),
         text_static(group_column(g, "state_window"), g.owners, [state];
-                    long_name="windows owning each state (comma separated)", hdf5_path="state_window", units="1"),
+                    long_name="windows owning each state (comma separated)", units="1"),
         text_static(window, g.windows, [window]; long_name="window IDs of fit group $(g.name)", units="1"),
-        text_static(group_column(g, "polynomial_basis"), g.basis, [window]; long_name="continuum polynomial basis",
-                    hdf5_path="polynomial_basis", units="1"),
+        text_static(group_column(g, "polynomial_basis"), g.basis, [window]; long_name="continuum polynomial basis", units="1"),
         RetrievalIO.StaticVariable(group_column(g, "polynomial_degree"), Int16.(g.degree), [window];
-            attributes=Dict{String,Any}("long_name" => "continuum polynomial degree", "units" => "1",
-                                        COLUMNAR_PATH_ATTRIBUTE => "polynomial_degree")),
-        text_static(group_column(g, "fit_space"), g.fit_space, [window]; long_name="space the window is fitted in",
-                    hdf5_path="fit_space", units="1"),
+            attributes=Dict{String,Any}("long_name" => "continuum polynomial degree", "units" => "1")),
+        text_static(group_column(g, "fit_space"), g.fit_space, [window]; long_name="space the window is fitted in", units="1"),
         RetrievalIO.StaticVariable(group_column(g, "sif_reference_nm"), g.sif_reference_nm, [window];
             attributes=Dict{String,Any}("long_name" => "SIF label and photon-energy wavelength. Radiance-space windows: " *
                 "SIF is at this wavelength under the window's SIF shape. log_radiance windows: the amplitude is " *
@@ -443,8 +430,7 @@ function group_statics(g::GroupDescription, pixels::Bool)
     isempty(g.columns) || push!(statics, text_static(dimension(g, COLUMN_PRODUCT_SUFFIX), g.columns,
         [dimension(g, COLUMN_PRODUCT_SUFFIX)]; long_name="column product IDs (<window>.<gas>)", units="1"))
     isempty(g.reflector_policy) || push!(statics, text_static(group_column(g, "reflector_pressure_policy"),
-        g.reflector_policy, [window]; long_name="reflector pressure policy of each window",
-        hdf5_path="reflector_pressure_policy", units="1"))
+        g.reflector_policy, [window]; long_name="reflector pressure policy of each window", units="1"))
     if pixels
         push!(statics, RetrievalIO.StaticVariable(group_column(g, "window_pixel_start"), Int32.(pixel_start(g)), [window];
             attributes=Dict{String,Any}("long_name" => "0-based start of each window's block on the pixel axis",
@@ -495,10 +481,10 @@ variable(c::Column, g) = RetrievalIO.Variable(c.name, column_eltype(c), placemen
 """The spectra table: identifiers, the main row, why it was kept, every per-pixel column and the channel counts."""
 function spectra_table_description(groups)
     leading = AbstractColumn[
-        column(SPECTRA_ROW_INDEX_VARIABLE, Int32, Scalar(), v -> nothing; units="1", path="",
+        column(SPECTRA_ROW_INDEX_VARIABLE, Int32, Scalar(), v -> nothing; units="1",
                long_name="0-based row of this spectrum's sounding along the main product's sounding dimension",
                marking=RetrievalIO.UnmarkedFill(), index_base=Int32(0)),
-        column(SPECTRA_SELECTION_VARIABLE, UInt8, Scalar(), v -> nothing; units="1", path="",
+        column(SPECTRA_SELECTION_VARIABLE, UInt8, Scalar(), v -> nothing; units="1",
                long_name="why the spectrum was kept (bitmask)", flag_masks=UInt8[b for b in SPECTRA_SELECTION_BITS],
                flag_meanings=join(string.(keys(SPECTRA_SELECTION_BITS)), " "))]
     keep(c) = in_spectra_table(c.content)

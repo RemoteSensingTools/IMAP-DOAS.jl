@@ -36,11 +36,8 @@ function checkpoint_enabled(run)
     return enabled
 end
 
-metadata_value(a,key) = read(a[key])
-metadata_value(a::AbstractDict,key) = a[key]
-
 function checkpoint_oco_settings(metadata)
-    settings = TOML.parse(metadata_value(metadata,"oco_settings_toml"))
+    settings = TOML.parse(metadata["oco_settings_toml"])
     pop!(settings,"frames",nothing)
     pop!(settings,"footprints",nothing)
     pop!(settings,"gas_vmr",nothing)
@@ -48,7 +45,7 @@ function checkpoint_oco_settings(metadata)
 end
 
 function checkpoint_fixed_inputs(metadata)
-    inputs = TOML.parse(metadata_value(metadata,"native_fixed_inputs_toml"))
+    inputs = TOML.parse(metadata["native_fixed_inputs_toml"])
     # A content-addressed physical profile can be relocated.
     for input in values(inputs["gas_vmr"])
         setting = input["setting"]
@@ -70,7 +67,7 @@ function checkpoint_bindings(metadata)
               "atmospheric_absorption_source_sha256", "instrument_operator_source_sha256"]
     append!(fields,[k for k in keys(metadata) if startswith(k,"spectroscopy_") && endswith(k,"_sha256")])
     append!(fields,[k for k in ("solar_file_sha256","solar_band_sha256") if haskey(metadata,k)])
-    result = Dict{String,Any}(k => metadata_value(metadata,k) for k in fields)
+    result = Dict{String,Any}(k => metadata[k] for k in fields)
     result["oco_settings"] = checkpoint_oco_settings(metadata)
     result["native_fixed_inputs"] = checkpoint_fixed_inputs(metadata)
     return result
@@ -120,13 +117,6 @@ function checkpoint_contents(checkpoint, metadata)
                             "footprints"=>checkpoint_footprints(checkpoint))
 end
 
-function write_sequence_checkpoint(file::File, checkpoint::NativeSequenceCheckpoint)
-    payload = checkpoint_toml(checkpoint_contents(checkpoint,attributes(file)))
-    file["sequence_checkpoint/toml"] = payload
-    attributes(file)["sequence_checkpoint_sha256"] = bytes2hex(sha256(payload))
-    return nothing
-end
-
 function read_sequence_checkpoint(run, metadata)
     path = run.scene.continue_from
     isnothing(path) && return NativeSequenceCheckpoint(run.precision,run.fire_sounding_ids), nothing
@@ -160,15 +150,6 @@ function stored_checkpoint(o::ColumnarOutput,path)
     haskey(attributes,"sequence_checkpoint_toml") && haskey(attributes,"sequence_checkpoint_sha256") ||
         throw(ArgumentError("oco.continue_from has no native sequence checkpoint: $path"))
     return attributes["sequence_checkpoint_toml"], attributes["sequence_checkpoint_sha256"]
-end
-function stored_checkpoint(::SoundingGroupsHDF5,path)
-    return h5open(path,"r") do old
-        haskey(old,"sequence_checkpoint/toml") && haskey(attributes(old),"sequence_checkpoint_sha256") ||
-            throw(ArgumentError("oco.continue_from has no native sequence checkpoint: $path"))
-        haskey(old,"soundings") && haskey(old,"prior_audit/sounding_ids") ||
-            throw(ArgumentError("oco.continue_from needs a completed native result: $path"))
-        return read(old["sequence_checkpoint/toml"]), read(attributes(old)["sequence_checkpoint_sha256"])
-    end
 end
 
 function decode_sequence_checkpoint(run, data)

@@ -157,8 +157,8 @@ polynomial_degree(m::ContinuumModel) = length(m.coefficients) - 1 - fluorescence
 
 # The one assembly of a `ContinuumModel` from a full fitted state: the
 # coefficients at the `polynomial` indices, then the fluorescence term's own
-# indices, with their covariance block. Fits, sounding HDF5 products and
-# columnar products differ only in where `state` and `covariance` come from.
+# indices, with their covariance block. Fits and products differ only in
+# where `state` and `covariance` come from.
 # `fluorescence` is a separate argument, not part of a tuple, so that a union
 # of fluorescence shapes is split at the call.
 function assemble_continuum_model(basis,space,coordinate,fluorescence,fluorescence_indices,polynomial,state,covariance,

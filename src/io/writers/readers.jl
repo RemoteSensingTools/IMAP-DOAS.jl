@@ -82,16 +82,19 @@ The fit of fit group `group` in row `row` (1-based along `$COLUMNAR_ROW_DIMENSIO
 of a columnar product, over the states that row fitted in the group's declared
 order, or `nothing` where the row has no fit of the group. A NamedTuple of
 
-- `names`, `units`, `kinds`: the fitted states;
+- `names`, `units`, `kinds`, `state_window`: the fitted states and the windows
+  owning each (comma separated);
 - `state`, `prior_mean`, `prior_sigma` (Float64) and `posterior_sigma` (Float32);
 - `covariance`: the full posterior covariance (Float32), and `averaging_kernel`
   `A[i, j] = ∂x̂ᵢ/∂xⱼ` (Float32, `nothing` when the product leaves it out);
 - `nonlinear`, `nonlinear_prior_mean`, `nonlinear_prior_sigma`,
   `nonlinear_initial`: the fitted nonlinear states;
 - `status`, `stop_criterion` (labels), `accepted`, `chi2`, `dof`, `iterations`;
-- `spectra`: `nothing`, or where the main table holds the spectra, a NamedTuple of
-  `detector_nm`, `radiance`, `noise_sigma`, `modeled`, `residual` and `mask`,
-  each the selected detectors of the group's windows in window order.
+- `spectra`: `nothing` where the product keeps no spectra of the row, else a
+  NamedTuple of `detector_nm`, `radiance`, `noise_sigma`, `modeled`,
+  `residual` and `mask`, each the selected detectors of the group's windows in
+  window order (from the main table, or from the spectra table of sampled
+  spectra).
 
 Labels are read with this version's enumerations. Every call reads the
 variables it needs whole, so pass all the rows you need in one call.
@@ -112,10 +115,12 @@ function row_fit(p::ColumnarProduct, row, g)
     names = stored(p, n(STATE_SUFFIX))[fitted]
     declared_nonlinear = n(NONLINEAR_SUFFIX) in p.names ? stored(p, n(NONLINEAR_SUFFIX)) : String[]
     nonlinear = [k for k in eachindex(declared_nonlinear) if declared_nonlinear[k] in names]
-    on_nonlinear(name) = stored(p, name)[nonlinear, row]
+    # A group without nonlinear states declares no nonlinear variables.
+    on_nonlinear(name) = isempty(declared_nonlinear) ? Float64[] : stored(p, name)[nonlinear, row]
     kernel = n("averaging_kernel") in p.names ? permutedims(stored(p, n("averaging_kernel"))[:, :, row])[fitted, fitted] : nothing
     labels(e, name) = e.meanings[Int(stored(p, n(name))[row]) + 1]
     return (; names, units=stored(p, n("state_units"))[fitted], kinds=stored(p, n("state_kind"))[fitted],
+            state_window=stored(p, n("state_window"))[fitted],
             state=on_states(n("state"))[fitted], prior_mean=on_states(n("prior_mean"))[fitted],
             prior_sigma=on_states(n("prior_sigma"))[fitted], posterior_sigma=on_states(n("posterior_sigma"))[fitted],
             covariance=row_covariance(stored(p, n("covariance")), row)[fitted, fitted], averaging_kernel=kernel,
@@ -127,10 +132,10 @@ function row_fit(p::ColumnarProduct, row, g)
 end
 """The spectra of a row's fit, each window's selected detectors in window order; `nothing` without stored spectra."""
 function row_spectra(p::ColumnarProduct, g, row)
-    group_column(g, "modeled") in p.names || return nothing
-    start = stored(p, group_column(g, "window_pixel_start"))
-    count = view(stored(p, group_column(g, "window_channel_count")), :, row)
-    pixels(name) = reduce(vcat, (stored(p, group_column(g, name))[start[k]+1:start[k]+count[k], row] for k in eachindex(start)))
+    found = spectra_table_row(p, g, row)
+    isnothing(found) && return nothing
+    table, r = found
+    pixels(name) = reduce(vcat, (window_pixels(table, g, name, k, r) for k in eachindex(stored(table, group_column(g, "window_pixel_start")))))
     return (; detector_nm=pixels("detector_nm"), radiance=pixels("radiance"), noise_sigma=pixels("noise_sigma"),
             modeled=pixels("modeled"), residual=pixels("residual"), mask=pixels("mask"))
 end
@@ -142,19 +147,16 @@ end
     continuum_model(format, path, rows::AbstractVector, window; spectral_interpolant=nothing)
 
 The [`ContinuumModel`](@ref) of `window` in row `row` (1-based along
-`$COLUMNAR_ROW_DIMENSION`) of a columnar product: the same model that
-`continuum_model(fit_group, window)` reads from the HDF5 product of the run.
-The fit is the one of the fit group that fitted `window` in that row
+`$COLUMNAR_ROW_DIMENSION`) of a columnar product: the model that
+`continuum_model(fit, window)` gives for the fit in memory. The fit is the one of the fit group that fitted `window` in that row
 (`<group>__fit_present`). The polynomial family, fit space, coordinate and
 recipe SIF shape come from the product's `$CONTINUUM_WINDOWS_ATTRIBUTE`
 attribute, the coefficients from `<group>__state` and their covariance from
-`<group>__covariance`. Columnar products store the covariance in Float32, so
-uncertainties agree with those from the HDF5 product of a Float64 run to Float32
-precision.
+`<group>__covariance`. Products store the covariance in Float32, so
+uncertainties agree with those of the fit in memory to Float32 precision.
 
 A tabulated SIF shape is interpolated with the product's recorded
-`spectral_interpolation`, with the same rules as the HDF5 reader. A built-in
-scheme is found by name. For a scheme defined outside IMAPDOAS, pass it as
+`spectral_interpolation`. A built-in scheme is found by name. For a scheme defined outside IMAPDOAS, pass it as
 `spectral_interpolant`; its name must match the recorded one.
 
 Some models cannot be rebuilt from a columnar product, and the reader throws an
@@ -165,8 +167,8 @@ Some models cannot be rebuilt from a columnar product, and the reader throws an
   when it holds this row. Without stored spectra for the row, the reader
   throws.
 - A tabulated SIF shape that came from the scene input is not stored
-  (`<group>__continuum_scene_sif_shape`). For such a window, read the HDF5
-  product instead.
+  (`<group>__continuum_scene_sif_shape`). For such a window, rebuild the
+  model from the fit in memory (`continuum_model(fit, window)`).
 
 Every call reads the variables it needs whole, so pass all the rows you need
 in one call.
@@ -238,7 +240,7 @@ function columnar_sif_shape(::RecordedSceneShape, p, g, meta, window, position, 
     code = stored(p, group_column(g, "continuum_scene_sif_shape"), "the product leaves out the continuum content")[position, row]
     code == SCENE_SIF_SHAPE_NONE && return FlatFluorescenceShape()
     throw(ArgumentError("row $row: window $window was fitted with the scene's tabulated SIF shape, which columnar products " *
-                        "do not store; read the HDF5 product or the scene input"))
+                        "do not store; rebuild it from the fit and the scene input"))
 end
 
 columnar_coordinate(::PolynomialBasis, p, g, meta, position, row) = WavelengthCoordinate(meta["center_nm"], meta["half_width_nm"])
@@ -249,17 +251,23 @@ function columnar_coordinate(::DetectorPolynomial, p, g, meta, position, row)
                               window_pixels(table, g, "continuum_detector_id", position, r), reference)
 end
 
-"""The table holding the spectra of main-product row `row`, and the row there."""
-function spectra_row(p::ColumnarProduct, g, row)
-    group_column(g, "continuum_detector_nm") in p.names && return p, row
-    haskey(p.attributes, "spectra_file") || throw(ArgumentError("$(basename(p.path)) stores no spectra; " *
-        "a detector-polynomial continuum needs the detector samples stored with them"))
+"""
+The table holding the spectra of fit group `g` in main-product row `row`, and
+the row there: the main table when it holds all spectra, else the spectra
+table where it holds this row; `nothing` without stored spectra.
+"""
+function spectra_table_row(p::ColumnarProduct, g, row)
+    group_column(g, "modeled") in p.names && return p, row
+    haskey(p.attributes, "spectra_file") || return nothing
     isnothing(p.spectra) && (p.spectra = ColumnarProduct(p.format, joinpath(dirname(p.path), p.attributes["spectra_file"])))
-    s = p.spectra
-    r = findfirst(==(row - 1), stored(s, SPECTRA_ROW_INDEX_VARIABLE))
-    isnothing(r) && throw(ArgumentError("row $row has no stored spectra; a detector-polynomial continuum needs the detector " *
-                                        "samples stored with them"))
-    return s, r
+    r = findfirst(==(row - 1), stored(p.spectra, SPECTRA_ROW_INDEX_VARIABLE))
+    return isnothing(r) ? nothing : (p.spectra, r)
+end
+function spectra_row(p::ColumnarProduct, g, row)
+    found = spectra_table_row(p, g, row)
+    isnothing(found) && throw(ArgumentError("row $row of $(basename(p.path)) has no stored spectra; a detector-polynomial " *
+                                            "continuum needs the detector samples stored with them"))
+    return found
 end
 function window_pixels(table::ColumnarProduct, g, name, position, row)
     start = stored(table, group_column(g, "window_pixel_start"))[position]

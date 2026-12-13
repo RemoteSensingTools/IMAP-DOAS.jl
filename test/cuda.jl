@@ -194,11 +194,13 @@ end
         reference["spectral_interpolation"] = "linear"
         golden = Recipe(reference;directory=dirname(run.recipe_path))
         mktempdir() do tmp
-            result = on_backend(run,NVIDIA(),run.precision;recipe=golden,output=joinpath(tmp,"result.h5"))
+            # The comparisons read the spectra and averaging kernels of the product.
+            product = ColumnarOutput(IMAPDOAS.RetrievalIO.CDF5(),AllSpectra())
+            result = on_backend(run,NVIDIA(),run.precision;recipe=golden,output=joinpath(tmp,"result.nc"),product)
             OCO2GoldenCheck.compare_golden(result.scene,run_retrieval(result))
             # The default solver (analytic Jacobians, Catmull–Rom) against its
             # recorded CPU Float64 fits.
-            default = on_backend(run,NVIDIA(),run.precision;output=joinpath(tmp,"default.h5"))
+            default = on_backend(run,NVIDIA(),run.precision;output=joinpath(tmp,"default.nc"),product)
             @test isfinite(OCO2GoldenCheck.compare_reference(run_retrieval(default)))
         end
     end

@@ -12,7 +12,8 @@
 module NativeOCOCheck
 using HDF5: h5open, attributes, API
 import IMAPDOAS as I
-using IMAPDOAS: read_run, prepare, run_retrieval
+using IMAPDOAS: read_run, prepare, run_retrieval, read_fit
+import IMAPDOAS.RetrievalIO as RIO
 import InstrumentOperator
 using SparseArrays: SparseMatrixCSC, nonzeros, sparse
 using Printf: @sprintf
@@ -92,8 +93,8 @@ end
 function write_run(dir, l1, met, frames, fps; atmosphere=nothing, workers=nothing, walking=false)
     recipe_files(dir)
     walking ? walking_water_recipe!(dir) : shift_oxygen_recipe!(dir)
-    config = Dict("run_version"=>1, "recipe"=>"science.toml", "output"=>"out.h5",
-        "oco"=>Dict("l1b"=>l1, "met"=>met, "frames"=>frames,"footprints"=>fps,
+    config = Dict("run_version"=>1, "recipe"=>"science.toml", "output"=>"out.nc",
+        "product"=>Dict("spectra"=>"all"), "oco"=>Dict("l1b"=>l1, "met"=>met, "frames"=>frames,"footprints"=>fps,
                     "grid_step_nm"=>0.002,"pixel_ranges"=>Dict("a"=>[780,833])))
     walking && (config["precision"] = "Float32")
     isnothing(atmosphere) || (config["oco"]["atmosphere"] = atmosphere)
@@ -235,39 +236,39 @@ function replay(directory,l1,met,frames,footprints; heritage=false, walk=false, 
         # Reuse the selected native observations and compare this typed run to the serial TOML fits.
         r = run.recipe
         model = I.RetrievalModel((r.windows...,r.states...);spectroscopy=r.spectroscopy,solar=r.solar,algorithm=r.algorithm)
-        run = I.Run(model;scene=run.scene,output=run.output,precision=run.precision)
+        run = I.Run(model;scene=run.scene,output=run.output,precision=run.precision,product=run.product)
     end
-    h5open(run_retrieval(run)) do h
-        attrs = attributes(h)
-        @test read(attrs["l1b"]) == abspath(l1)
-        @test read(attrs["met"]) == abspath(met)
-        @test read(attrs["instrument_operator_version"]) == string(pkgversion(InstrumentOperator))
-        operator_hash = Base.get_extension(I, :IMAPDOASInstrumentOperatorExt).INSTRUMENT_OPERATOR_SOURCE_SHA256
-        @test read(attrs["instrument_operator_source_sha256"]) == operator_hash
-        settings = TOML.parse(read(attrs["oco_settings_toml"]))
-        @test settings["pixel_ranges"]["a"] == [780,833]
-        for (i,s) in pairs(scenes)
-            parent = h["soundings/$i"]
-            @test read(attributes(parent)["sounding_id"]) == s.sounding_id
-            @test read(attributes(parent)["status"]) == string(s.status)
-            if s.status != :ready
-                @test isempty(keys(parent))
-                continue
-            end
-            fit = parent["a/1"]
-            @test read(attributes(fit)["sounding_id"]) == s.sounding_id
-            @test read(attributes(fit)["frame"]) == s.frame
-            @test read(attributes(fit)["footprint"]) == s.footprint
-            w = only(only(s.groups))
-            @test read(fit["detector_pixel"]) == w.pixel
-            @test read(fit["detector_flag"]) == w.flag
-            @test Bool.(read(fit["mask"])) == vec(isfinite.(w.noise))
-            @test all(isfinite,read(fit["state"]))
-            if walk
-                expected = only(only(serial[i]).fits)
-                @test read(fit["state"]) ≈ expected.state
-                @test Bool(read(attributes(fit)["previous_frame_prior"])) == expected.used_previous
-            end
+    product = product_rows(run_retrieval(run))
+    attrs = product.attributes
+    # Products keep the names of local files, not their directories.
+    @test attrs["l1b"] == basename(l1)
+    @test attrs["met"] == basename(met)
+    @test attrs["instrument_operator_version"] == string(pkgversion(InstrumentOperator))
+    operator_hash = Base.get_extension(I, :IMAPDOASInstrumentOperatorExt).INSTRUMENT_OPERATOR_SOURCE_SHA256
+    @test attrs["instrument_operator_source_sha256"] == operator_hash
+    settings = TOML.parse(attrs["oco_settings_toml"])
+    @test settings["pixel_ranges"]["a"] == [780,833]
+    (;column,pixels,fits) = product
+    @test length(fits) == length(scenes)
+    for (i,s) in pairs(scenes)
+        @test column("sounding_id")[i] == s.sounding_id
+        @test I.SCENE_STATUS_MEANINGS[column("status")[i]+1] == string(s.status)
+        fit = fits[i]
+        if s.status != :ready
+            @test isnothing(fit)
+            continue
+        end
+        @test column("frame")[i] == s.frame
+        @test column("footprint")[i] == s.footprint
+        w = only(only(s.groups))
+        @test pixels("detector_pixel",i) == w.pixel
+        @test pixels("detector_flag",i) == w.flag
+        @test Bool.(fit.spectra.mask) == vec(isfinite.(w.noise))
+        @test all(isfinite,fit.state)
+        if walk
+            expected = only(only(serial[i]).fits)
+            @test fit.state ≈ expected.state
+            @test Bool(column("a__previous_frame_prior")[i]) == expected.used_previous
         end
     end
 end
@@ -369,6 +370,18 @@ end
     end
 end
 
+"""
+A product of the native runs: its global attributes, its columns, the detector
+samples of window `a` by row and the fits of group `a` (`nothing` where a row
+has none).
+"""
+function product_rows(path)
+    p = I.ColumnarProduct(RIO.CDF5(),path)
+    column(name) = I.stored(p,name)
+    pixels(name,i) = I.window_pixels(p,"a",name,1,i)
+    return (; p.attributes, column, pixels, fits=read_fit(RIO.CDF5(),path,eachindex(column("sounding_id")),"a"))
+end
+
 @testset "Chunked native retrieval keeps acquisition order and per-sounding fits" begin
     mktempdir() do dir
         l1,met = joinpath(dir,"obs.h5"),joinpath(dir,"met.nc4")
@@ -381,65 +394,57 @@ end
         guard = ReentrantLock()
         measure(f,stage) = (lock(() -> stages[stage] = get(stages,stage,0) + 1,guard); f())
         paths = map((1,2)) do batch
-            run = I.Run(job.recipe,job.recipe_path,job.scene,joinpath(dir,"batch$batch.h5"),I.CPU(),Float64,
-                        job.fire_sounding_ids,job.layer_optics,batch)
+            run = I.with_fields(job;output=joinpath(dir,"batch$batch.nc"),sounding_batch_size=batch)
             run_retrieval(run;measure)
         end
         # Each footprint fits frames 1–2 together once both are prepared and
         # frame 3 at the end. Footprint 8 rejects frame 2 at L1.
         @test stages[:batch_solve] == 16
-        h5open(paths[1]) do single
-            h5open(paths[2]) do batched
-                @test read(attributes(single)["sounding_batch_size"]) == 1
-                @test read(attributes(batched)["sounding_batch_size"]) == 2
-                n = length(keys(single["soundings"]))
-                converged = 0
-                @test n == 24 == length(keys(batched["soundings"]))
-                for i in 1:n
-                    a, b = single["soundings/$i"], batched["soundings/$i"]
-                    for key in ("sounding_id","frame","footprint","status")
-                        @test read(attributes(a)[key]) == read(attributes(b)[key])
-                    end
-                    read(attributes(a)["status"]) == "ready" || (@test isempty(keys(b)); continue)
-                    fa, fb = a["a/1"], b["a/1"]
-                    status = read(attributes(fa)["status"])
-                    @test read(attributes(fb)["status"]) == status
-                    converged += status == "converged"
-                    for key in ("mask","detector_pixel","names","iterations","nonlinear_prior_mean","nonlinear_initial")
-                        @test isequal(read(fa[key]),read(fb[key]))
-                    end
-                    @test read(fb["state"]) ≈ read(fa["state"]) rtol=1e-9
-                    @test read(fb["covariance"]) ≈ read(fa["covariance"]) rtol=1e-9
-                end
-                @test converged >= 20
+        single, batched = product_rows.(paths)
+        @test single.attributes["sounding_batch_size"] == 1
+        @test batched.attributes["sounding_batch_size"] == 2
+        converged = 0
+        @test length(single.fits) == 24 == length(batched.fits)
+        for (i,(fa,fb)) in enumerate(zip(single.fits,batched.fits))
+            for key in ("sounding_id","frame","footprint","status")
+                @test single.column(key)[i] == batched.column(key)[i]
             end
+            isnothing(fa) && (@test isnothing(fb); continue)
+            @test fb.status == fa.status
+            converged += fa.status == "converged"
+            @test isequal(fa.spectra.mask,fb.spectra.mask)
+            @test single.pixels("detector_pixel",i) == batched.pixels("detector_pixel",i)
+            for key in (:names,:iterations,:nonlinear_prior_mean,:nonlinear_initial)
+                @test isequal(getproperty(fa,key),getproperty(fb,key))
+            end
+            @test fb.state ≈ fa.state rtol=1e-9
+            # The product stores the covariance in Float32.
+            @test fb.covariance ≈ fa.covariance rtol=eps(Float32)
         end
+        @test converged >= 20
         # A walking prior keeps acquisition order whatever batch size is requested.
         walking = write_run(dir,l1,met,[1,2,3],collect(1:8);workers=2,walking=true)
         empty!(stages)
         walked = map((1,2)) do batch
-            run = I.Run(walking.recipe,walking.recipe_path,walking.scene,joinpath(dir,"walk$batch.h5"),I.CPU(),walking.precision,
-                        walking.fire_sounding_ids,walking.layer_optics,batch)
+            run = I.with_fields(walking;output=joinpath(dir,"walk$batch.nc"),sounding_batch_size=batch)
             run_retrieval(run;measure)
         end
         @test !haskey(stages,:batch_solve)
-        h5open(walked[1]) do single
-            h5open(walked[2]) do requested
-                @test read(attributes(requested)["sounding_batch_size"]) == 1
-                used = 0
-                for i in 1:length(keys(single["soundings"]))
-                    a, b = single["soundings/$i"], requested["soundings/$i"]
-                    @test read(attributes(a)["sounding_id"]) == read(attributes(b)["sounding_id"])
-                    haskey(a,"a/1") || (@test !haskey(b,"a/1"); continue)
-                    for key in ("state","covariance","mask","iterations")
-                        @test isequal(read(a["a/1/$key"]),read(b["a/1/$key"]))
-                    end
-                    @test read(attributes(a["a/1"])["previous_frame_prior"]) == read(attributes(b["a/1"])["previous_frame_prior"])
-                    used += read(attributes(a["a/1"])["previous_frame_prior"])
-                end
-                @test used > 0
+        single, requested = product_rows.(walked)
+        @test requested.attributes["sounding_batch_size"] == 1
+        @test single.column("sounding_id") == requested.column("sounding_id")
+        used = 0
+        for (i,(a,b)) in enumerate(zip(single.fits,requested.fits))
+            isnothing(a) && (@test isnothing(b); continue)
+            for key in (:state,:covariance,:iterations)
+                @test isequal(getproperty(a,key),getproperty(b,key))
             end
+            @test isequal(a.spectra.mask,b.spectra.mask)
+            previous = single.column("a__previous_frame_prior")[i]
+            @test previous == requested.column("a__previous_frame_prior")[i]
+            used += previous
         end
+        @test used > 0
     end
 end
 
@@ -751,13 +756,12 @@ end
             end
         end
         # The fit of the archived water subcolumns, and its provenance in the product.
-        h5open(run_retrieval(run)) do h
-            @test read(attributes(h)["oco_atmosphere"]) == "oco_v42_4"
-            @test TOML.parse(read(attributes(h)["oco_settings_toml"]))["atmosphere"] == "oco_v42_4"
-            source = TOML.parse(read(attributes(h)["native_fixed_inputs_toml"]))["gas_vmr"]["H2O"]
-            @test startswith(source["origin"],"oco_atmosphere:oco_v42_4:")
-            @test source["setting"]["wet_mole_fraction_per_specific_humidity"] == 1.6068
-        end
+        attrs = product_rows(run_retrieval(run)).attributes
+        @test attrs["oco_atmosphere"] == "oco_v42_4"
+        @test TOML.parse(attrs["oco_settings_toml"])["atmosphere"] == "oco_v42_4"
+        source = TOML.parse(attrs["native_fixed_inputs_toml"])["gas_vmr"]["H2O"]
+        @test startswith(source["origin"],"oco_atmosphere:oco_v42_4:")
+        @test source["setting"]["wet_mole_fraction_per_specific_humidity"] == 1.6068
     end
 end
 
@@ -852,23 +856,22 @@ end
             @test last(w.solar_wavelength_nm)+w.center_nm ≈ (hi+0.012)/only(w.solar_to_instrument_doppler_factor) + padding atol=1e-10
         end
         # The product checks need no fire fit; native_sequence_checkpoint.jl fits native fire soundings.
-        h5open(run_retrieval(I.with_fields(run;fire_sounding_ids=Int64[]))) do out
-            @test read(attributes(out["soundings/1"])["quality_flag"]) == UInt64(1)<<34
-            fit = out["soundings/1/a/1"]
-            @test read(fit["detector_pixel"]) == collect(780:833)
-            @test read(attributes(fit)["spike_eof_triggered_count"]) == 3
-            @test read(attributes(fit)["spike_eof_protected_triggered_count"]) == 2
-            @test read(attributes(fit)["spike_eof_protected_nominal_count"]) == 1
-            @test read(fit["spike_eof_score"])[10:11] == [8.,8.]
-            @test read(fit["spike_eof_protected"])[10:11] == [1,0]
-            @test read(fit["spike_eof_inflated"])[10:11] == [0,1]
-            @test read(fit["noise_sigma"])[10] == read(fit["noise_sigma_nominal"])[10]
-            @test read(attributes(out)["oco_requested_workers"]) == 2
-            @test read(attributes(out)["detector_pixel_map_sha256"]) == run.scene.detector_pixel_map_sha256
-            settings = TOML.parse(read(attributes(out)["oco_settings_toml"]))
-            @test settings["detector_pixel_map"]["windows"]["a"]["footprints"]["2"] == [781,832]
-            @test settings["window_grid_step_nm"]["a"] == 0.001
-        end
+        out = product_rows(run_retrieval(I.with_fields(run;fire_sounding_ids=Int64[])))
+        pixels(name) = out.pixels(name,1)
+        @test out.column("quality_flag")[1] == UInt64(1)<<34
+        @test pixels("detector_pixel") == collect(780:833)
+        @test out.column("a__spike_eof_triggered_count")[1] == 3
+        @test out.column("a__spike_eof_protected_triggered_count")[1] == 2
+        @test out.column("a__spike_eof_protected_nominal_count")[1] == 1
+        @test pixels("spike_eof_score")[10:11] == [8.,8.]
+        @test pixels("spike_eof_protected")[10:11] == [1,0]
+        @test pixels("spike_eof_inflated")[10:11] == [0,1]
+        @test pixels("noise_sigma")[10] == pixels("noise_sigma_nominal")[10]
+        @test out.attributes["oco_requested_workers"] == 2
+        @test out.attributes["detector_pixel_map_sha256"] == run.scene.detector_pixel_map_sha256
+        settings = TOML.parse(out.attributes["oco_settings_toml"])
+        @test settings["detector_pixel_map"]["windows"]["a"]["footprints"]["2"] == [781,832]
+        @test settings["window_grid_step_nm"]["a"] == 0.001
         config["output"] = basename(mapfile)
         writetoml(run_path,config)
         @test_throws "overlaps an input" run_retrieval(read_run(run_path))

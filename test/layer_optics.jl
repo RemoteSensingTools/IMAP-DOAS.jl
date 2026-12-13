@@ -19,7 +19,7 @@ using Test, IMAPDOAS
         run_version = 1
         recipe = "$(job.recipe_path)"
         scene = "$(job.scene)"
-        output = "test.h5"
+        output = "test.nc"
         """
         write(path,header * "layer_optics = \"archived_absco_subcolumns\"\n")
         @test read_run(path).layer_optics isa ArchivedAbscoSubcolumnOptics

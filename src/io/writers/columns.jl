@@ -2,9 +2,7 @@
 # variable. Fit-group columns read a `FitView` (the fit, its prepared windows
 # and the alignment of its states with the declaration); sounding columns
 # read a `SoundingView`. A getter returns `nothing` when the value is absent
-# in this row (the row keeps the fill). Paths name the HDF5 sounding-product
-# dataset or attribute holding the same value (`{window}`, `{column}`: the
-# element along the window or column-product axis).
+# in this row (the row keeps the fill).
 
 """One fit of a sounding as the extractor sees it."""
 struct FitView{F,W}
@@ -73,7 +71,7 @@ spike_count(f, v::FitView) = native(() -> has_spike(v) ? sum(map(w -> spike_wind
 spike_window_count(f, ::Nothing) = 0
 spike_window_count(f, spike) = f(spike)
 
-# Effective-oxygen reflector pressures (`write_effective_oxygen_pressure`).
+# Effective-oxygen reflector pressures.
 effective_index(w) = findfirst(s -> effective_oxygen_path(s.kind), w.states)
 """The effective-oxygen reflector state of a prepared window and its upper bound, or `nothing`."""
 function effective_reflector(w)
@@ -98,7 +96,7 @@ per_window_screen(v::FitView, key) = per_window_screen(v, field_or_nothing(v.fit
 per_window_screen(v::FitView, ::Nothing, key) = nothing
 per_window_screen(v::FitView, screen, key) = per_window_product(v, screen, key)
 
-"""Prior-audit label fields, in the order `write_prior_trace` codes them."""
+"""Prior-audit label fields, in the order `register_codes!` codes them."""
 const PRIOR_SOURCE_FIELDS = (:mean_source, :sigma_source, :sequence_status, :initial_source)
 """Codes of one prior-audit label field (`PRIOR_SOURCE_FIELDS[slot]`) over the fit's trace rows."""
 source_codes(v::FitView, slot) =
@@ -115,85 +113,83 @@ function fit_columns(g::GroupDescription, recipe, ws, storage::CovarianceStorage
     n(x) = group_column(g, x)
     status = fit_status_enumeration()
     cols = AbstractColumn[
-        column(n("state_fitted"), UInt8, StateMask(), v -> lazymap(_ -> one(UInt8), v.state); units="1", path="",
+        column(n("state_fitted"), UInt8, StateMask(), v -> lazymap(_ -> one(UInt8), v.state); units="1",
                long_name="1 where the state was fitted in this row, 0 where not (fire or candidate models); fill without a fit",
                flag_values=UInt8[0, 1], flag_meanings="not_fitted fitted"),
-        column(n("state"), Float64, OnStates(), v -> v.fit.product_state; units=state_units(g), path="state",
+        column(n("state"), Float64, OnStates(), v -> v.fit.product_state; units=state_units(g),
                long_name="retrieved state in recipe coordinates"),
         column(n("prior_mean"), Float64, OnStates(), v -> v.fit.prior_mean; units=state_units(g),
-               long_name="prior mean (0 for generated linear coefficients)", path="prior_mean"),
+               long_name="prior mean (0 for generated linear coefficients)"),
         column(n("prior_sigma"), Float64, OnStates(), v -> v.fit.prior_sigma; units=state_units(g),
-               long_name="prior standard deviation; Inf marks a flat (uninformative) prior", path="prior_sigma",
+               long_name="prior standard deviation; Inf marks a flat (uninformative) prior",
                log_radiance_linear_regularization_sigma=ARCHIVE_LOG_CONTINUUM_LINEAR_SIGMA),
         column(n("posterior_sigma"), Float32, OnStates(), v -> v.fit.posterior_sigma; units=state_units(g),
-               long_name="posterior standard deviation, sqrt(diag(covariance))", path="posterior_sigma"),
+               long_name="posterior standard deviation, sqrt(diag(covariance))"),
         covariance_column(storage, g),
         column(n("averaging_kernel"), Float32, StateMatrix(), v -> v.fit.averaging_kernel; units="ratio of the states' units",
-               long_name="averaging kernel", path="averaging_kernel", content=AveragingKernelContent(),
+               long_name="averaging kernel", content=AveragingKernelContent(),
                comment="A[i,j] = d x_hat_i / d x_j: C/NumPy order (sounding, $(dimension(g, STATE_SUFFIX)) = retrieved i, " *
                        "$(dimension(g, STATE_TRUE_SUFFIX)) = true j)"),
-        column(n("chi2"), Float32, Scalar(), v -> v.fit.chi2; units="1", path="chi2",
+        column(n("chi2"), Float32, Scalar(), v -> v.fit.chi2; units="1",
                long_name="reduced chi-square: sum over valid channels of (residual/noise)^2 divided by (valid channels - dof)"),
-        column(n("dof"), Float32, Scalar(), v -> v.fit.dof; units="1", path="dof",
+        column(n("dof"), Float32, Scalar(), v -> v.fit.dof; units="1",
                long_name="degrees of freedom for signal, trace of the averaging kernel"),
-        column(n("newton_decrement"), Float32, Scalar(), v -> v.fit.newton_decrement; units="1", path="newton_decrement",
+        column(n("newton_decrement"), Float32, Scalar(), v -> v.fit.newton_decrement; units="1",
                long_name="remaining Gauss-Newton step in posterior standard deviations (sqrt of the Newton decrement)"),
-        column(n("iterations"), Int16, Scalar(), v -> v.fit.iterations; units="1", path="iterations",
+        column(n("iterations"), Int16, Scalar(), v -> v.fit.iterations; units="1",
                long_name="solver iterations"),
-        flag_column(n("accepted"), v -> v.fit.accepted; long_name="the recipe's fit-acceptance decision", path="accepted"),
-        column(n("status"), UInt8, Scalar(), v -> v.fit.status; units="1", path="status", encoding=status,
+        flag_column(n("accepted"), v -> v.fit.accepted; long_name="the recipe's fit-acceptance decision"),
+        column(n("status"), UInt8, Scalar(), v -> v.fit.status; units="1", encoding=status,
                long_name="solver status of the fit"),
-        column(n("stop_criterion"), UInt8, Scalar(), v -> v.fit.stop_criterion; units="1", path="stop_criterion",
+        column(n("stop_criterion"), UInt8, Scalar(), v -> v.fit.stop_criterion; units="1",
                encoding=stop_criterion_enumeration(), long_name="criterion that ended the fit"),
-        flag_column(n("previous_frame_prior"), v -> v.fit.used_previous; path="previous_frame_prior",
+        flag_column(n("previous_frame_prior"), v -> v.fit.used_previous;
                     long_name="1 where a walking prior used the previous accepted frame"),
         column(n("nonlinear_prior_mean"), Float64, OnNonlinear(), v -> v.fit.nonlinear_prior_mean; units=state_units(g),
-               long_name="prior mean of each nonlinear state in this row", path="nonlinear_prior_mean"),
+               long_name="prior mean of each nonlinear state in this row"),
         column(n("nonlinear_prior_sigma"), Float64, OnNonlinear(), v -> v.fit.nonlinear_prior_sigma; units=state_units(g),
-               long_name="prior standard deviation of each nonlinear state in this row", path="nonlinear_prior_sigma"),
+               long_name="prior standard deviation of each nonlinear state in this row"),
         column(n("nonlinear_initial"), Float64, OnNonlinear(), v -> v.fit.nonlinear_initial; units=state_units(g),
-               long_name="first guess of each nonlinear state", path="nonlinear_initial"),
-        column(n("nonlinear_at_bound"), UInt8, OnNonlinear(), v -> v.fit.nonlinear_at_bound; units="1", path="nonlinear_at_bound",
+               long_name="first guess of each nonlinear state"),
+        column(n("nonlinear_at_bound"), UInt8, OnNonlinear(), v -> v.fit.nonlinear_at_bound; units="1",
                long_name="where each nonlinear state ended in its interval; posterior sigma, covariance and averaging kernel " *
                          "are local linearisations that do not hold at an active bound",
                comment="the retrieval's StateBound; at a bound within nonlinear_at_bound_margin_fraction of a finite " *
                        "interval (global attribute), on a half-infinite interval only at its finite end",
                flag_values=STATE_BOUND_CODES, flag_meanings=STATE_BOUND_FLAG_MEANINGS),
         column(n("window_channel_count"), Int16, OnWindows(), v -> v.fit.window_channel_count; units="1",
-               long_name="detector channels of each window in this fit", path="window_channel_count",
+               long_name="detector channels of each window in this fit",
                content=IdentifierContent()),
         # SIF products, one entry per window.
         flag_column(n("sif_requested"), v -> lazymap(p -> p.requested, v.fit.sif_products); placement=OnWindows(),
-                    long_name="the recipe requests SIF from the window", path="sif_products/{window}/requested"),
+                    long_name="the recipe requests SIF from the window"),
         flag_column(n("sif_usable"), v -> lazymap(p -> p.usable, v.fit.sif_products); placement=OnWindows(),
-                    long_name="SIF of the window is usable", path="sif_products/{window}/usable"),
+                    long_name="SIF of the window is usable"),
         column(n("sif_reason"), UInt8, OnWindows(), v -> lazymap(p -> p.reason, v.fit.sif_products); units="1",
-               encoding=sif_reason_enumeration(), long_name="why the SIF product is (not) usable",
-               path="sif_products/{window}/reason"),
+               encoding=sif_reason_enumeration(), long_name="why the SIF product is (not) usable"),
         column(n("sif_amplitude"), Float32, OnWindows(), v -> lazymap(p -> p.amplitude, v.fit.sif_products);
                units=FIT_RADIANCE_UNITS,
                long_name="SIF in fit radiance units, at sif_reference_nm (radiance windows) or at the reported " *
                          "detector pixel (log_radiance windows); physical SIF = this x radiance_scale_photons " *
-                         "(native OCO, photons s-1 m-2 sr-1 um-1)", path="sif_products/{window}/amplitude",
+                         "(native OCO, photons s-1 m-2 sr-1 um-1)",
                comment=sif_amplitude_comment(g)),
         column(n("sif_sigma"), Float32, OnWindows(), v -> lazymap(p -> p.sigma, v.fit.sif_products);
-               units="as sif_amplitude", long_name="SIF uncertainty", path="sif_products/{window}/sigma")]
+               units="as sif_amplitude", long_name="SIF uncertainty")]
     append!(cols, continuum_columns(g, ws))
     if any(w -> reports_relative_sif(w.fit_space), ws)
         rel(key, T, units, long_name) = column(n("sif_" * String(key)), T, OnWindows(),
-            (K = Val(key); v -> lazymap(p -> field_or_nothing(p, K), v.fit.sif_products)); units, long_name,
-            path="sif_products/{window}/$key")
+            (K = Val(key); v -> lazymap(p -> field_or_nothing(p, K), v.fit.sif_products)); units, long_name)
         append!(cols, [rel(:relative_amplitude, Float32, "1", "SIF relative to the continuum (log-radiance windows)"),
             rel(:relative_sigma, Float32, "1", "uncertainty of the relative SIF"),
             rel(:sigma_legacy, Float32, "as sif_amplitude", "continuum times relative SIF uncertainty (heritage definition)"),
             rel(:continuum, Float64, "as sif_amplitude", "continuum at the SIF reference detector"),
             rel(:reference_pixel, Int16, "1", "1-based detector of the SIF reference"),
-            column(n("chi2_nminus1"), Float32, Scalar(), v -> field_or_nothing(v.fit, Val(:chi2_nminus1)); units="1", path="chi2_nminus1",
+            column(n("chi2_nminus1"), Float32, Scalar(), v -> field_or_nothing(v.fit, Val(:chi2_nminus1)); units="1",
                    long_name="chi-square in fit space divided by (valid channels - 1)"),
             column(n("fit_residual"), Float32, OnPixels(), v -> field_or_nothing(v.fit, Val(:fit_residual)); units="fit-space units",
-                   long_name="residual in fit space", path="fit_residual", content=SpectraContent()),
+                   long_name="residual in fit space", content=SpectraContent()),
             column(n("fit_noise_sigma"), Float32, OnPixels(), v -> field_or_nothing(v.fit, Val(:fit_noise_sigma)); units="fit-space units",
-                   long_name="noise in fit space", path="fit_noise_sigma", content=SpectraContent())])
+                   long_name="noise in fit space", content=SpectraContent())])
     end
     append!(cols, spectra_columns(g))
     append!(cols, detector_columns(g))
@@ -223,10 +219,10 @@ sif_amplitude_comment(g) = converts_sif_to_energy(g) ?
 
 covariance_column(::PackedCovariance, g::GroupDescription) = column(group_column(g, "covariance"), Float32, PackedStates(),
     v -> v.fit.covariance; units="product of the two states' units", long_name="posterior covariance, packed lower triangle",
-    path="covariance", packing="lower triangle, row-major (NumPy tril_indices order): element k (0-based) = S[i, j], " *
+    packing="lower triangle, row-major (NumPy tril_indices order): element k (0-based) = S[i, j], " *
                                "k = i(i+1)/2 + j for 0 <= j <= i < n along $(dimension(g, STATE_SUFFIX))")
 covariance_column(::FullCovariance, g::GroupDescription) = column(group_column(g, "covariance"), Float32, StateMatrix(),
-    v -> v.fit.covariance; units="product of the two states' units", long_name="posterior covariance", path="covariance",
+    v -> v.fit.covariance; units="product of the two states' units", long_name="posterior covariance",
     comment="S[i,j]: C/NumPy order (sounding, $(dimension(g, STATE_SUFFIX)), $(dimension(g, STATE_TRUE_SUFFIX)))")
 
 """
@@ -245,30 +241,30 @@ function continuum_columns(g, ws)
     for (label, terms, with) in CONTINUUM_TERMS
         append!(cols, AbstractColumn[
             column(n("continuum_$(label)_radiance"), Float64, OnWindows(), level(terms, :radiance); units=radiance_units,
-                   content=ContinuumContent(), path="continuum_$(label)_radiance",
+                   content=ContinuumContent(),
                    long_name="fitted continuum at the window reference$with"),
             column(n("continuum_$(label)_radiance_sigma"), Float32, OnWindows(), level(terms, :radiance_sigma); units=radiance_units,
-                   content=ContinuumContent(), path="continuum_$(label)_radiance_sigma",
+                   content=ContinuumContent(),
                    long_name="uncertainty of continuum_$(label)_radiance"),
             column(n("continuum_$(label)_normalized"), Float64, OnWindows(), level(terms, :normalized); units=normalized_units,
-                   content=ContinuumContent(), path="continuum_$(label)_normalized",
+                   content=ContinuumContent(),
                    long_name="fitted continuum polynomial at the window reference, per unit solar continuum$with"),
             column(n("continuum_$(label)_normalized_sigma"), Float32, OnWindows(), level(terms, :normalized_sigma);
-                   units=normalized_units, content=ContinuumContent(), path="continuum_$(label)_normalized_sigma",
+                   units=normalized_units, content=ContinuumContent(),
                    long_name="uncertainty of continuum_$(label)_normalized")])
     end
     append!(cols, AbstractColumn[
         column(n("continuum_wavelength_nm"), Float64, OnWindows(), v -> lazymap(c -> c.no_sif.wavelength_nm, v.fit.continuum);
-               units="nm", content=ContinuumContent(), path="continuum_wavelength_nm",
+               units="nm", content=ContinuumContent(),
                long_name="wavelength of the continuum polynomial reference"),
         column(n("continuum_radiance_scale"), Float64, OnWindows(), v -> per_window(w -> scene_radiance_scale(w.radiance_scale), v);
-               units="scene radiance units per fit radiance unit", content=ContinuumContent(), path="continuum_radiance_scale",
+               units="scene radiance units per fit radiance unit", content=ContinuumContent(),
                long_name="factor from fit radiance units to scene radiance (1 without a scene scale)"),
         column(n("continuum_scene_sif_shape"), UInt8, OnWindows(), v -> per_window(w -> w.scene_sif_shape, v); units="1",
-               content=ContinuumContent(), path="", flag_values=UInt8.(0:length(SCENE_SIF_SHAPE_MEANINGS)-1),
+               content=ContinuumContent(), flag_values=UInt8.(0:length(SCENE_SIF_SHAPE_MEANINGS)-1),
                flag_meanings=join(SCENE_SIF_SHAPE_MEANINGS, " "),
                long_name="whether the fit used a tabulated SIF shape from the scene input",
-               comment="such a shape is stored only in the HDF5 product (continuum_sif_shape/<window>); without it the " *
+               comment="the product does not store such a shape (fine-grid samples of the scene input); without it the " *
                        "fluorescence term of the continuum model cannot be rebuilt from this product")])
     any(w -> has_detector_coordinate(w.polynomial.basis), ws) && append!(cols, detector_coordinate_columns(g))
     return cols
@@ -281,15 +277,15 @@ function detector_coordinate_columns(g)
     n(x) = group_column(g, x)
     return AbstractColumn[
         column(n("continuum_detector_reference_id"), Float64, OnWindows(), v -> per_window(detector_reference_id, v);
-               units="1", content=ContinuumContent(), path="continuum_detector/{window}/reference_id",
+               units="1", content=ContinuumContent(),
                long_name="reference detector of a detector-polynomial continuum (x = detector index - this)"),
         column(n("continuum_detector_nm"), Float64, OnPixels(),
                v -> PerWindow(per_window(w -> detector_samples(w, w.ref_nm), v)); units="nm",
-               content=SpectraContent(), path="continuum_detector/{window}/detector_nm",
+               content=SpectraContent(),
                long_name="detector wavelength of each sample of the detector-polynomial coordinate"),
         column(n("continuum_detector_id"), Float64, OnPixels(),
                v -> PerWindow(per_window(w -> detector_samples(w, w.detector_ids), v)); units="1",
-               content=SpectraContent(), path="continuum_detector/{window}/detector_id",
+               content=SpectraContent(),
                long_name="detector index of each sample of the detector-polynomial coordinate")]
 end
 # Window records hold the factor, not the basis type, and every window gives
@@ -310,8 +306,8 @@ const STATE_BOUND_FLAG_MEANINGS = join((lowercase(chopprefix(string(b), "Bound")
 """Per-pixel arrays (the spectra), governed by the spectra policy."""
 function spectra_columns(g)
     n(x) = group_column(g, x)
-    s(name, T, get; units, long_name, path=name) =
-        column(n(name), T, OnPixels(), get; units, long_name, path, content=SpectraContent())
+    s(name, T, get; units, long_name) =
+        column(n(name), T, OnPixels(), get; units, long_name, content=SpectraContent())
     return AbstractColumn[
         s("modeled", Float32, v -> v.fit.modeled; units=FIT_RADIANCE_UNITS, long_name="modeled radiance"),
         s("residual", Float32, v -> v.fit.residual; units=FIT_RADIANCE_UNITS,
@@ -338,7 +334,7 @@ end
 """Per-window detector context of native soundings."""
 function detector_columns(g)
     n(x) = group_column(g, x)
-    d(name, T, get; units, long_name, content=DetectorContent()) = column(n(name), T, OnWindows(), get; units, long_name, path=name, content)
+    d(name, T, get; units, long_name, content=DetectorContent()) = column(n(name), T, OnWindows(), get; units, long_name, content)
     return AbstractColumn[
         d("native_band", Int8, v -> native(() -> per_window(w -> w.native_band, v), v); units="1", long_name="1-based OCO band"),
         d("radiance_scale_photons", Float64, v -> native(() -> per_window(w -> w.radiance_scale, v), v);
@@ -353,20 +349,19 @@ function detector_columns(g)
         d("spike_eof_score_available", UInt8, v -> native(() -> per_window(w -> !isnothing(w.spike) && w.spike.available, v), v);
           units="1", long_name="1 where the window has SpikeEOF scores", content=SpikeEOFContent()),
         column(n("spike_eof_triggered_count"), Int16, Scalar(), v -> spike_count(s -> count(view(s.triggered, :, v.j)), v);
-               units="1", long_name="pixels with a triggered SpikeEOF score", path="spike_eof_triggered_count", content=SpikeEOFContent()),
+               units="1", long_name="pixels with a triggered SpikeEOF score", content=SpikeEOFContent()),
         column(n("spike_eof_protected_triggered_count"), Int16, Scalar(),
                v -> spike_count(s -> count(k -> s.triggered[k, v.j] & s.protected[k], axes(s.triggered, 1)), v); units="1",
-               long_name="protected pixels with a triggered score", path="spike_eof_protected_triggered_count", content=SpikeEOFContent()),
+               long_name="protected pixels with a triggered score", content=SpikeEOFContent()),
         column(n("spike_eof_protected_nominal_count"), Int16, Scalar(), v -> spike_count(s -> count(view(s.retained, :, v.j)), v);
-               units="1", long_name="protected pixels kept at nominal noise", path="spike_eof_protected_nominal_count",
+               units="1", long_name="protected pixels kept at nominal noise",
                content=SpikeEOFContent())]
 end
 
 function potassium_product_columns(g)
     n(x) = group_column(g, x)
     k(key, T, units, long_name) = column(n("potassium_" * String(key)), T, OnWindows(),
-        (K = Val(key); v -> per_window_product(v, v.fit.potassium_products, K)); units, long_name,
-        path="potassium_products/{window}/$key")
+        (K = Val(key); v -> per_window_product(v, v.fit.potassium_products, K)); units, long_name)
     return AbstractColumn[
         k(:area, Float32, "fit radiance units x nm", "potassium emission line area in fit units"),
         k(:sigma, Float32, "fit radiance units x nm", "uncertainty of the line area"),
@@ -389,11 +384,11 @@ end
 function potassium_screen_columns(g)
     n(x) = group_column(g, x)
     k(key, T, units, long_name; encoding=Plain()) = column(n("potassium_screen_" * String(key)), T, OnWindows(),
-        (K = Val(key); v -> per_window_screen(v, K)); units, long_name, encoding, path="potassium_screen/{window}/$key", content=PotassiumScreenContent())
+        (K = Val(key); v -> per_window_screen(v, K)); units, long_name, encoding, content=PotassiumScreenContent())
     return AbstractColumn[
-        flag_column(n("potassium_candidate"), v -> field_or_nothing(v.fit, Val(:potassium_candidate)); path="potassium_candidate",
+        flag_column(n("potassium_candidate"), v -> field_or_nothing(v.fit, Val(:potassium_candidate));
                     long_name="1 where the potassium screen found a candidate line"),
-        flag_column(n("potassium_ambiguous"), v -> field_or_nothing(v.fit, Val(:potassium_ambiguous)); path="potassium_ambiguous",
+        flag_column(n("potassium_ambiguous"), v -> field_or_nothing(v.fit, Val(:potassium_ambiguous));
                     long_name="1 where the potassium screen was ambiguous because of spikes"),
         k(:status, UInt8, "1", "potassium screen outcome"; encoding=Enumeration(SCREEN_STATUS_MEANINGS)),
         k(:detected, UInt8, "1", "1 where the line was detected"),
@@ -408,7 +403,7 @@ end
 function column_product_columns(g)
     n(x) = group_column(g, x)
     c(key, T, units, long_name) = column(n("column_" * String(key)), T, OnColumns(),
-        (K = Val(key); v -> lazymap(id -> field(v.fit.columns[id], K), v.column_ids)); units, long_name, path="columns/{column}/$key")
+        (K = Val(key); v -> lazymap(id -> field(v.fit.columns[id], K), v.column_ids)); units, long_name)
     return AbstractColumn[
         c(:dry_mole_fraction, Float64, "1", "apparent column-averaged dry-air mole fraction: reference profile x fitted " *
           "scale over dry_air_column (from the meteorological surface pressure); includes light-path effects, so for " *
@@ -420,7 +415,7 @@ function column_product_columns(g)
         c(:vertical_column_sigma, Float32, "molecules cm-2", "uncertainty of the vertical column"),
         column(n("column_averaging_kernel"), Float32, ColumnKernels(),
                v -> lazymap(id -> v.fit.columns[id].averaging_kernel, v.column_ids); units="mole fraction per unit of state j",
-               long_name="column averaging kernel", path="columns/{column}/averaging_kernel", content=ColumnAveragingKernelContent(),
+               long_name="column averaging kernel", content=ColumnAveragingKernelContent(),
                comment="a[c, j] = d dry_mole_fraction_c / d x_j over the retrieved state (not pressure levels): " *
                        "C/NumPy order (sounding, $(dimension(g, COLUMN_PRODUCT_SUFFIX)), $(dimension(g, STATE_TRUE_SUFFIX)))")]
 end
@@ -428,7 +423,7 @@ end
 function prior_trace_columns(g)
     n(x) = group_column(g, x)
     t(key, T, units, long_name, get=(K = Val(key); v -> lazymap(x -> field(x, K), v.fit.prior_trace)); content=PriorTraceContent()) =
-        column(n("prior_" * String(key)), T, OnNonlinear(), get; units, long_name, path="prior_trace/$key", content)
+        column(n("prior_" * String(key)), T, OnNonlinear(), get; units, long_name, content)
     code(key) = (slot = findfirst(==(key), PRIOR_SOURCE_FIELDS); v -> source_codes(v, slot))
     codes = "codes into the run attribute prior_audit_sources (1-based)"
     return AbstractColumn[
@@ -448,7 +443,7 @@ end
 
 function effective_oxygen_columns(g)
     n(x) = group_column(g, x)
-    e(name, get, units, long_name) = column(n(name), Float32, OnWindows(), v -> oxygen(() -> get(v), v); units, long_name, path=name)
+    e(name, get, units, long_name) = column(n(name), Float32, OnWindows(), v -> oxygen(() -> get(v), v); units, long_name)
     return AbstractColumn[
         e("effective_oxygen_pressure_upper_hpa", v -> per_window(effective_upper, v), "hPa",
           "upper bound of the effective oxygen reflector pressure"),
@@ -460,7 +455,7 @@ function effective_oxygen_columns(g)
           "excess of the surface pressure"),
         column(n("effective_oxygen_surface_emission_path"), UInt8, OnWindows(), v -> oxygen(() -> physical_emission(v), v);
                units="1", long_name="1 where the window used the physical (meteorological) surface emission path",
-               path="effective_oxygen_surface_emission_path", flag_values=UInt8[0, 1], flag_meanings="none physical_met")]
+               flag_values=UInt8[0, 1], flag_meanings="none physical_met")]
 end
 
 #### Sounding-level columns
@@ -482,7 +477,7 @@ sounding_columns_identifiers() = AbstractColumn[
 
 """Per group, whether the sounding has a fit of it: set for every written row (0 for rejected scenes)."""
 fit_present_columns(groups) = AbstractColumn[
-    flag_column(group_column(g, "fit_present"), (windows = g.windows; v -> has_fit(v, windows)); path="",
+    flag_column(group_column(g, "fit_present"), (windows = g.windows; v -> has_fit(v, windows));
                 long_name="1 where this row has a fit of group $(g.name), 0 where not") for g in groups]
 """Whether any group result satisfies `f` (unrolled over a tuple of differently typed group results)."""
 any_result(f, results::Tuple) = any(map(f, results))
@@ -502,12 +497,12 @@ function quick_potassium_columns()
         v -> window_value(v.products.potassium,field)
     end
     value(key, T, units, name) =
-        column("potassium_quick_$key", T, Scalar(), get_value(key); units, long_name=name, path="potassium_quick/$key")
+        column("potassium_quick_$key", T, Scalar(), get_value(key); units, long_name=name)
     return AbstractColumn[
         flag_column("detect_potassium_emission", v -> quick_potassium_flag(v.products.potassium);
-                    path="potassium_quick/detected", long_name="1 where the quick K I D1 screen found a weak or strong emission candidate"),
+                    long_name="1 where the quick K I D1 screen found a weak or strong emission candidate"),
         column("potassium_quick_status", UInt8, Scalar(), get_value(:status); units="1",
-               long_name="quick K I D1 emission screen outcome", path="potassium_quick/status",
+               long_name="quick K I D1 emission screen outcome",
                encoding=Enumeration(map(status_label, POTASSIUM_SCREEN_STATUSES))),
         value(:snr, Float32, "1", "signed potassium matched-filter score (area divided by local formal uncertainty)"),
         value(:area, Float32, "fit radiance units nm", "signed apparent area of the K I D1 emission template"),
@@ -537,36 +532,33 @@ function sounding_columns(recipe, fields=NoL1BFields(); emission_screen=NoEmissi
     for (i, r) in enumerate(recipe.column_ratios)
         check_id(r.id, "column ratio ID")
         n = x -> join((COLUMN_RATIO_PREFIX, r.id, x), COLUMNAR_NAME_SEPARATOR)
-        p = x -> "$COLUMN_RATIO_PREFIX/$(r.id)/$x"
         get_r = key -> (K = Val(key); v -> first_measurement(v.products.ratios[i], K))
         append!(cols, AbstractColumn[
-            column(n("value"), Float64, Scalar(), get_r(:value); units="1", long_name="column ratio $(r.id)", path=p("value")),
-            column(n("sigma"), Float32, Scalar(), get_r(:sigma); units="1", path=p("sigma"),
+            column(n("value"), Float64, Scalar(), get_r(:value); units="1", long_name="column ratio $(r.id)"),
+            column(n("sigma"), Float32, Scalar(), get_r(:sigma); units="1",
                    long_name="formal posterior 1-sigma of the ratio (joint covariance within one fit; separate fits as independent)"),
-            column(n("status"), UInt8, Scalar(), get_r(:status); units="1", encoding=status, long_name="ratio outcome", path=p("status")),
+            column(n("status"), UInt8, Scalar(), get_r(:status); units="1", encoding=status, long_name="ratio outcome"),
             column(n("numerator_column"), Float64, Scalar(), get_r(:numerator_column); units="molecules cm-2",
-                   long_name="numerator vertical column", path=p("numerator_column")),
+                   long_name="numerator vertical column"),
             column(n("denominator_column"), Float64, Scalar(), get_r(:denominator_column); units="molecules cm-2",
-                   long_name="denominator vertical column", path=p("denominator_column")),
+                   long_name="denominator vertical column"),
             column(n("numerator_status"), UInt8, Scalar(), get_r(:numerator_status); units="1", encoding=operand,
-                   long_name="numerator fit status", path=p("numerator_status")),
+                   long_name="numerator fit status"),
             column(n("denominator_status"), UInt8, Scalar(), get_r(:denominator_status); units="1", encoding=operand,
-                   long_name="denominator fit status", path=p("denominator_status")),
-            flag_column(n("numerator_accepted"), get_r(:numerator_accepted); long_name="numerator fit accepted",
-                        path=p("numerator_accepted")),
-            flag_column(n("denominator_accepted"), get_r(:denominator_accepted); long_name="denominator fit accepted",
-                        path=p("denominator_accepted"))])
+                   long_name="denominator fit status"),
+            flag_column(n("numerator_accepted"), get_r(:numerator_accepted); long_name="numerator fit accepted"),
+            flag_column(n("denominator_accepted"), get_r(:denominator_accepted); long_name="denominator fit accepted")])
     end
     if !isnothing(recipe.cloud_screen)
         c = x -> join((CLOUD_SCREEN_PREFIX, x), COLUMNAR_NAME_SEPARATOR)
         append!(cols, AbstractColumn[
             column(c("category"), UInt8, Scalar(), v -> first_measurement(v.products.cloud); units="1",
-                   path="$CLOUD_SCREEN_PREFIX/category", encoding=CloudClasses(),
+                   encoding=CloudClasses(),
                    long_name="IDP cloud class, one meaning per code (flag_meanings)",
-                   comment="idp_category_values gives the HDF5 cloud_screen/category of each code, where -2 is both " *
+                   comment="idp_category_values gives the IDP cloud category of each code, where -2 is both " *
                            "on_category_threshold and solar_zenith_limit; idp_category_3 is the clearest"),
             column(c("status"), UInt8, Scalar(), v -> first_measurement(v.products.cloud, Val(:status)); units="1", encoding=Enumeration(CLOUD_STATUS_MEANINGS),
-                   long_name="IDP cloud-screen outcome", path="$CLOUD_SCREEN_PREFIX/status")])
+                   long_name="IDP cloud-screen outcome")])
     end
     return cols
 end

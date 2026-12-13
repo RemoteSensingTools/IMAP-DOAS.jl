@@ -1,7 +1,6 @@
-# Continuum and SIF-shape metadata of a run in the sounding-HDF5 product, and
-# `continuum_model(group, window)` that rebuilds the fitted continuum from it.
-
-# --- Product metadata --------------------------------------------------------
+# Continuum and SIF-shape metadata that a product records per window
+# (`continuum_windows_toml`), and what `continuum_model` needs to read it back
+# (`writers/readers.jl`).
 
 """What a wavelength means for the continuum of a window, by placement and family."""
 continuum_frame(::BeforeILS,::PolynomialBasis) =
@@ -13,7 +12,7 @@ continuum_frame(::BeforeILS,::DetectorPolynomial) = DETECTOR_POLYNOMIAL_FRAME
 continuum_frame(::AfterILS,::DetectorPolynomial) = DETECTOR_POLYNOMIAL_FRAME
 continuum_coordinate_description(::PolynomialBasis) = "x = (wavelength - center_nm) / half_width_nm"
 continuum_coordinate_description(::DetectorPolynomial) =
-    "x = detector index at the wavelength - reference detector (continuum_detector/<window>)"
+    "x = detector index at the wavelength - reference detector (<group>__continuum_detector_reference_id)"
 
 # The SIF shape a product records per window: none, flat, a recipe table, or per fit for scene-supplied shapes.
 sif_shape_kind(::NoEmission,shape) = "none"
@@ -25,151 +24,44 @@ sif_shape_kind(::NoEmission,::FlatShape) = "none"
 sif_shape_kind(::NoEmission,::TabulatedShape) = "none"
 
 """
-    write_continuum_windows(file, recipe)
-
-Per-window continuum metadata, written once per product under
-`continuum_windows/<window>`: what the polynomial and its coordinate are,
-which frame a wavelength refers to, and the SIF shape when the recipe fixes it.
+Per-window continuum metadata as TOML, one table per window: what the
+polynomial and its coordinate are, which frame a wavelength refers to, and
+the SIF shape when the recipe fixes it (`sif_shape_offset_nm` and
+`sif_shape_values` for a recipe table).
 """
-function write_continuum_windows(f,recipe)
+function continuum_windows_toml(recipe)
+    windows = Dict{String,Any}()
     for w in recipe.windows
-        g = create_group(f,"continuum_windows/$(w.id)")
-        a = attributes(g)
-        a["basis"] = basis_name(w.polynomial.basis)
-        a["degree"] = w.degree
-        a["fit_space"] = fit_space_name(w.fit_space)
-        a["placement"] = placement_name(w.continuum)
-        a["emission"] = emission_name(w.emission)
-        a["range_nm"] = collect(Float64,w.range_nm)
-        a["center_nm"] = window_center_nm(w)
-        a["half_width_nm"] = window_half_width_nm(w)
-        a["coordinate"] = continuum_coordinate_description(w.polynomial.basis)
-        a["frame"] = continuum_frame(w.continuum,w.polynomial.basis)
-        a["sif_shape"] = sif_shape_kind(w.emission,w.sif_shape)
-        a["sif_reference_nm"] = Float64(w.reference_nm)
-        write_recipe_sif_shape(g,w.emission,w.sif_shape,w.range_nm)
+        t = Dict{String,Any}("basis" => basis_name(w.polynomial.basis), "degree" => w.degree,
+            "fit_space" => fit_space_name(w.fit_space), "placement" => placement_name(w.continuum),
+            "emission" => emission_name(w.emission), "range_nm" => collect(Float64, w.range_nm),
+            "center_nm" => window_center_nm(w), "half_width_nm" => window_half_width_nm(w),
+            "coordinate" => continuum_coordinate_description(w.polynomial.basis),
+            "frame" => continuum_frame(w.continuum, w.polynomial.basis),
+            "sif_shape" => sif_shape_kind(w.emission, w.sif_shape), "sif_reference_nm" => Float64(w.reference_nm))
+        recipe_sif_shape!(t, w.emission, w.sif_shape, w.range_nm)
+        windows[w.id] = t
     end
-    return nothing
+    return sprint(io -> TOML.print(io, windows; sorted=true))
 end
-write_recipe_sif_shape(g,plane,shape,range_nm) = nothing
-function write_recipe_sif_shape(g,plane::Union{ApparentSIF,SurfaceSIF},shape::TabulatedShape,range_nm)
-    g["sif_shape_offset_nm"] = shape.wavelength_nm .- interval_center_nm(range_nm)
-    g["sif_shape_values"] = shape.values
-    return nothing
-end
-
-"""
-Per-fit continuum data of a fit over `windows`: the factor from fit units to
-scene radiance per window (`continuum_radiance_scale`, one when the scene has
-no scale), the detector samples and reference detector of detector
-polynomials, and scene-supplied SIF shapes that are not flat. Wavelength
-families need no per-fit coordinate data.
-"""
-function write_fit_continuum(g,windows)
-    g["continuum_radiance_scale"] = [scene_radiance_scale(w.radiance_scale) for w in windows]
-    for w in windows
-        write_fit_coordinate(g,w.window.polynomial.basis,w)
-        write_fit_sif_shape(g,w.window.emission,w.window.sif_shape,w)
-    end
-    return nothing
-end
-write_fit_coordinate(g,::PolynomialBasis,w) = nothing
-function write_fit_coordinate(g,::DetectorPolynomial,w)
-    c = window_coordinate(DetectorPolynomial(),w)
-    path = "continuum_detector/$(w.window.id)/"
-    g[path * "detector_nm"] = Float64(w.center_nm) .+ Float64.(w.detector_offset_nm)
-    g[path * "detector_id"] = Float64.(w.detector_ids)
-    g[path * "reference_id"] = c.reference_id
-    return nothing
-end
-write_fit_sif_shape(g,plane,shape,w) = nothing
-function write_fit_sif_shape(g,plane::Union{ApparentSIF,SurfaceSIF},::Nothing,w)
-    all(isone,w.emission_shape) && return nothing
-    path = "continuum_sif_shape/$(w.window.id)/"
-    g[path * "offset_nm"] = Float64.(w.emission_wavelength_nm)
-    g[path * "values"] = Float64.(w.emission_shape)
-    return nothing
+recipe_sif_shape!(t, plane, shape, range_nm) = t
+function recipe_sif_shape!(t, plane::Union{ApparentSIF,SurfaceSIF}, shape::TabulatedShape, range_nm)
+    t["sif_shape_offset_nm"] = collect(Float64, shape.wavelength_nm .- interval_center_nm(range_nm))
+    t["sif_shape_values"] = collect(Float64, shape.values)
+    return t
 end
 
-# --- From a product ----------------------------------------------------------
-
-"""
-    continuum_model(fit_group::HDF5.Group, window; spectral_interpolant=nothing)
-
-The [`ContinuumModel`](@ref) of `window` from a fit group of an IMAP-DOAS
-product (`soundings/<sounding>/<windows>/<slot>`). The polynomial family, fit
-space and coordinate come from the product's `continuum_windows/<window>`
-metadata, the coefficients and covariance from the fit's `names`, `kinds`,
-`state_window`, `state` and `covariance`.
-
-A tabulated SIF shape is interpolated with the product's recorded
-`spectral_interpolation`. A built-in scheme is found by that name. A product
-written with a scheme defined outside IMAPDOAS records only the scheme's type
-name: pass the scheme as `spectral_interpolant` (its name must match the
-recorded one), and the shape is prepared again from the stored samples.
-"""
-function continuum_model(g::Group,window::AbstractString;spectral_interpolant::Union{Nothing,SpectralInterpolant}=nothing)
-    meta = HDF5.file(g)["continuum_windows/$window"]
-    a = attributes(meta)
-    basis = choice(POLYNOMIAL_BASES,read(a["basis"]),"continuum_windows/$window basis")
-    space = choice(FIT_SPACES,read(a["fit_space"]),"continuum_windows/$window fit_space")
-    degree = read(a["degree"])
-    names, kinds, owners = read_product(g,"names"), read_product(g,"kinds"), read_product(g,"state_window")
-    polynomial = [only(findall(==(continuum_term_name(window,k)),names)) for k in 0:degree]
-    fluorescence, extra = product_fluorescence(space,g,meta,window,names,kinds,owners,spectral_interpolant)
-    # Fit groups are soundings/<sounding>/<window>[+<window>…]/<slot>.
-    windows = split(split(HDF5.name(g),"/")[end-1],"+")
-    position = only(findall(==(window),windows))
-    scale = read_product(g,"continuum_radiance_scale")[position]
-    range_nm = read(a["range_nm"])
-    return assemble_continuum_model(basis,space,product_coordinate(basis,g,a,window),fluorescence,extra,polynomial,
-                                    read_product(g,"state"),Float64.(read_product(g,"covariance")),scale,(range_nm[1],range_nm[2]))
-end
-# A dataset of a product group; groups and named datatypes are not read here.
-read_product(g,name) = read(g[name]::Dataset)
-product_coordinate(::PolynomialBasis,g,a,window) = WavelengthCoordinate(read(a["center_nm"]),read(a["half_width_nm"]))
-function product_coordinate(::DetectorPolynomial,g,a,window)
-    path = "continuum_detector/$window/"
-    return DetectorCoordinate(read_product(g,path * "detector_nm"),read_product(g,path * "detector_id"),read_product(g,path * "reference_id"))
-end
-function product_fluorescence(::RadianceSpace,g,meta,window,names,kinds,owners,scheme)
-    i = findfirst(==(sif_term_name(window)),names)
-    isnothing(i) && return NoFluorescence(), Int[]
-    return AdditiveFluorescence(product_sif_shape(g,meta,window,scheme)), [i]
-end
-function product_fluorescence(::LogRadianceSpace,g,meta,window,names,kinds,owners,scheme)
-    i = findall(k -> kinds[k] == kind_label(RelativeSIF) && window in split(owners[k],","),eachindex(kinds))
-    isempty(i) && return NoFluorescence(), Int[]
-    return RelativeFluorescence(), [only(i)]
-end
-# The product's recorded SIF shape (`sif_shape` attribute), parsed once into a type.
+# The product's recorded SIF shape (`sif_shape` of the window), parsed once into a type.
 struct RecordedFlatShape end
 struct RecordedTableShape end
 struct RecordedSceneShape end
 const RECORDED_SIF_SHAPES = Dict("flat"=>RecordedFlatShape(),"tabulated"=>RecordedTableShape(),"scene"=>RecordedSceneShape())
-function product_sif_shape(g,meta,window,scheme)
-    recorded = choice(RECORDED_SIF_SHAPES,read(attributes(meta)["sif_shape"]),"continuum_windows/$window sif_shape")
-    return product_sif_shape(recorded,g,meta,window,scheme)
-end
-product_sif_shape(::RecordedFlatShape,g,meta,window,scheme) = FlatFluorescenceShape()
-product_sif_shape(::RecordedTableShape,g,meta,window,scheme) =
-    product_table_shape(g,meta["sif_shape_offset_nm"],meta["sif_shape_values"],meta,scheme)
-# A scene shape that is flat for this fit stores no samples.
-function product_sif_shape(::RecordedSceneShape,g,meta,window,scheme)
-    haskey(g,"continuum_sif_shape/$window") || return FlatFluorescenceShape()
-    path = "continuum_sif_shape/$window/"
-    return product_table_shape(g,g[path * "offset_nm"]::Dataset,g[path * "values"]::Dataset,meta,scheme)
-end
-function product_table_shape(g,offset_nm,values,meta,scheme)
-    interpolant = product_interpolant(read(attributes(HDF5.file(g))["spectral_interpolation"]),scheme)
-    return TabulatedFluorescenceShape(read(offset_nm),read(values),interpolant,read(attributes(meta)["center_nm"]))
-end
 # The recorded interpolation scheme: a built-in one by name, or the scheme the
 # caller passes, which must carry the recorded name.
 function product_interpolant(recorded::AbstractString,::Nothing)
     haskey(SPECTRAL_INTERPOLANTS,recorded) ||
         throw(ArgumentError("the product's tabulated SIF shape was interpolated with the scheme $(repr(recorded)), which is " *
-                            "not built into IMAPDOAS; pass it as continuum_model(group, window; spectral_interpolant=...)"))
+                            "not built into IMAPDOAS; pass it as continuum_model(format, path, row, window; spectral_interpolant=...)"))
     return SPECTRAL_INTERPOLANTS[recorded]
 end
 function product_interpolant(recorded::AbstractString,scheme::SpectralInterpolant)

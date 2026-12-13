@@ -91,13 +91,12 @@ function check_jacobian_products()
                 group[name] = value
             end
         end
-        h5open(run_retrieval(Run(recipe;scene=path,output=joinpath(dir,"fit.h5")))) do file
-            a = attributes(file)
-            @test read(a["nonlinear_jacobian_requested"]) == "analytic"
-            @test read(a["nonlinear_jacobian"]) == "finite_difference"
-            @test read(a["nonlinear_jacobian_finite_difference_reason"]) == "no analytic derivative for state tilt (UndifferentiatedKind)"
-            @test read(a["spectral_interpolation"]) == "catmull_rom"
-        end
+        product = run_retrieval(Run(recipe;scene=path,output=joinpath(dir,"fit.nc")))
+        a = IMAPDOAS.RetrievalIO.read_attributes(IMAPDOAS.RetrievalIO.CDF5(),product)
+        @test a["nonlinear_jacobian_requested"] == "analytic"
+        @test a["nonlinear_jacobian"] == "finite_difference"
+        @test a["nonlinear_jacobian_finite_difference_reason"] == "no analytic derivative for state tilt (UndifferentiatedKind)"
+        @test a["spectral_interpolation"] == "catmull_rom"
     end
 end
 

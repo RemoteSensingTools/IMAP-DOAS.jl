@@ -1,15 +1,15 @@
 # Columnar products of native OCO runs: a walking-prior run writes the L1B
-# fields and the same checkpoint as the HDF5 product, and a columnar run can
-# continue from an HDF5 product. The run-level quick K I screen adds its
-# columns without changing the fits.
+# fields, every delivered fit and its sequence checkpoint, and a run can
+# continue from it. The run-level quick K I screen adds its columns without
+# changing the fits.
 using Test, IMAPDOAS, HDF5, TOML, InstrumentOperator, Dates
 using Printf: @sprintf
 const RetrievalIO = IMAPDOAS.RetrievalIO
 const I = IMAPDOAS
 isdefined(Main, :TestFixtures) || Base.include(Main, joinpath(@__DIR__, "fixtures.jl"))
 using Main.TestFixtures
-isdefined(Main, :ColumnarEquivalence) || Base.include(Main, joinpath(@__DIR__, "columnar_equivalence.jl"))
-using Main.ColumnarEquivalence
+isdefined(Main, :ProductChecks) || Base.include(Main, joinpath(@__DIR__, "product_checks.jl"))
+using Main.ProductChecks
 
 const L1B_ORBIT = 58704
 const L1B_TARGET_FRAME = 3               # a target-mode frame: its spectra are always kept
@@ -138,19 +138,18 @@ end
         end
         columnar = Dict("format" => "netcdf", "spectra" => "all", "batch_rows" => 2, "writer_tasks" => 2, "omit" => String[])
         frames = [1, 2, 3, 4, 5, 6, 8]
-        h5 = run_retrieval(job("whole.h5", frames, [1, 8]))
-        nc = run_retrieval(job("whole.nc", frames, [1, 8]; product=columnar))
-        header = RetrievalIO.read_classic_header(nc)
-        h5open(h5) do f
-            @test header.attributes["sequence_checkpoint_toml"] == read(f["sequence_checkpoint/toml"])
-            @test header.attributes["sequence_checkpoint_sha256"] == read(attributes(f)["sequence_checkpoint_sha256"])
-            @test length(keys(f["soundings"])) == RetrievalIO.read_classic_header(nc).dims[1].length
-        end
-        # Pixel capacity from the configured pixel ranges; every HDF5 value declared and equal.
         run = job("whole.nc", frames, [1, 8]; product=columnar)
+        nc = run_retrieval(run)
+        header = RetrievalIO.read_classic_header(nc)
+        checkpoint = header.attributes["sequence_checkpoint_toml"]
+        @test bytes2hex(IMAPDOAS.sha256(checkpoint)) == header.attributes["sequence_checkpoint_sha256"]
+        @test [fp["footprint"] for fp in TOML.parse(checkpoint)["footprints"]] == [1, 8]
+        @test header.dims[1].length == 2 * length(frames)
+        # Pixel capacity from the configured pixel ranges; every delivered fit in its row.
         d = I.describe_product(run, run.product)
         @test only(d.groups).pixel_capacity == [length(780:833)]
-        @test check_equivalence(run, h5, nc).compared > 100
+        delivered = delivered_soundings(run)
+        @test check_product_fits(run, nc; soundings=delivered) > 0
         @test header.attributes["rows_written"] == header.dims[1].length
         check_l1b_fields(nc, l1)
         g = IMAPDOAS.read_l1b(run)
@@ -159,7 +158,7 @@ end
         @test isnothing(IMAPDOAS.l1b_location(g, (; footprint=1, frame=0)))
         @test header.attributes["schema_violation_count"] == 0
         # Row assembly of native soundings (detector maps, SpikeEOF, effective-oxygen-free group): typed and allocation-free.
-        check_row_assembly(run, run.product, delivered_soundings(run))
+        check_row_assembly(run, run.product, delivered)
         # Continue from a columnar product.
         part1 = run_retrieval(job("part1.nc", [1], [1, 8]; product=columnar))
         part2 = run_retrieval(job("part2.nc", [2, 3], [1, 8]; prior=part1, product=columnar))
@@ -235,7 +234,7 @@ end
 
         off = run_retrieval(job("control.nc",false,"netcdf"))
         on = run_retrieval(enabled)
-        h5 = run_retrieval(job("screen.h5",true,"hdf5_soundings"))
+        screens = [products.potassium for (_, _, products) in delivered_soundings(enabled)]
         read_col(path,name) = RetrievalIO.read_variable(RetrievalIO.CDF5(),path,name)
         header = RetrievalIO.read_classic_header(on)
         @test header.attributes["schema_violation_count"] == 0
@@ -259,12 +258,9 @@ end
         @test RetrievalIO.classic_variable(header,width_name).attributes["units"] == "pm"
         @test all(i -> outcomes[i] == 0 ? isnan(widths[i]) : widths[i] in Float32.(header.attributes[width_name]),
                   eachindex(widths))
-        h5open(h5,"r") do f
-            @test all(k -> isequal(Float32(read(f["soundings/$k/potassium_quick/lorentz_hwhm_pm"])),widths[k]),
-                      eachindex(widths))
-            @test read(f["soundings/4/potassium_quick/status"]) == "insufficient_data"
-            @test !haskey(f,"soundings/4/potassium_quick/detected")
-            @test length(keys(f["soundings"])) == length(outcomes)
-        end
+        # Each row holds the screen of the sounding delivered to it.
+        @test length(screens) == length(outcomes)
+        @test all(k -> isequal(Float32(screens[k].lorentz_hwhm_pm),widths[k]),eachindex(widths))
+        @test I.status_label(screens[end].status) == "insufficient_data" && isnothing(I.quick_potassium_flag(screens[end]))
     end
 end

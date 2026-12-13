@@ -26,10 +26,10 @@ window_record(w) = (; id=w.window.id, pixel=w.pixel, flag=w.flag, y=w.y, noise=w
     h2o_anchor_kg_m2=w.h2o_anchor_kg_m2, surface_emission=!isnothing(w.surface_optical_depth), effective=effective_reflector(w),
     detector_factor=detector_sample_factor(w.window.polynomial.basis), detector_ids=w.detector_ids, ref_nm=detector_wavelengths(Float64(w.center_nm), w.detector_offset_nm),
     scene_sif_shape=scene_sif_shape(w.window.emission, w.window.sif_shape, w))
-# Whether the HDF5 product stores a scene SIF shape for this window (`write_fit_sif_shape`).
+# Whether the fit used a tabulated SIF shape from the scene input for this window (one that is not flat).
 scene_sif_shape(plane, shape, w) = SCENE_SIF_SHAPE_NONE
 scene_sif_shape(::Union{ApparentSIF,SurfaceSIF}, ::Nothing, w) = all(isone, w.emission_shape) ? SCENE_SIF_SHAPE_NONE : SCENE_SIF_SHAPE_TABULATED
-# The detector wavelengths `ref + d` as the HDF5 product computes them, without holding the prepared window.
+# The detector wavelengths `ref + d` in Float64, without holding the prepared window.
 detector_wavelengths(ref, d) = lazymap(x -> ref + Float64(x), d)
 
 """The window records of one fit group, held by reference so that they pass a function barrier without a copy."""
@@ -64,12 +64,10 @@ isfull(p::PendingRows) = next_row(p) > p.last
 prior_source_labels(t) = map(f -> getproperty(t, f), PRIOR_SOURCE_FIELDS)
 
 """
-Assign the prior-audit codes of a sounding in the order `write_prior_trace`
-assigns them (every fit, row by row), so that a columnar product and the
-HDF5 product of the same run share their codes; keep the codes of each
-group's first fit (the one columnar products hold). The codes are assigned
-also when the prior trace is omitted: they make the run attribute
-`prior_audit_sources`, shared with the HDF5 product.
+Assign the prior-audit codes of a sounding in delivery order (every fit, row
+by row) and keep the codes of each group's first fit (the one columnar
+products hold). The codes are assigned also when the prior trace is omitted:
+they make the run attribute `prior_audit_sources`.
 """
 function register_codes!(codes, sources, results)
     for result in results

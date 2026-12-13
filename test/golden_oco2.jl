@@ -3,7 +3,7 @@
 # original solver (finite-difference Jacobians, linear interpolation) and the
 # default one (analytic Jacobians, Catmull–Rom), and the shift walk between
 # frames. These protect the results of real measurements.
-using IMAPDOAS, HDF5, LinearAlgebra, Test
+using IMAPDOAS, LinearAlgebra, Test
 using TOML: parsefile
 include(joinpath(@__DIR__,"..","examples","oco2","compare_golden.jl"))
 # The golden reference is the original solver: finite-difference Jacobians and
@@ -14,38 +14,43 @@ function golden_recipe(path;jacobian="finite_difference",interpolation="linear")
     science["spectral_interpolation"] = interpolation
     return Recipe(science;directory=dirname(path))
 end
+# Golden products keep the spectra, averaging kernels and prior trace the comparisons read.
+const GOLDEN_FORMAT = IMAPDOAS.RetrievalIO.CDF5()
+golden_run(recipe,ref,output) = IMAPDOAS.with_fields(Run(recipe,ref.recipe_path,ref.scene,output,CPU(),Float64);
+                                                    product=ColumnarOutput(GOLDEN_FORMAT,AllSpectra();omit=()))
+"""The fits of every row of a golden product, by window."""
+golden_fits(product) = Dict(w => read_fit(GOLDEN_FORMAT,product,collect(eachindex(
+    IMAPDOAS.RetrievalIO.read_variable(GOLDEN_FORMAT,product,"sounding_id"))),w) for w in ("w758","w770"))
 # Product attributes of a golden run: the solver choices, and a converged
 # criterion of the resolution stopping rule for every fit.
 const GOLDEN_STOP_CRITERIA = ("step_tolerance","cost_resolution","stationary_without_descent","exact_linear")
 function check_golden_attributes(product,jacobian,interpolation)
-    h5open(product) do file
-        a = attributes(file)
-        @test read(a["nonlinear_jacobian_requested"]) == read(a["nonlinear_jacobian"]) == jacobian
-        @test !haskey(a,"nonlinear_jacobian_finite_difference_reason")
-        @test read(a["spectral_interpolation"]) == interpolation
-        @test read(a["absco_interpolation"]) == "catmull_rom"
-        for i in keys(file["soundings"]), w in ("w758","w770")
-            fit = attributes(file["soundings/$i/$w/1"])
-            @test read(fit["status"]) == "converged"
-            @test read(fit["stop_criterion"]) in GOLDEN_STOP_CRITERIA
-        end
+    a = IMAPDOAS.RetrievalIO.read_attributes(GOLDEN_FORMAT,product)
+    @test a["nonlinear_jacobian_requested"] == a["nonlinear_jacobian"] == jacobian
+    @test !haskey(a,"nonlinear_jacobian_finite_difference_reason")
+    @test a["spectral_interpolation"] == interpolation
+    @test a["absco_interpolation"] == "catmull_rom"
+    for fits in values(golden_fits(product)), fit in fits
+        @test fit.status == "converged"
+        @test fit.stop_criterion in GOLDEN_STOP_CRITERIA
     end
 end
 @testset "OCO-2 raw golden spectra and retrievals" begin
     ref = read_run(joinpath(@__DIR__,"..","examples","oco2","run.toml"))
     mktempdir() do dir
-        run = Run(golden_recipe(ref.recipe_path),ref.recipe_path,ref.scene,joinpath(dir,"sif.h5"),CPU(),Float64)
+        run = golden_run(golden_recipe(ref.recipe_path),ref,joinpath(dir,"sif.nc"))
         product = run_retrieval(run)
         @test OCO2GoldenCheck.compare_golden(ref.scene,product) === nothing
         check_golden_attributes(product,"finite_difference","linear")
-        first_shift = explain_prior(run.output,"shift758";sounding_index=1)
-        second_shift = explain_prior(run.output,"shift758";sounding_index=2)
+        first_shift = explain_prior(GOLDEN_FORMAT,run.output,"shift758";sounding_index=1)
+        second_shift = explain_prior(GOLDEN_FORMAT,run.output,"shift758";sounding_index=2)
         @test isnothing(first_shift.center) && isinf(first_shift.sigma)
         @test second_shift.sequence_status == "previous_accepted"
         @test second_shift.initial_source == "previous_posterior"
         @test second_shift.previous_sounding_id == first_shift.sounding_id
         @test second_shift.center ≈ first_shift.fitted
-        @test second_shift.sigma ≈ hypot(first_shift.posterior_sigma,0.2)
+        # The product stores the posterior sigma in Float32.
+        @test second_shift.sigma ≈ hypot(first_shift.posterior_sigma,0.2) rtol=eps(Float32)
     end
 end
 
@@ -69,23 +74,15 @@ const CATMULL_ROM_JACOBIAN_STATE_TOLERANCE = 0.003
 
 # Largest state difference of two golden products, in posterior σ of `reference`.
 function golden_state_difference(reference,result)
-    h5open(reference) do a
-        h5open(result) do b
-            maximum(keys(a["soundings"])) do i
-                maximum(("w758","w770")) do w
-                    x, y = a["soundings/$i/$w/1"], b["soundings/$i/$w/1"]
-                    maximum(abs.(read(y["state"]) .- read(x["state"])) ./ sqrt.(diag(read(x["covariance"]))))
-                end
-            end
-        end
-    end
+    a, b = golden_fits(reference), golden_fits(result)
+    return maximum(maximum(abs.(y.state .- x.state) ./ x.posterior_sigma) for w in keys(a) for (x,y) in zip(a[w],b[w]))
 end
 
 @testset "OCO-2 golden retrievals with analytic Jacobians" begin
     ref = read_run(joinpath(@__DIR__,"..","examples","oco2","run.toml"))
     mktempdir() do dir
-        fit(jacobian,interpolation) = run_retrieval(Run(golden_recipe(ref.recipe_path;jacobian,interpolation),ref.recipe_path,ref.scene,
-                                                        joinpath(dir,"$jacobian-$interpolation.h5"),CPU(),Float64))
+        fit(jacobian,interpolation) = run_retrieval(golden_run(golden_recipe(ref.recipe_path;jacobian,interpolation),ref,
+                                                               joinpath(dir,"$jacobian-$interpolation.nc")))
         linear = fit("analytic","linear")
         @test OCO2GoldenCheck.compare_golden(ref.scene,linear;tolerances=ANALYTIC_LINEAR_GOLDEN_TOLERANCES) === nothing
         cubic = fit("analytic","catmull_rom")

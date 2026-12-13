@@ -19,7 +19,7 @@ using Test, IMAPDOAS, HDF5, LinearAlgebra
         config = """
             run_version=1
             recipe="science.toml"
-            output="product.h5"
+            output="product.nc"
             scene="observations.h5"
             [fire]
             sounding_ids=[301]
@@ -47,23 +47,24 @@ using Test, IMAPDOAS, HDF5, LinearAlgebra
             end
         end
         @test [s.is_fire for s in prepare(run)] == [false,true,true,false]
-        h5open(run_retrieval(run)) do f
-            @test read(attributes(f)["fire_sounding_ids"]) == [301]
-            for (i,id) in enumerate((101,201,301,401))
-                fire = i in (2,3)
-                node = f["soundings/$i"]
-                g = node["red/1"]
-                @test read(attributes(node)["sounding_id"]) == id
-                @test read(attributes(node)["is_fire"]) == read(attributes(g)["is_fire"]) == fire
-                @test read(g["names"]) == ["red.P0",fire ? "red.potassium_area" : "red.sif"]
-                @test read(g["state"]) ≈ [0.8,fire ? 1e-3 : 0.015] atol=1e-10
-                @test isposdef(Symmetric(read(g["covariance"])))
-                p = g["sif_products/red"]
-                @test read(p["requested"]) == 1 && read(p["usable"]) == !fire
-                @test read(p["reason"]) == (fire ? "fire" : "usable")
-                @test fire ? isnan(read(p["amplitude"])) : read(p["amplitude"]) ≈ 0.015
-                @test fire ? isnan(read(p["sigma"])) : read(p["sigma"])^2 ≈ read(g["covariance"])[2,2]
-            end
+        format = IMAPDOAS.RetrievalIO.CDF5()
+        product = run_retrieval(run)
+        column(name) = IMAPDOAS.RetrievalIO.read_variable(format,product,name)
+        @test only(IMAPDOAS.RetrievalIO.read_attributes(format,product)["fire_sounding_ids"]) == 301
+        reasons = IMAPDOAS.sif_reason_enumeration().meanings
+        for (i,id) in enumerate((101,201,301,401))
+            fire = i in (2,3)
+            g = read_fit(format,product,i,"red")
+            @test column("sounding_id")[i] == id
+            @test column("is_fire")[i] == fire
+            @test g.names == ["red.P0",fire ? "red.potassium_area" : "red.sif"]
+            @test g.state ≈ [0.8,fire ? 1e-3 : 0.015] atol=1e-10
+            @test isposdef(Symmetric(g.covariance))
+            sif(key) = only(column("red__sif_"*key)[:,i])
+            @test sif("requested") == 1 && sif("usable") == !fire
+            @test reasons[sif("reason")+1] == (fire ? "fire" : "usable")
+            @test fire ? isnan(sif("amplitude")) : sif("amplitude") ≈ 0.015
+            @test fire ? isnan(sif("sigma")) : sif("sigma")^2 ≈ g.covariance[2,2]
         end
         for malformed in ("[301,301]","[true]","[-1]","[301.0]")
             write(runfile,replace(config,"[301]"=>malformed))

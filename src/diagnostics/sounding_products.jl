@@ -1,6 +1,5 @@
 # Products derived from the fits of one sounding (column ratios and the IDP
-# cloud screen), evaluated once per sounding and read by every product
-# writer: the HDF5 sounding groups and the columnar product.
+# cloud screen), evaluated once per sounding and read by the product writer.
 
 """IDP cloud-screen outcome of one measurement (`idp_cloud`)."""
 const CloudScreenResult = @NamedTuple{category::Int8,status::Symbol}

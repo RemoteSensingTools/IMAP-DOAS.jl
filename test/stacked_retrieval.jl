@@ -246,7 +246,7 @@ function check_sounding_batch_toml()
                 run_version = 1
                 recipe = "$(escape_string(joinpath(example,"recipe.toml")))"
                 scene = "$(escape_string(joinpath(example,"two_layers.h5")))"
-                output = "result.h5"
+                output = "result.nc"
                 backend = "cpu"
                 $(isnothing(value) ? "" : "sounding_batch_size = $value")
                 """)
