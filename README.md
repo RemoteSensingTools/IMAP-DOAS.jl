@@ -22,18 +22,17 @@ Build a model in Julia by composing typed windows, states and spectroscopy, or l
 
 ## Set up a checkout
 
-Use Julia 1.12. Start in an empty parent directory so Julia can resolve the sibling paths in the project files. Keep the directory name `OptimalEstimation` for OptimalEstimationRetrievals.jl. Include InstrumentOperator.jl for native OCO runs and the full test suite.
+With Julia 1.12, clone this repository and let Julia install the dependencies.
 
 ```sh
-git clone --branch v0.2.2 https://github.com/RemoteSensingTools/AtmosphericAbsorption.jl.git
-git clone https://github.com/RemoteSensingTools/OptimalEstimationRetrievals.jl.git OptimalEstimation
-git clone https://github.com/RemoteSensingTools/InstrumentOperator.jl.git
 git clone https://github.com/RemoteSensingTools/IMAP-DOAS.jl.git
 cd IMAP-DOAS.jl
 julia --project=. -e 'using Pkg; Pkg.instantiate()'
 julia --project=. bin/imap-doas inspect examples/spectroscopy/recipe.toml
 ```
 
-The [CI workflow](.github/workflows/CI.yml) lists the exact dependency commits used for testing. Run the [quickstart](docs/src/index.md) to check that the fit recovers the injected CO₂ multiplier of 1.04.
+The last command inspects the bundled recipe. Run the [quickstart](docs/src/index.md) to recover the injected CO₂ multiplier of 1.04. For [native OCO](examples/oco2/native/README.md) or [CUDA](examples/cuda/Project.toml), instantiate the corresponding example environment to install its optional dependencies.
+
+If you previously used sibling checkouts, an existing `Manifest.toml` may still point to those directories. To switch to automatic installation, move that manifest aside in the affected environment and run `Pkg.instantiate()` there again.
 
 The [implementation plan](docs/implementation-plan.md) tracks historical preprocessor and mission-product parity. Before changing code, read [how to check a change](AGENTS.md#how-to-check-a-change). `Pkg.test()` runs the default suite and `Pkg.test(test_args=["extended"])` adds the Float32 repeats of the large retrieval families.

@@ -21,8 +21,7 @@ CUDA = "052768ef-5323-5732-b1bb-66c8b64840ba"
 InstrumentOperator = "9e589c1b-9e01-4e00-831a-aa39ce86e3ef"
 
 [sources]
-AtmosphericAbsorption = {path = "../AtmosphericAbsorption.jl"}
-OptimalEstimationRetrievals = {path = "../OptimalEstimation"}
+OptimalEstimationRetrievals = {url = "https://github.com/RemoteSensingTools/OptimalEstimationRetrievals.jl.git", rev = "9453259fe5169f7e5233e42554ff49abab5c7821"}
 RetrievalIO = {path = "lib/RetrievalIO"}
 
 [extensions]

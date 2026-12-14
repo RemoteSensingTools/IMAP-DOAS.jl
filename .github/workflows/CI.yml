@@ -16,15 +16,6 @@ concurrency:
 permissions:
   contents: read
 
-env:
-  # The package resolves these three by relative path ([sources] in
-  # Project.toml, test/Project.toml and docs/Project.toml), so each is checked
-  # out beside this repository at the commit the tests were last run against.
-  # Move a pin together with the matching [compat] bound.
-  ATMOSPHERIC_ABSORPTION_REF: 6dc7ed41d77bb8e5a0c22d0120e81a8f14f71534 # main, v0.2.2
-  OPTIMAL_ESTIMATION_REF: 9453259fe5169f7e5233e42554ff49abab5c7821 # main, v0.1.1
-  INSTRUMENT_OPERATOR_REF: a27e72b90809caf7bba73cd8659945ac240e8c3c # main, v0.1.4
-
 jobs:
   test:
     name: CPU tests, ${{ matrix.group }} (Julia 1.12)
@@ -42,30 +33,12 @@ jobs:
             test_args: '["extended", "--optimize=2"]'
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          path: IMAP-DOAS.jl
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          repository: RemoteSensingTools/AtmosphericAbsorption.jl
-          ref: ${{ env.ATMOSPHERIC_ABSORPTION_REF }}
-          path: AtmosphericAbsorption.jl
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          repository: RemoteSensingTools/OptimalEstimationRetrievals.jl
-          ref: ${{ env.OPTIMAL_ESTIMATION_REF }}
-          path: OptimalEstimation
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          repository: RemoteSensingTools/InstrumentOperator.jl
-          ref: ${{ env.INSTRUMENT_OPERATOR_REF }}
-          path: InstrumentOperator.jl
       - uses: julia-actions/setup-julia@da908477b5db94c10ffce8cfea9f2b3b9d5db687 # v3.0.3
         with:
           version: '1.12'
       - uses: julia-actions/cache@9353db09a0f2bbbdec6f41791918c75d37391b36 # v3.5.0
       - name: Test IMAPDOAS
         if: matrix.group == 'default' || github.event_name == 'push'
-        working-directory: IMAP-DOAS.jl
         # Measured inputs that are not distributed (the OCO granule, the ABSCO
         # table) are reported as skipped (broken) tests, as is the bitwise part
         # of test/frozen_numbers.jl, whose digests are recorded per platform;
@@ -75,7 +48,6 @@ jobs:
         run: julia --color=yes --project=. -e 'using Pkg; Pkg.test(test_args=String${{ matrix.test_args }})'
       - name: Test RetrievalIO
         if: matrix.group == 'default'
-        working-directory: IMAP-DOAS.jl
         run: julia --color=yes --project=lib/RetrievalIO -e 'using Pkg; Pkg.test()'
 
   docs:
@@ -84,22 +56,9 @@ jobs:
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          path: IMAP-DOAS.jl
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          repository: RemoteSensingTools/AtmosphericAbsorption.jl
-          ref: ${{ env.ATMOSPHERIC_ABSORPTION_REF }}
-          path: AtmosphericAbsorption.jl
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          repository: RemoteSensingTools/OptimalEstimationRetrievals.jl
-          ref: ${{ env.OPTIMAL_ESTIMATION_REF }}
-          path: OptimalEstimation
       - uses: julia-actions/setup-julia@da908477b5db94c10ffce8cfea9f2b3b9d5db687 # v3.0.3
         with:
           version: '1.12'
       - uses: julia-actions/cache@9353db09a0f2bbbdec6f41791918c75d37391b36 # v3.5.0
       - name: Build the manual with its doctests and link checks
-        working-directory: IMAP-DOAS.jl
         run: julia --color=yes --project=docs -e 'using Pkg; Pkg.instantiate(); include("docs/make.jl")'

@@ -4,7 +4,7 @@ Run two consecutive frames across all eight footprints of OCO-2 granule 58704a w
 
 For the wider OCO-2/OCO-3 research retrieval, the `studies/longwave-sif` setup fits one apparent SIF amplitude over **771.08–772.30 nm**. Its [window comparison](../../../docs/red-window-study.md) gives the effective detector coverage and measured precision on both missions.
 
-From the IMAP-DOAS.jl checkout, with its sibling Julia packages available, run
+From the IMAP-DOAS.jl checkout, install the native example dependencies and run the retrieval.
 
 ```sh
 julia --project=examples/oco2/native -e 'using Pkg; Pkg.instantiate()'
@@ -145,11 +145,11 @@ TOON=/home/cfranken/data/solar/toon/o2a/toon_2024_disk_integrated_o2a.h5
 GGG=/home/cfranken/data/spectroscopy/ggg2020/atm.161
 O2="$MISSION/data/absco_v52/o2_v52_dry_757p8_772p8.jls"
 
-julia --project=. examples/oco2/native/stage_mission_l2h.jl "$WORK" \
+julia --project=examples/oco2/native -e 'using Pkg; Pkg.instantiate()'
+julia --project=examples/oco2/native examples/oco2/native/stage_mission_l2h.jl "$WORK" \
     "$L1B" "$MET" "$TOON" "$GGG" "$O2" \
     --frames=1,210,419,622,832,1157 --fire-sounding-ids=2021070822490571
-JULIA_LOAD_PATH="@:$PWD/../InstrumentOperator.jl:@stdlib" \
-    julia --project=. -t 4 bin/imap-doas run "$WORK/run.toml"
+julia --project=examples/oco2/native -t 4 bin/imap-doas run "$WORK/run.toml"
 
 GOLDEN="$OCO/SIF-Mechanistic/exact_golden_ggg758_dry770_deg3deg2_grid001_v2"
 TABLES="$GOLDEN/bias_correction/repeat_cycle_20210707_20210722/tables_mechanistic_raman_nbhd_pol_reflp"

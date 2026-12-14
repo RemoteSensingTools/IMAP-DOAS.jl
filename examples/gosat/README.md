@@ -14,7 +14,8 @@ following `Level1B_GOSAT_handler_v29.cpp` in the C++ IMAP archive and
 with separate `a_band_p` and `a_band_s` fit windows and independent states.
 
 From the IMAP-DOAS repository root, point to an existing `RtRetrievalFramework`
-checkout and local O₂ ABSCO v5.2 and Toon solar inputs.
+checkout and local O₂ ABSCO v5.2 and Toon solar inputs. The native OCO
+example environment also supplies the instrument and HDF5 dependencies for GOSAT.
 
 ```sh
 ACOS="$PWD/../RtRetrievalFramework"
@@ -23,12 +24,12 @@ STATIC="$ACOS/input/gosat/input/l2_gosat_static_input.h5"
 ABSCO=/kiwi-data/Data/Spectroscopy/ABSCO_CS_Database/v5.2_final/o2_v52.hdf
 TOON=/path/to/solar_merged.108.gz
 WORK=$(mktemp -d)
-export JULIA_LOAD_PATH="@:$PWD/../InstrumentOperator.jl:@stdlib"
+julia --project=examples/oco2/native -e 'using Pkg; Pkg.instantiate()'
 
-julia --project=. examples/gosat/stage.jl "$WORK" \
+julia --project=examples/oco2/native examples/gosat/stage.jl "$WORK" \
   "$FIXTURE/acos_L1bB2900_tccon_5_good_qual.h5" \
   "$FIXTURE/acos_EcmB2900_tccon_5_good_qual.h5" "$STATIC" "$ABSCO" "$TOON"
-julia --project=. bin/imap-doas run "$WORK/run.toml"
+julia --project=examples/oco2/native bin/imap-doas run "$WORK/run.toml"
 python examples/gosat/compare.py "$FIXTURE/acos_L1bB2900_tccon_5_good_qual.h5" \
   "$STATIC" "$WORK/scene.h5" "$WORK/fit.nc" "$FIXTURE/expected" "$WORK/validation"
 ```

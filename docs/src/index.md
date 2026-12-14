@@ -6,7 +6,7 @@ IMAP-DOAS retrieves gas abundances and solar-induced fluorescence from measured 
 
 If you prefer to run the fit from the shell and inspect it in MATLAB, see the [MATLAB walkthrough](matlab.md).
 
-Use Julia 1.12 and the adjacent `AtmosphericAbsorption.jl` and `OptimalEstimationRetrievals` (directory `OptimalEstimation`) checkouts described in the [repository guide](repository.md). From the IMAP-DOAS.jl checkout, install the project dependencies.
+From the IMAP-DOAS.jl checkout, use Julia 1.12 to install the project dependencies.
 
 ```sh
 julia --project=. -e 'using Pkg; Pkg.instantiate()'

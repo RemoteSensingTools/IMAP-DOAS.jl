@@ -22,10 +22,9 @@ TOML = "fa267f1f-6049-4f14-aa54-33bafae1ed76"
 Test = "8dfed614-e22c-5e08-85e1-65c5234f0b40"
 
 [sources]
-AtmosphericAbsorption = {path = "../../AtmosphericAbsorption.jl"}
 IMAPDOAS = {path = ".."}
-InstrumentOperator = {path = "../../InstrumentOperator.jl"}
-OptimalEstimationRetrievals = {path = "../../OptimalEstimation"}
+InstrumentOperator = {url = "https://github.com/RemoteSensingTools/InstrumentOperator.jl.git", rev = "a27e72b90809caf7bba73cd8659945ac240e8c3c"}
+OptimalEstimationRetrievals = {url = "https://github.com/RemoteSensingTools/OptimalEstimationRetrievals.jl.git", rev = "9453259fe5169f7e5233e42554ff49abab5c7821"}
 
 [compat]
 Aqua = "0.8"

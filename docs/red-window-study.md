@@ -205,8 +205,8 @@ changes are 0.223 and 0.288 percentage points, respectively. These comparisons u
 has substantially higher SIF uncertainty even on OCO-3.
 
 ```sh
-export JULIA_LOAD_PATH="@:$PWD/../InstrumentOperator.jl:@stdlib"
-julia --project=. examples/oco2/study_red_layers.jl "$WORK" "$ABSCO_V52" "$TOON_LINES" \
+julia --project=examples/oco2/native -e 'using Pkg; Pkg.instantiate()'
+julia --project=examples/oco2/native examples/oco2/study_red_layers.jl "$WORK" "$ABSCO_V52" "$TOON_LINES" \
     oco3_30538a "$OCO3_30538_L1B" "$OCO3_30538_MET" 1 \
     oco3_30537a "$OCO3_30537_L1B" "$OCO3_30537_MET" 1 \
     oco2_58704a "$OCO2_58704_L1B" "$OCO2_58704_MET" 73 \
