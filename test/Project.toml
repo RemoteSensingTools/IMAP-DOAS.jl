@@ -29,7 +29,7 @@ OptimalEstimationRetrievals = {path = "../../OptimalEstimation"}
 
 [compat]
 Aqua = "0.8"
-AtmosphericAbsorption = "0.2.1"
+AtmosphericAbsorption = "0.2.2"
 Documenter = "1"
 ExplicitImports = "1"
 InstrumentOperator = "0.1.4"

@@ -21,7 +21,7 @@ env:
   # Project.toml, test/Project.toml and docs/Project.toml), so each is checked
   # out beside this repository at the commit the tests were last run against.
   # Move a pin together with the matching [compat] bound.
-  ATMOSPHERIC_ABSORPTION_REF: 30c4458d67dd61581709fadf7f1e092808b84d1c # main, v0.2.1
+  ATMOSPHERIC_ABSORPTION_REF: 6dc7ed41d77bb8e5a0c22d0120e81a8f14f71534 # main, v0.2.2
   OPTIMAL_ESTIMATION_REF: 9453259fe5169f7e5233e42554ff49abab5c7821 # main, v0.1.1
   INSTRUMENT_OPERATOR_REF: a27e72b90809caf7bba73cd8659945ac240e8c3c # main, v0.1.4
 

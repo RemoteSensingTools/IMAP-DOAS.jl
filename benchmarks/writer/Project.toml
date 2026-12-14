@@ -15,5 +15,5 @@ OptimalEstimationRetrievals = {path = "../../../OptimalEstimation"}
 RetrievalIO = {path = "../../lib/RetrievalIO"}
 
 [compat]
-AtmosphericAbsorption = "0.2.1"
+AtmosphericAbsorption = "0.2.2"
 OptimalEstimationRetrievals = "0.1.1"

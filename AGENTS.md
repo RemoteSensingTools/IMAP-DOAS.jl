@@ -11,7 +11,7 @@ This guide is for changing the code. To run a retrieval, start with the [executa
 
 ## Set up a development checkout
 
-Use Julia 1.12 from the package root. This development checkout expects `AtmosphericAbsorption.jl` and `OptimalEstimationRetrievals` (checkout directory `OptimalEstimation`) in sibling directories. `Project.toml` requires AtmosphericAbsorption 0.2.1 and OptimalEstimationRetrievals 0.1.1 or later compatible releases: the batched solver, its affine offset, active bounds and line-search trial designs, and the solar and ABSCO preparation routines all come from those versions, so the code carries no fallback for older checkouts. Native OCO runs and the full test environment also use the sibling `InstrumentOperator.jl` checkout.
+Use Julia 1.12 from the package root. This development checkout expects `AtmosphericAbsorption.jl` and `OptimalEstimationRetrievals` (checkout directory `OptimalEstimation`) in sibling directories. `Project.toml` requires AtmosphericAbsorption 0.2.2 and OptimalEstimationRetrievals 0.1.1 or later compatible releases: the batched solver, its affine offset, active bounds and line-search trial designs, and the solar and ABSCO preparation routines and the reusable spectral stencil batches all come from those versions, so the code carries no fallback for older checkouts. Native OCO runs and the full test environment also use the sibling `InstrumentOperator.jl` checkout.
 
 ```sh
 julia --project=. -e 'using Pkg; Pkg.instantiate()'

@@ -11,7 +11,7 @@ IMAPDOAS = {path = ".."}
 OptimalEstimationRetrievals = {path = "../../OptimalEstimation"}
 
 [compat]
-AtmosphericAbsorption = "0.2.1"
+AtmosphericAbsorption = "0.2.2"
 Documenter = "1"
 DocumenterVitepress = "0.2.7"
 IMAPDOAS = "0.1"
