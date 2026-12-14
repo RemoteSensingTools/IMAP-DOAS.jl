@@ -116,7 +116,65 @@ Base.@propagate_inbounds function Base.getindex(s::UnitShapeSamples,i::Int)
     return one(Float64)
 end
 Base.IndexStyle(::Type{UnitShapeSamples}) = IndexLinear()
-emission_table(samples,::Type{T}) where T = first(samples),scene_vector(T,last(samples))
+emission_table(samples,::Type{T},scratch) where T = first(samples),scene_vector(T,last(samples))
+emission_table(samples::Tuple{AbstractVector,UnitShapeSamples},::Type{T},scratch) where T =
+    first(samples),unit_shape(scratch,length(last(samples)),T)
+# A flat shape samples the fine grid itself (`shape_samples`), so its centered grid is `λc`.
+emission_grid(samples,λ,λc,interpolation_grid,name) = interpolation_grid(first(samples),name)
+function emission_grid(samples::Tuple{AbstractVector,UnitShapeSamples},λ,λc,interpolation_grid,name)
+    first(samples) === λ || throw(ArgumentError("unit SIF-shape samples must sample the fine wavelength grid"))
+    return checked_interpolation_grid(λc,name)
+end
+
+"""
+How an observation supplies its fine wavelength grid (`wavelength_nm`, the
+ILS grid): `SoundingGrid()`, a grid of each sounding's own, or
+`FootprintGrid()`, one vector that every sounding of a footprint shares
+(native OCO input). Absorption and solar grids stay per sounding either way.
+
+An observation that declares `FootprintGrid` promises that
+`grid(g, :wavelength_nm)` returns the same `Vector{Float64}` for every
+sounding that shares it and that nothing writes to that vector: preparation
+slots cache the centered grid by the vector's identity. A fresh vector per
+sounding stays correct but adds one cache entry per sounding for the life of
+the slot (one orbit).
+"""
+abstract type WavelengthGridSharing end
+struct SoundingGrid <: WavelengthGridSharing end
+struct FootprintGrid <: WavelengthGridSharing end
+wavelength_grid_sharing(g) = SoundingGrid()
+
+"""
+    SharedGrids()
+
+Read-only working-precision grids that the scenes of one preparation task
+share: the centered copy of each shared fine wavelength grid, by grid
+identity, center and precision, and the unit samples of a flat SIF shape, by
+length and precision. Scenes keep references to them; nothing may write to
+them. A preparation slot holds them for one orbit, and the identity keys keep
+their fine grids alive as long.
+"""
+struct SharedGrids
+    centered::IdDict{Tuple{Vector{Float64},Float64,DataType},Vector}
+    units::Dict{Tuple{Int,DataType},Vector}
+end
+SharedGrids() = SharedGrids(IdDict{Tuple{Vector{Float64},Float64,DataType},Vector}(),Dict{Tuple{Int,DataType},Vector}())
+
+"""
+    centered_wavelength(scratch, g, λ, center_nm, T)
+
+`T.(λ .- center_nm)`, the fine grid of observation `g` relative to the window
+center in working precision. With a `PreparationScratch` (chunked runs), a
+preparation task computes the grid of a `FootprintGrid` observation once and
+its scenes share that vector.
+"""
+centered_wavelength(::Nothing,g,λ,center_nm,::Type{T}) where T = T.(λ .- center_nm)
+centered_fine_grid(::SoundingGrid,grids,λ,center_nm,::Type{T}) where T = T.(λ .- center_nm)
+centered_fine_grid(::FootprintGrid,grids,λ::Vector{Float64},center_nm,::Type{T}) where T =
+    get!(() -> T.(λ .- center_nm),grids.centered,(λ,Float64(center_nm),T))::Vector{T}
+
+"""`n` unit SIF-shape samples in precision `T`; the scenes of one preparation task share one vector."""
+unit_shape(::Nothing,n,::Type{T}) where T = scene_vector(T,UnitShapeSamples(n))
 tabulated_shape(shape) = false
 tabulated_shape(::TabulatedShape) = true
 
@@ -397,10 +455,11 @@ function read_window(g,w,states,::Type{T},sources; frame=0, footprint=0, soundin
     # Interpolation grids must stay strictly increasing in the working
     # precision, where a repeated node would have no slope.
     interpolation_grid(x,name) = checked_interpolation_grid(centered(x),name)
+    λc = centered_wavelength(sources.scratch,g,λ,ref,T)
     # File-backed scenes and the typed interface agree on unit amplitude at
     # the reporting wavelength. A typed table keeps its own telluric-frame grid.
     samples = shape_samples(w.sif_shape,λ,g)
-    emission_wl,emission = emission_table(samples,T)
+    emission_wl,emission = emission_table(samples,T,sources.scratch)
     length(emission)==length(emission_wl) && all(isfinite,emission) || throw(ArgumentError("invalid sif_shape samples"))
     if w.fit_space isa LogRadianceSpace && w.emission isa ApparentSIF
         all(isone,emission) || throw(ArgumentError("$(w.id) log_radiance requires a flat unit sif_shape"))
@@ -465,10 +524,10 @@ function read_window(g,w,states,::Type{T},sources; frame=0, footprint=0, soundin
     radiance_scale = Float64(quantity(g,:radiance_scale_photons,NaN))::Float64
     return (; window=w, states, transport, interpolant=sources.interpolant, center_nm=ref,
               pixel, detector_ids, detector_nm=d[sel], flag, spike, native_band, radiance_scale,
-              λ=centered(λ), detector_offset_nm=centered(d[sel]),
+              λ=λc, detector_offset_nm=centered(d[sel]),
               solar_wavelength_nm=centered_solar_wl, solar,
               absorption_wavelength_nm=interpolation_grid(abs_wl,"$(w.id) absorption wavelength grid"),
-              emission_shape=emission, emission_wavelength_nm=interpolation_grid(emission_wl,"$(w.id) emission shape grid"),
+              emission_shape=emission, emission_wavelength_nm=emission_grid(samples,λ,λc,interpolation_grid,"$(w.id) emission shape grid"),
               response=R, y, noise, pressure_hpa=pressure, dry_air_column_molec_cm2=dry, vmr, priors, archived_layers,
               h2o_anchor_kg_m2=Float64(quantity(g,:h2o_anchor_kg_m2,1)),
               surface_pressure_hpa=surface_pressure, surface_optical_depth,

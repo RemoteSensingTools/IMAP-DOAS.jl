@@ -226,7 +226,10 @@ buffers for the Float64 accumulation of the thermodynamic corner weights
 (`AbscoCornerWorkspace`), the wavenumbers of the absorption grid and the
 nodes of the computed solar grid. The prepared sounding owns its compact weights
 and stencils. The queue can therefore reuse the scratch while that sounding
-waits for fitting or for the product writer. The table values and weights
+waits for fitting or for the product writer. The slot also keeps read-only
+grids its soundings share (`SharedGrids`): the working-precision fine grid
+of each footprint and window, centered on the window, which a flat SIF shape
+also samples, and the unit samples of that shape. The table values and weights
 transferred to the GPU retain the run precision.
 
 The matched 12-granule FP32 test on one L40S and four warm Julia workers

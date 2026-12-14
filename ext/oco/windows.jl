@@ -241,8 +241,11 @@ native_input_entries(g::NativeWindowInput) = Iterators.flatten((
     ("prior_vmr_origin/"*k=>v for (k,v) in g.origins),g.priors))
 Base.iterate(g::NativeWindowInput,state...) = iterate(native_input_entries(g),state...)
 Base.length(g::NativeWindowInput) = count(!isnothing,values(g.fields)) + length(g.vmr) + length(g.broadeners) + length(g.origins) + length(g.priors)
-# The stored vector itself: the detector grids are shared by every sounding of a footprint.
+# The stored vector itself: `wavelength_nm` and `detector_nm` are shared by every sounding
+# of a footprint and are only read. Preparation slots key the centered fine grid by this vector's
+# identity (`FootprintGrid`), so writing to it would leave later scenes a stale grid.
 I.grid(g::NativeWindowInput,key::Symbol; min_length=2) = I.checked_grid(I.sample(g,key)::Vector{Float64},key,min_length)
+I.wavelength_grid_sharing(::NativeWindowInput) = I.FootprintGrid()
 # Native OCO input carries no `optical_depth_quadratic`, so the layer
 # curvature of its deferred reflector windows is zero and stays unstored.
 function I.deferred_curvature(::Type{T},g::NativeWindowInput,gases,samples,layers,met) where T

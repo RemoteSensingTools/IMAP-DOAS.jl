@@ -497,6 +497,16 @@ same_bits(a::AbstractDict,b::AbstractDict) =
         fill!(reused.scratch.wavenumbers_cm1,NaN)
         fill!(reused.scratch.solar_grid_nm,NaN)
         @test all(same_bits.(fresh,reprepared))
+        # The scenes of one footprint share one centered fine grid, also their flat SIF shape's grid, and one unit shape
+        # (inputs run frame by frame over footprints 1-4: scenes 1 and 5 are footprint 1, scene 2 is footprint 2).
+        window(s) = only(only(s.groups))
+        a, b = window(reprepared[1]), window(reprepared[5])
+        @test a.λ === b.λ === a.emission_wavelength_nm && a.emission_shape === b.emission_shape && window(reprepared[2]).λ !== a.λ
+        # A shared grid belongs to one fine grid, window center and precision.
+        grids, fine = I.SharedGrids(), [757.0,758.0]
+        @test I.centered_fine_grid(I.FootprintGrid(),grids,fine,757.5,Float32) == [-0.5f0,0.5f0] &&
+              I.centered_fine_grid(I.FootprintGrid(),grids,fine,757.0,Float32) == [0.0f0,1.0f0] &&
+              I.centered_fine_grid(I.FootprintGrid(),grids,fine,757.0,Float64) isa Vector{Float64}
         # Each worker owns its scratch, and workers prepare soundings concurrently.
         slots = NativeExtension.preparation_slots(sources,2)
         @test allunique(objectid(slot.scratch) for slot in slots)
