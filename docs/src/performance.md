@@ -126,8 +126,8 @@ layer of a fixed gas is a column of its own: the corner reduction
 (`layer_inputs`) took 155 instead of 86 thread-seconds and the stacked
 designs 89 instead of 51 s.
 
-The largest remaining host cost is garbage collection: 35–36% of the wall
-time of one process on orbit 58704a in the tier-2 records at 6ac4f15
+At 6ac4f15 the largest host cost was garbage collection: 35–36% of the wall
+time of one process on orbit 58704a in the tier-2 records
 (30–33% with 12 pinned threads, 31% with four processes). The host
 allocation cuts (native grids read in place, window states resolved once,
 flat SIF shapes and the zero reflector curvature of native input left
@@ -144,12 +144,55 @@ threads the modern recipe processed the orbit at 1,291 slots/s at 6ac4f15
 (median of three repetitions, 1,084–1,295) and at 852 slots/s (846–856) at
 5023898. The 12 granules on four processes ran at 4,131 / 5,080 slots/s
 per repetition at 6ac4f15 (1,853 GB of host allocation) and at 3,935 slots/s
-in one repetition at 5023898 (2,404 GB). When a three-window orbit allocated
-235 GB (e1a7eaf), a third of it was AtmosphericAbsorption spectral
-stencils, one per sounding during preparation and then a padded batch per
-chunk; about a fifth was the wavelength grids of each window (the native
-grid, a copy of it that is no longer made, the centered working-precision
-grid and the wavenumbers), and about a tenth the padded per-chunk spectra.
+in one repetition at 5023898 (2,404 GB).
+
+An allocation study at db61745 (the package source of 6ac4f15; its modern
+recipe still fitted an O₂ scale at 757 nm), with one process of 12 pinned
+threads on the whole orbit, found that a three-window orbit allocated 183 GB
+on the host (3.4 MB and 4,800 allocations per slot) and spent 27–31% of the
+wall time collecting, in about 250 collections: mark 45%, sweep 55% (mostly the walk
+over the pool pages). A sampled allocation profile (`Profile.Allocs`)
+assigned the bytes to:
+
+| Source | Three-window | Modern |
+|---|---:|---:|
+| Spectral stencils, one per sounding, kept with the prepared sounding | 25% | 20% |
+| Padded stencil batch per chunk (fitter) | 19% | 33% |
+| Centered working-precision grids, unit SIF shape (prepared sounding) | 14% | 11% |
+| Padded per-sounding columns per chunk (fitter) | 9% | 7% |
+| Doppler-shifted absorption grid of the native input | 5% | 4% |
+| Solar samples, corner weights, metadata and the rest | 27% | 26% |
+
+About 1,400–2,100 prepared soundings wait for fitting or writing at any time,
+1.4–2 MB each; the sampled live heap had a median of 4.5 GB. Per-task chunk staging
+(above) and the shared footprint grids (see [Solar and absorption
+preparation](#Solar-and-absorption-preparation)) cut the three-window
+allocation to 112 GB (2.1 MB per slot) and the collection time from 12.8 to
+9.2 s, or from 0.31 to 0.25 of the wall in one process. Measured on granule
+58704a with the three-window recipe, in interleaved repetitions:
+
+| Run (slots/s per repetition) | Before | After |
+|---|---:|---:|
+| Chunk staging vs db61745, one process | 1,297 / 1,320 / 1,327 | 1,405 / 1,431 / 1,429 |
+| Chunk staging vs db61745, four processes | 4,119 / 4,376 / 4,340 | 4,399 / 4,592 / 4,644 |
+| Shared grids vs chunk staging, one process | 1,432 / 1,432 / 1,420 | 1,454 / 1,456 / 1,469 |
+| Shared grids vs chunk staging, four processes | 4,555 / 4,577 / 4,606 / 4,598 | 4,672 / 4,648 / 4,674 / 4,709 |
+
+Chunk staging gained 8% with one process and 6% with four, the shared grids
+another 2%. (The first one-process repetition of the second pair overlapped
+other test runs; it is replaced by a fourth repetition, which was also run
+with four processes.) Products of 1,024
+slots of both recipes were identical in every variable.
+
+Disabling collection during a run of 8,000 slots raised one process by 20–25%
+over db61745, which bounds what removing allocations could gain. Device
+arrays are freed only when the collector finalizes them, so four processes
+without collection ran out of GPU memory. Concurrent sweeping
+(`--gcthreads=12,1`) did not change the collection time or the throughput. A
+shorter chunk queue (4 or 2 instead of 8 chunks) lowered the waiting
+soundings to about 1,400 and the live heap by 20% but not the collection
+time, and it starved the fitters: 13% slower with one process, 5% with four.
+
 With four processes, each process is about 20% slower than alone. The GPU
 solves take longer when four processes share the device. The four processes
 together still reach about three times the rate of one.
