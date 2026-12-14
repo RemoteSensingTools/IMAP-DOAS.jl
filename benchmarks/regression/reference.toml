@@ -1,2 +1,90 @@
 # Recorded reference of the GPU regression benchmarks (docs/src/regression.md).
 # Written by `orbit.jl --record` and `throughput.jl --record`; products are identified by SHA-256.
+[granules]
+date = "2026-12-13T16:01:51.244"
+gc_fraction = 0.313
+host_alloc_GB = 1853.4
+machine = "Intel(R) Xeon(R) Platinum 8462Y+, Julia 1.12.6; NVIDIA L40S, CUDA runtime 13.2.0, driver 13.5.0"
+processes = 4
+repetitions_slots_per_s = [4131.1, 5079.9]
+revision = "6ac4f15fd6"
+slots = 540480
+slots_per_s = 5079.9
+threads = 12
+timing_tolerance = 0.15
+
+    [granules.stages]
+    batch_design = 528.8
+    batch_inputs = 18.7
+    batch_results = 82.3
+    batch_screen = 1.3
+    batch_solve = 465.7
+    instrument_response = 0.7
+    layer_inputs = 776.3
+    load_sources = 3.8
+    native_input = 99.4
+    prepare_scene = 1566.7
+    provenance = 16.3
+    retrieval = 0.0
+    solar_spectrum = 139.3
+    write_sounding = 24.0
+
+[orbit.modern]
+gc_fraction = 0.354
+host_alloc_GB = 200.1
+product = "~/data/imap-doas/cand/references/orbit-modern-15b9489a248b.nc"
+sha256 = "15b9489a248b93d6a6ab460984328845a33fe68a49e4053c9be8a3934fc4032e"
+slots = 53616
+slots_per_s = 1381.2
+wall_s = 38.819
+
+    [orbit.modern.stages]
+    batch_design = 49.0
+    batch_inputs = 2.1
+    batch_results = 7.2
+    batch_screen = 6.7
+    batch_solve = 32.2
+    instrument_response = 0.1
+    layer_inputs = 134.4
+    load_sources = 0.3
+    native_input = 8.7
+    potassium_quick = 2.1
+    prepare_scene = 211.7
+    provenance = 2.6
+    retrieval = 0.0
+    solar_spectrum = 13.3
+    write_sounding = 2.2
+
+[orbit.three_window]
+gc_fraction = 0.362
+host_alloc_GB = 183.9
+product = "~/data/imap-doas/cand/references/orbit-three_window-44b7d4cf53cf.nc"
+sha256 = "44b7d4cf53cff250a563da00f3c5d84db22f3c1523a8a6aa8dfe53d42669a8b3"
+slots = 53616
+slots_per_s = 1705.3
+wall_s = 31.441
+
+    [orbit.three_window.stages]
+    batch_design = 47.4
+    batch_inputs = 2.2
+    batch_results = 7.0
+    batch_screen = 0.1
+    batch_solve = 16.9
+    instrument_response = 0.2
+    layer_inputs = 78.6
+    load_sources = 0.3
+    native_input = 8.9
+    potassium_quick = 2.3
+    prepare_scene = 156.4
+    provenance = 2.5
+    retrieval = 0.0
+    solar_spectrum = 13.3
+    write_sounding = 2.1
+
+[orbit_recorded]
+allocation_tolerance = 0.05
+date = "2026-12-13T15:47:39.725"
+l1b = "~/data/imap-doas/inputs/58704a/l1b.h5"
+machine = "Intel(R) Xeon(R) Platinum 8462Y+, Julia 1.12.6, 16 Julia threads; NVIDIA L40S, CUDA runtime 13.2.0, driver 13.5.0"
+revision = "6ac4f15fd6"
+timing_tolerance = 0.15

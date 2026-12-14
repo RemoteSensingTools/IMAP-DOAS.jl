@@ -67,7 +67,8 @@ a run with the deterministic `cuda_footprint` convolution.
   of being appended.
 
 All runs below used the three-window recipe of the throughput sections above
-(757 nm, 771 nm and capped far-red, fixed O₂), Float32, `cuda_footprint`,
+(757 nm, 771 nm and capped far-red windows, each fitting an O₂ scale;
+`examples/oco2/native/three_window_recipe.toml`), Float32, `cuda_footprint`,
 batches of 128, eight preparation workers, one BLAS thread, 12 pinned cores
 per process and the scalar CDF-5 product. Each process was warmed before
 timing. The documented 12-granule test processed the same 12 JJA granules
@@ -121,13 +122,30 @@ layer of a fixed gas is a column of its own: the corner reduction
 (`layer_inputs`) took 155 instead of 86 thread-seconds and the stacked
 designs 89 instead of 51 s.
 
-The largest remaining host cost is garbage collection: 31–40% of the wall
-time. A recipe3 orbit allocates 235 GB on the host, or 4.4 MB per slot. A
-third of it is AtmosphericAbsorption spectral stencils: one per sounding
-during preparation, then a padded batch per chunk. The wavelength grids of
-each window (the native grid, its copy, the centered working-precision grid
-and the wavenumbers) account for about a fifth. The padded per-chunk spectra
-account for about a tenth.
+The largest remaining host cost is garbage collection: 35–36% of the wall
+time of one process on orbit 58704a in the tier-2 records at 6ac4f15
+(30–33% with 12 pinned threads, 31% with four processes). The host
+allocation cuts (native grids read in place, window states resolved once,
+flat SIF shapes and the zero reflector curvature of native input left
+unstored, and a preparation scratch per worker) lowered the host allocation
+of one orbit with the three-window recipe, which the 757 nm change of the
+modern recipe leaves untouched, from 236.4 GB at 5023898 (12 pinned
+threads) to 183.9 GB (3.4 MB per slot) in the tier-2 record of the
+[regression benchmarks](regression.md) at 6ac4f15 (16 threads); host
+allocation barely depends on the thread count. With 12 pinned threads at
+both revisions the modern recipe fell from 361.0 to 199.9 GB. That drop
+combines the cuts with the 757 nm window, which at 5023898 still fitted an
+O₂ scale and now holds O₂ at its Met column. With 12 pinned
+threads the modern recipe processed the orbit at 1,291 slots/s at 6ac4f15
+(median of three repetitions, 1,084–1,295) and at 852 slots/s (846–856) at
+5023898. The 12 granules on four processes ran at 4,131 / 5,080 slots/s
+per repetition at 6ac4f15 (1,853 GB of host allocation) and at 3,935 slots/s
+in one repetition at 5023898 (2,404 GB). When a three-window orbit allocated
+235 GB (e1a7eaf), a third of it was AtmosphericAbsorption spectral
+stencils, one per sounding during preparation and then a padded batch per
+chunk; about a fifth was the wavelength grids of each window (the native
+grid, a copy of it that is no longer made, the centered working-precision
+grid and the wavenumbers), and about a tenth the padded per-chunk spectra.
 With four processes, each process is about 20% slower than alone. The GPU
 solves take longer when four processes share the device. The four processes
 together still reach about three times the rate of one.

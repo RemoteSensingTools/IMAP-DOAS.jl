@@ -162,6 +162,17 @@ hash and numbers into `reference.toml`; commit the file with a message that
 says why the numbers moved. A recorded product that is missing or changed is
 reported and replaced when recording, and stops a plain run before it starts.
 
+Recorded numbers (L40S, Xeon Platinum 8462Y+, revision 6ac4f15 in `reference.toml`):
+
+| Run | slots/s | Host allocation | GC fraction |
+|---|---:|---:|---:|
+| Three-window recipe, orbit 58704a, one process, 16 threads | 1,705 | 183.9 GB | 0.36 |
+| Modern recipe, orbit 58704a, one process, 16 threads | 1,381 | 200.1 GB | 0.35 |
+| Three-window recipe, 12 JJA granules, four processes | 5,080 | 1,853 GB (four processes) | 0.31 |
+
+These are the faster of two repetitions; the first gave 972, 924 and 4,131
+slots/s.
+
 ## Float32 on the device
 
 A Float32 run computes in Float32 on the device: every kernel that the GPU
