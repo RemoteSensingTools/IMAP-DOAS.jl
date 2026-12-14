@@ -42,7 +42,14 @@ This table is the map of the source: every file appears once, in the step of a s
 
 A [window](src/recipes.md) defines a spectral interval, an optical path, and its fitted parameters. State IDs shared by different windows tie those parameters together in a joint fit. A run supplies observations and a compute backend. The [scene contract](scene.md) specifies the observation fields and their units.
 
-The native OCO reader matches spectra and meteorology by sounding ID and exposes observed windows through the same field access used for prepared or in-memory scenes. Follow [window preparation](../src/model/prepare_window.jl) to see where the instrument response, grids, and priors enter.
+The native OCO reader matches spectra and meteorology by sounding ID and exposes observed windows through the same field access used for prepared or in-memory scenes. Start in [`read_window`](../src/model/prepare_window.jl) and follow the physical quantity you want to check.
+
+| Quantity | Where it enters |
+|---|---|
+| Detector pixels, radiance and uncertainty | `detector_selection` selects the channels. `detector_measurements` applies that selection to the response, measurement and noise. |
+| Absorption and reflecting pressure | `prepare_window_optics` builds the gas inputs. `prepare_layer_columns` separates fixed and fitted absorption and handles the optional extra dry O₂ path. |
+| Emission and light path | `emission_samples` checks the spectral shape. `prepare_geometry` keeps the solar and viewing air masses separate and computes Doppler factors. |
+| Gas profiles and priors | `prepare_gas_profiles` reads the dry-air column and mole fractions used to resolve priors and report columns. |
 
 [Cross-section evaluation](../src/spectroscopy/cross_sections.jl) asks AtmosphericAbsorption for cross sections at each layer pressure, temperature, and broadener abundance. It maps the provider's increasing wavenumber axis back to increasing vacuum wavelength. For each layer and species, cross section times molecular column (`gas_column` in [providers.jl](../src/model/providers.jl): dry-air column × dry-air mole fraction, molecules cm⁻²) gives the dimensionless vertical optical depth. The "broadener" of an ABSCO lookup is the wet H₂O mole fraction of the layer (`atm.water_wet` in [windows.jl](../ext/oco/windows.jl)), as the tables are indexed. [Window optics](../src/spectroscopy/window_optics.jl) prepares the layers used in each window. Fixed absorbers contribute to the background, and fitted gas states multiply the depths of their assigned layers or profile modes. The incident and viewing air masses enter later.
 
@@ -107,7 +114,7 @@ To add a state, start with its physical units, prior coordinate, and derivative.
 
 The decisions in the table below are selected by the type of a component, not by a flag or a label. Each has one generic function whose methods sit next to each other, so reading that function shows every option. Labels (TOML strings, product attributes) are converted at the file boundary only.
 
-The remaining exceptions that are not `isa` tests are listed here by kind, so that none is mistaken for the pattern to copy. The `isa` tests that remain are listed file by file under [Remaining isa tests](#remaining-isa-tests). Convert one of these when you change the code around it.
+The remaining exceptions that are not `isa` tests are listed here by kind, so that none is mistaken for the pattern to copy. The `isa` tests that remain are listed file by file under [Remaining isa tests](#Remaining-isa-tests). Convert one of these when you change the code around it.
 
 - Outcome labels that are data, not choices: the Symbol status of a fit (`:converged`, …) and of the fitted potassium screen (`:candidate`, `:spike_ambiguous`, `:insufficient_support`, `:fit_failed`, `:not_detected`) in [potassium_detection.jl](../src/retrieval/potassium_detection.jl) and [screened_fit.jl](../src/retrieval/screened_fit.jl). They are public results (tests and products compare them), and the code ranks and compares them rather than dispatching on them.
 - The scene tag `oco_atmosphere = "oco_v42_4"`, read by `is_archived_oco_atmosphere` ([prepare_window.jl](../src/model/prepare_window.jl)). Its Bool result travels as `archived` through `depth_inputs`, `layer_depth` and `float32_layer_depth` ([layer_optical_depth.jl](../src/spectroscopy/layer_optical_depth.jl)) and `layer_sum_inputs` ([batched_layer_optics.jl](../src/spectroscopy/batched_layer_optics.jl)), where it selects the archived signed-column arithmetic. Replacing it with the `ArchivedOCOAtmosphere` type means changing those signatures together.

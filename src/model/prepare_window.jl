@@ -318,6 +318,149 @@ function add_virtual_layer_depth!(depth::AbstractMatrix,layer::EffectiveOxygenLa
 end
 add_virtual_layer_depth!(sums::DeferredLayerSums,layer,abs_wl,met,g,w,sources,::Type{T}) where T = sums
 
+
+"""Select detector centers in vacuum nm, preserving explicit pixel IDs for fixed maps."""
+function detector_selection(g,w,λ)
+    marker = quantity(g,:fixed_detector_pixels,false)
+    marker isa Integer && marker in (0,1) || throw(ArgumentError("fixed_detector_pixels must be Boolean or 0/1"))
+    d = grid(g,:detector_nm; min_length=Bool(marker) ? 1 : 2)
+    mapped = optional(g,:detector_pixel,nothing)
+    Bool(marker) && isnothing(mapped) && throw(ArgumentError("fixed detector selection requires detector_pixel"))
+    if Bool(marker) || (w.fit_space isa LogRadianceSpace && !isnothing(mapped))
+        mapped isa AbstractVector{<:Integer} && length(mapped) == length(d) &&
+            first(mapped) > 0 && all(i -> mapped[i-1] < mapped[i],2:length(mapped)) ||
+            throw(ArgumentError("$(w.id) detector_pixel must be positive and strictly increasing, one ID per detector"))
+    end
+    sel = if Bool(marker)
+        first(d) <= w.range_nm[2] && w.range_nm[1] <= last(d) ||
+            throw(ArgumentError("fixed pixels for $(w.id) do not overlap the nominal wavelength interval"))
+        first(λ) <= first(d) && last(d) <= last(λ) ||
+            throw(ArgumentError("fine wavelength grid does not cover fixed detector centers"))
+        if w.instrument isa MeasuredResponse && has_sample(g,:ils_delta_nm)
+            delta = sample(g,:ils_delta_nm)
+            size(delta,2) == length(d) || throw(DimensionMismatch("ILS offsets must match the fixed detectors"))
+            widths = max.(abs.(delta[1,:]),abs.(delta[end,:]))
+            check_spectral_support(λ,(minimum(d.-widths),maximum(d.+widths)),"measured ILS")
+        end
+        eachindex(d)
+    else
+        findall(x->w.range_nm[1]<=x<=w.range_nm[2],d)
+    end
+    isempty(sel) && throw(ArgumentError("windows.$(w.id).range_nm contains no detectors"))
+    return d, mapped, sel, Bool(marker)
+end
+
+"""Apply the same detector selection to the instrument response, radiance and noise."""
+function detector_measurements(g,w,λ,d,sel,::Type{T},measure) where T
+    R = measure(:instrument_response) do
+        if g isa AbstractDict && length(sel) == length(d)
+            cached = optional(g,:response,nothing)
+            if cached isa CachedNativeResponse && eltype(cached.matrix) === T
+                size(cached.matrix) == (length(d),length(λ)) ||
+                    throw(DimensionMismatch("response must be detector × wavelength"))
+                return cached
+            end
+        end
+        matrix = instrument_response(w.instrument,g,λ,d,T)
+        return length(sel)==length(d) ? matrix : matrix[sel,:]
+    end
+    y = bycolumn(sample(g,:radiance),length(d),T)[sel,:]
+    noise = bycolumn(sample(g,:noise_sigma),length(d),T)[sel,:]
+    size(y)==size(noise) || throw(DimensionMismatch("radiance and noise_sigma differ"))
+    b = size(y,2)
+    return R, y, noise, b
+end
+
+"""Assemble fixed and fitted optical depths and the layers cut by a reflecting boundary.
+The optional dry O₂ extension affects the reflector path only. A surface source
+uses the physical atmospheric column before adding that extension."""
+function prepare_layer_columns(g,w,states,::Type{T},sources,optics,abs_wl,pressure,
+                               sounding_id,frame,footprint) where T
+    (; gases, τ, archived_layers, archived_gases, subcolumns, deferred, inputs) = optics
+    measure = sources.measure
+    pstate = findfirst(s->s.kind isa ReflectorPressure,states)
+    !isnothing(pstate) && is_archived_oco_atmosphere(g) &&
+        throw(ArgumentError("oco_v42_4 atmosphere is incompatible with a fitted reflecting boundary"))
+    reflector_kind = isnothing(pstate) ? nothing : states[pstate].kind
+    surface_pressure = Float64(quantity(g,:surface_pressure_hpa,NaN))
+    # A virtual layer below the Met surface is validated before the layers are assembled.
+    virtual = isnothing(pstate) ? nothing :
+        virtual_reflector_layer(reflector_kind,states[pstate],g,surface_pressure,abs_wl,w,sources,T)
+    virtual_layers = virtual_layer_count(virtual)
+    fixed,coefficients,reflector_layer_depth,reflector_layer_curvature,reflector_edges_hpa = if deferred
+        layers, edges, curvature = deferred_reflector(T,g,w,reflector_kind,pressure,virtual,length(abs_wl))
+        sums = measure(() -> deferred_layer_sums(T,w,states,gases,inputs,archived_layers,archived_gases,pressure,abs_wl,
+                                                 sources.absco_interpolation;reflector=layers,sounding_id,frame,footprint,
+                                                 sources.scratch),:layer_inputs)
+        sums,sums,deferred_reflector_depth(layers,sums,T,length(abs_wl)),curvature,edges
+    else
+        assemble_layer_depth(T,g,w,states,gases,τ,subcolumns,archived_layers,archived_gases,pressure,abs_wl,pstate;
+                             virtual_layers)
+    end
+    surface_optical_depth = nothing
+    if !isnothing(virtual)
+        surface_line = !isnothing(w.potassium) && w.potassium.plane isa SurfaceSIF
+        if w.emission isa SurfaceSIF || surface_line
+            # A source at ground level sees the full physical Met column on
+            # the viewing path, even when the fitted O₂ reflector is elsewhere.
+            surface_optical_depth = surface_column(fixed,reflector_layer_depth,1:length(pressure))
+        end
+        # The extra layer extends only the O₂ path. Any fixed H₂O stays in
+        # the physical layers assembled above. Its column was left zero
+        # there, and its curvature stays zero.
+        add_virtual_layer_depth!(reflector_layer_depth,virtual,abs_wl,length(pressure),g,w,sources,T)
+        reflector_edges_hpa = [reflector_edges_hpa; T(virtual.bottom_hpa)]
+    end
+    return (; fixed, coefficients, reflector_layer_depth, reflector_layer_curvature,
+              reflector_edges_hpa, surface_pressure, surface_optical_depth)
+end
+
+"""Sample the emission shape and check its normalization at the reporting wavelength."""
+function emission_samples(g,w,λ,::Type{T},sources) where T
+    # File-backed scenes and the typed interface agree on unit amplitude at
+    # the reporting wavelength. A typed table keeps its own telluric-frame grid.
+    samples = shape_samples(w.sif_shape,λ,g)
+    emission_wl,emission = emission_table(samples,T,sources.scratch)
+    length(emission)==length(emission_wl) && all(isfinite,emission) || throw(ArgumentError("invalid sif_shape samples"))
+    if w.fit_space isa LogRadianceSpace && w.emission isa ApparentSIF
+        all(isone,emission) || throw(ArgumentError("$(w.id) log_radiance requires a flat unit sif_shape"))
+    elseif isnothing(w.sif_shape) && has_sample(g,:sif_shape) && fits_emission(w.emission)
+        r = quantity(g,:sif_reference_nm,NaN)
+        r ≈ w.reference_nm || throw(ArgumentError("sif_reference_nm must equal windows.$(w.id).reference_nm"))
+    end
+    # Typed tables and scene-file samples obey one rule: unit amplitude at the
+    # recipe reporting wavelength under the recipe's interpolation scheme.
+    check_shape_normalization(w.emission,samples...,w,sources.interpolant)
+    return samples, emission_wl, emission
+end
+
+"""Validate each light path and compute the two Doppler factors in Float64."""
+function prepare_geometry(g,w,b,::Type{T}) where T
+    sun = per_sounding(quantity(g,:incident_airmass, 1), b, T)
+    view = view_airmass(w.path, g, b, T)
+    all(>=(0),sun) && all(>=(0),view) || throw(ArgumentError("negative optical path air mass"))
+    all(>(0),sun .+ view) || throw(ArgumentError("total optical air mass must be positive"))
+    # Compute the translation in double precision before converting centered wavelengths.
+    tel, solar_to_instrument = prepared_doppler_factors(g,b)
+    all(>(0),tel) && all(>(0),solar_to_instrument) || throw(ArgumentError("nonpositive Doppler factor"))
+    return sun, view, tel, solar_to_instrument
+end
+
+"""Read the dry-air layer columns and gas mole fractions needed for column diagnostics."""
+function prepare_gas_profiles(g,gases,pressure)
+    dry = scene_vector(Float64,optional(g,:dry_air_column,Float64[]))
+    vmr = Dict{String,Vector{Float64}}(gas=>scene_vector(Float64,prepared_vmr(g,gas)) for gas in gases if has_prepared_vmr(g,gas))
+    if !isempty(vmr)
+        length(dry) == length(pressure) && all(isfinite,dry) && sum(dry)>0 ||
+            throw(ArgumentError("dry_air_column must give finite layer columns with positive total"))
+        (is_archived_oco_atmosphere(g) || all(>=(0),dry)) ||
+            throw(ArgumentError("negative dry-air layer weights require oco_atmosphere = \"oco_v42_4\""))
+        all(v -> length(v)==length(dry) && all(x -> isfinite(x) && x >= 0, v),values(vmr)) ||
+            throw(ArgumentError("prior_vmr must contain finite mole fractions by layer"))
+    end
+    return dry, vmr
+end
+
 """
     read_window(observation, window, states, T, sources; frame, footprint, sounding_id, is_fire)
 
@@ -365,128 +508,30 @@ is absolute:
 """
 function read_window(g,w,states,::Type{T},sources; frame=0, footprint=0, sounding_id=0, is_fire=false) where T
     λ = grid(g,:wavelength_nm)
-    marker = quantity(g,:fixed_detector_pixels,false)
-    marker isa Integer && marker in (0,1) || throw(ArgumentError("fixed_detector_pixels must be Boolean or 0/1"))
-    d = grid(g,:detector_nm; min_length=Bool(marker) ? 1 : 2)
-    mapped = optional(g,:detector_pixel,nothing)
-    Bool(marker) && isnothing(mapped) && throw(ArgumentError("fixed detector selection requires detector_pixel"))
-    if Bool(marker) || (w.fit_space isa LogRadianceSpace && !isnothing(mapped))
-        mapped isa AbstractVector{<:Integer} && length(mapped) == length(d) &&
-            first(mapped) > 0 && all(i -> mapped[i-1] < mapped[i],2:length(mapped)) ||
-            throw(ArgumentError("$(w.id) detector_pixel must be positive and strictly increasing, one ID per detector"))
-    end
-    sel = if Bool(marker)
-        first(d) <= w.range_nm[2] && w.range_nm[1] <= last(d) ||
-            throw(ArgumentError("fixed pixels for $(w.id) do not overlap the nominal wavelength interval"))
-        first(λ) <= first(d) && last(d) <= last(λ) ||
-            throw(ArgumentError("fine wavelength grid does not cover fixed detector centers"))
-        if w.instrument isa MeasuredResponse && has_sample(g,:ils_delta_nm)
-            delta = sample(g,:ils_delta_nm)
-            size(delta,2) == length(d) || throw(DimensionMismatch("ILS offsets must match the fixed detectors"))
-            widths = max.(abs.(delta[1,:]),abs.(delta[end,:]))
-            check_spectral_support(λ,(minimum(d.-widths),maximum(d.+widths)),"measured ILS")
-        end
-        eachindex(d)
-    else
-        findall(x->w.range_nm[1]<=x<=w.range_nm[2],d)
-    end
-    isempty(sel) && throw(ArgumentError("windows.$(w.id).range_nm contains no detectors"))
+    d, mapped, sel, fixed_pixels = detector_selection(g,w,λ)
     measure = sources.measure
-    R = measure(:instrument_response) do
-        if g isa AbstractDict && length(sel) == length(d)
-            cached = optional(g,:response,nothing)
-            if cached isa CachedNativeResponse && eltype(cached.matrix) === T
-                size(cached.matrix) == (length(d),length(λ)) ||
-                    throw(DimensionMismatch("response must be detector × wavelength"))
-                return cached
-            end
-        end
-        matrix = instrument_response(w.instrument,g,λ,d,T)
-        return length(sel)==length(d) ? matrix : matrix[sel,:]
-    end
-    y = bycolumn(sample(g,:radiance),length(d),T)[sel,:]
-    noise = bycolumn(sample(g,:noise_sigma),length(d),T)[sel,:]
-    size(y)==size(noise) || throw(DimensionMismatch("radiance and noise_sigma differ"))
-    b = size(y,2)
+    R, y, noise, b = detector_measurements(g,w,λ,d,sel,T,measure)
     abs_wl = has_sample(g,:absorption_wavelength_nm) ? grid(g,:absorption_wavelength_nm) : λ
     pressure = scene_vector(Float64,optional(g,:pressure_hpa,Float64[]))
     all(x -> isfinite(x) && x > 0, pressure) || throw(ArgumentError("pressure_hpa must contain positive finite layer pressures"))
-    (; gases, τ, archived_layers, archived_gases, subcolumns, deferred, inputs) =
-        prepare_window_optics(T,g,w,states,sources,abs_wl,pressure,b)
+    optics = prepare_window_optics(T,g,w,states,sources,abs_wl,pressure,b)
+    (; gases, τ, archived_layers) = optics
     transport = prepare_window_transport(sources.radiative_transfer,g,w,
         (; states, wavelength_nm=λ, absorption_wavelength_nm=abs_wl, pressure_hpa=pressure,
            optical_depth=τ, precision=T, backend=sources.backend, soundings=b,
            frame, footprint, sounding_id, is_fire))
-    pstate = findfirst(s->s.kind isa ReflectorPressure,states)
-    !isnothing(pstate) && is_archived_oco_atmosphere(g) &&
-        throw(ArgumentError("oco_v42_4 atmosphere is incompatible with a fitted reflecting boundary"))
-    reflector_kind = isnothing(pstate) ? nothing : states[pstate].kind
-    surface_pressure = Float64(quantity(g,:surface_pressure_hpa,NaN))
-    # A virtual layer below the Met surface is validated before the layers are assembled.
-    virtual = isnothing(pstate) ? nothing :
-        virtual_reflector_layer(reflector_kind,states[pstate],g,surface_pressure,abs_wl,w,sources,T)
-    virtual_layers = virtual_layer_count(virtual)
-    fixed,coefficients,reflector_layer_depth,reflector_layer_curvature,reflector_edges_hpa = if deferred
-        layers, edges, curvature = deferred_reflector(T,g,w,reflector_kind,pressure,virtual,length(abs_wl))
-        sums = measure(() -> deferred_layer_sums(T,w,states,gases,inputs,archived_layers,archived_gases,pressure,abs_wl,
-                                                 sources.absco_interpolation;reflector=layers,sounding_id,frame,footprint,
-                                                 sources.scratch),:layer_inputs)
-        sums,sums,deferred_reflector_depth(layers,sums,T,length(abs_wl)),curvature,edges
-    else
-        assemble_layer_depth(T,g,w,states,gases,τ,subcolumns,archived_layers,archived_gases,pressure,abs_wl,pstate;
-                             virtual_layers)
-    end
-    surface_optical_depth = nothing
-    if !isnothing(virtual)
-        surface_line = !isnothing(w.potassium) && w.potassium.plane isa SurfaceSIF
-        if w.emission isa SurfaceSIF || surface_line
-            # A source at ground level sees the full physical Met column on
-            # the viewing path, even when the fitted O₂ reflector is elsewhere.
-            surface_optical_depth = surface_column(fixed,reflector_layer_depth,1:length(pressure))
-        end
-        # The extra layer extends only the O₂ path. Any fixed H₂O stays in
-        # the physical layers assembled above. Its column was left zero
-        # there, and its curvature stays zero.
-        add_virtual_layer_depth!(reflector_layer_depth,virtual,abs_wl,length(pressure),g,w,sources,T)
-        reflector_edges_hpa = [reflector_edges_hpa; T(virtual.bottom_hpa)]
-    end
+    (; fixed, coefficients, reflector_layer_depth, reflector_layer_curvature,
+       reflector_edges_hpa, surface_pressure, surface_optical_depth) =
+        prepare_layer_columns(g,w,states,T,sources,optics,abs_wl,pressure,sounding_id,frame,footprint)
     ref = window_center_nm(w)
     centered(x) = T.(x .- ref)
     # Interpolation grids must stay strictly increasing in the working
     # precision, where a repeated node would have no slope.
     interpolation_grid(x,name) = checked_interpolation_grid(centered(x),name)
     λc = centered_wavelength(sources.scratch,g,λ,ref,T)
-    # File-backed scenes and the typed interface agree on unit amplitude at
-    # the reporting wavelength. A typed table keeps its own telluric-frame grid.
-    samples = shape_samples(w.sif_shape,λ,g)
-    emission_wl,emission = emission_table(samples,T,sources.scratch)
-    length(emission)==length(emission_wl) && all(isfinite,emission) || throw(ArgumentError("invalid sif_shape samples"))
-    if w.fit_space isa LogRadianceSpace && w.emission isa ApparentSIF
-        all(isone,emission) || throw(ArgumentError("$(w.id) log_radiance requires a flat unit sif_shape"))
-    elseif isnothing(w.sif_shape) && has_sample(g,:sif_shape) && fits_emission(w.emission)
-        r = quantity(g,:sif_reference_nm,NaN)
-        r ≈ w.reference_nm || throw(ArgumentError("sif_reference_nm must equal windows.$(w.id).reference_nm"))
-    end
-    # Typed tables and scene-file samples obey one rule: unit amplitude at the
-    # recipe reporting wavelength under the recipe's interpolation scheme.
-    check_shape_normalization(w.emission,samples...,w,sources.interpolant)
-    sun = per_sounding(quantity(g,:incident_airmass, 1), b, T)
-    view = view_airmass(w.path, g, b, T)
-    all(>=(0),sun) && all(>=(0),view) || throw(ArgumentError("negative optical path air mass"))
-    all(>(0),sun .+ view) || throw(ArgumentError("total optical air mass must be positive"))
-    # Compute the translation in double precision before converting centered wavelengths.
-    tel, solar_to_instrument = prepared_doppler_factors(g,b)
-    all(>(0),tel) && all(>(0),solar_to_instrument) || throw(ArgumentError("nonpositive Doppler factor"))
-    dry = scene_vector(Float64,optional(g,:dry_air_column,Float64[]))
-    vmr = Dict{String,Vector{Float64}}(gas=>scene_vector(Float64,prepared_vmr(g,gas)) for gas in gases if has_prepared_vmr(g,gas))
-    if !isempty(vmr)
-        length(dry) == length(pressure) && all(isfinite,dry) && sum(dry)>0 ||
-            throw(ArgumentError("dry_air_column must give finite layer columns with positive total"))
-        (is_archived_oco_atmosphere(g) || all(>=(0),dry)) ||
-            throw(ArgumentError("negative dry-air layer weights require oco_atmosphere = \"oco_v42_4\""))
-        all(v -> length(v)==length(dry) && all(x -> isfinite(x) && x >= 0, v),values(vmr)) ||
-            throw(ArgumentError("prior_vmr must contain finite mole fractions by layer"))
-    end
+    samples, emission_wl, emission = emission_samples(g,w,λ,T,sources)
+    sun, view, tel, solar_to_instrument = prepare_geometry(g,w,b,T)
+    dry, vmr = prepare_gas_profiles(g,gases,pressure)
     context = PreparedPriorContext(g,pressure,dry,vmr,sources.spectroscopy,coefficients,states,Int(frame),Int(footprint),Int64(sounding_id))
     priors = Dict{String,ResolvedPrior}(s.id=>resolve_state_prior(s,context) for s in states
                                        if emission_state_enabled(s,w.emission,!isnothing(w.potassium)))
@@ -504,17 +549,17 @@ function read_window(g,w,states,::Type{T},sources; frame=0, footprint=0, soundin
     centered_solar_wl = centered(solar_wl)
     check_centered_solar_grid(sources.solar,centered_solar_wl)
     checked_interpolation_grid(centered_solar_wl,"$(w.id) solar wavelength grid")
-    if Bool(marker) || calibrated
+    if fixed_pixels || calibrated
         # Flat or unused inputs have no spectral edge dependence.
         if spectrally_varies(solar)
             check_spectral_support(solar_wl, solar_spectral_support(λ,w,states,priors,solar_to_instrument,T), "solar";
-                                   fixed=Bool(marker), reach=stencil_reach(sources.interpolant))
+                                   fixed=fixed_pixels, reach=stencil_reach(sources.interpolant))
         end
     end
-    if (Bool(marker) || calibrated || shifts_absorption_wavelength(states)) &&
+    if (fixed_pixels || calibrated || shifts_absorption_wavelength(states)) &&
             layer_depth_varies(fixed,coefficients,reflector_layer_depth,reflector_layer_curvature)
         check_spectral_support(abs_wl, absorption_spectral_support(λ,w,states,s->priors[s.id].upper,tel,T), "gas";
-                               fixed=Bool(marker), reach=stencil_reach(sources.interpolant))
+                               fixed=fixed_pixels, reach=stencil_reach(sources.interpolant))
     end
     pixel = isnothing(mapped) ? Int[] : scene_vector(Int,mapped[sel])
     detector_ids = isempty(pixel) ? sel : pixel
