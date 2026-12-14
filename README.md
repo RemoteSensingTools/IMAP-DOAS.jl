@@ -20,4 +20,20 @@ Build a model in Julia by composing typed windows, states and spectroscopy, or l
 | Write compact columnar products (netCDF, Zarr) and archive them | [Products: declared schema, readers, archive workflow](docs/src/products.md) |
 | Interpret the model, residuals and uncertainties | [Retrieval guide](docs/src/retrieval.md) · [Red-window validation](docs/red-window-study.md) |
 
-The [manual](docs/src/index.md) includes an executable quickstart and the Julia API. The [implementation plan](docs/implementation-plan.md) tracks historical preprocessor and mission-product parity. Before changing code, read [how to check a change](AGENTS.md#how-to-check-a-change): `Pkg.test()` runs the default suite and `Pkg.test(test_args=["extended"])` adds the Float32 repeats of the large retrieval families.
+## Set up a checkout
+
+Use Julia 1.12. Start in an empty parent directory so Julia can resolve the sibling paths in the project files. Keep the directory name `OptimalEstimation` for OptimalEstimationRetrievals.jl. Include InstrumentOperator.jl for native OCO runs and the full test suite.
+
+```sh
+git clone --branch v0.2.2 https://github.com/RemoteSensingTools/AtmosphericAbsorption.jl.git
+git clone https://github.com/RemoteSensingTools/OptimalEstimationRetrievals.jl.git OptimalEstimation
+git clone https://github.com/RemoteSensingTools/InstrumentOperator.jl.git
+git clone https://github.com/RemoteSensingTools/IMAP-DOAS.jl.git
+cd IMAP-DOAS.jl
+julia --project=. -e 'using Pkg; Pkg.instantiate()'
+julia --project=. bin/imap-doas inspect examples/spectroscopy/recipe.toml
+```
+
+The [CI workflow](.github/workflows/CI.yml) lists the exact dependency commits used for testing. Run the [quickstart](docs/src/index.md) to check that the fit recovers the injected CO₂ multiplier of 1.04.
+
+The [implementation plan](docs/implementation-plan.md) tracks historical preprocessor and mission-product parity. Before changing code, read [how to check a change](AGENTS.md#how-to-check-a-change). `Pkg.test()` runs the default suite and `Pkg.test(test_args=["extended"])` adds the Float32 repeats of the large retrieval families.
