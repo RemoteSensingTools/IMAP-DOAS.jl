@@ -1,0 +1,11 @@
+cff-version: 1.2.0
+message: "Please cite the software version and Git commit used in your retrieval."
+type: software
+title: IMAP-DOAS.jl
+authors:
+  - family-names: Frankenberg
+    given-names: Christian
+version: "0.1.0"
+license: MIT
+repository-code: https://github.com/RemoteSensingTools/IMAP-DOAS.jl
+url: https://remotesensingtools.github.io/IMAP-DOAS.jl/

@@ -44,6 +44,17 @@ bare_paths(text) = unique!([String(m.match) for m in eachmatch(BARE_PATH, replac
     end
 end
 
+# These pages must also work in a checkout, before Documenter stages the manual.
+@testset "Scientist guide links point to checkout files" begin
+    manual = joinpath(REPOSITORY_ROOT, "docs", "src")
+    pages = filter(path -> endswith(path, ".md"), readdir(manual; join=true))
+    push!(pages, joinpath(REPOSITORY_ROOT, "README.md"))
+    for page in pages, target in linked_paths(read(page, String))
+        startswith(target, "@ref") && continue
+        @test ispath(normpath(joinpath(dirname(page), target)))
+    end
+end
+
 @testset "The reference check finds broken references" begin
     text = "See [the kernel](src/forward_model/missing.jl#L3), [docs](https://example.org/a.jl) and `test/absent_file.jl`; " *
            "run `julia --project=. test/\$f.jl`."

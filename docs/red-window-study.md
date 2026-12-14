@@ -32,7 +32,7 @@ The precision estimate is the reciprocal norm of the additive SIF response after
 
 Table entries are footprint medians. Of 41 shared intervals tested, this window minimized the largest predicted SIF standard deviation across all 16 footprints. The worst-footprint values were 2.4754 on OCO-2 and 2.4196 on OCO-3 per unit detector noise. Two of the four resolved solar minima crossed the O₂ blend threshold on each mission, so retain O₂ in the fit. No H₂O blend crossed the threshold at those centers in the reference atmosphere.
 
-The earlier OCO-2 prototype fitted 771.20–772.50 nm on real spectra. In 3,068 matched soundings it had weaker SIF–O₂ posterior correlation and roughly 40% higher SIF uncertainty than the heritage fit near 770 nm. Its input channel policy and wider spectral coverage differ from this flag-zero screen. The measured test below compares both masks on the same OCO-2 soundings. [Orbit comparison](../../OCO2-SIF-Retrieval/docs/o2_771_prototype.md)
+The earlier OCO-2 prototype fitted 771.20–772.50 nm on real spectra. In 3,068 matched soundings it had weaker SIF–O₂ posterior correlation and roughly 40% higher SIF uncertainty than the heritage fit near 770 nm. Its input channel policy and wider spectral coverage differ from this flag-zero screen. The measured test below compares both masks on the same OCO-2 soundings. The earlier comparison is documented separately in `OCO2-SIF-Retrieval/docs/o2_771_prototype.md`.
 
 ## O₂ spectroscopy beyond 772 nm
 

@@ -4,7 +4,7 @@ Use the command line to run IMAP-DOAS, then open its netCDF output in MATLAB. Th
 
 ## Fit a known CO₂ column
 
-From the repository root, follow the [installation steps](index.md), then run the bundled example.
+From the repository root, follow the [installation steps](index.md), then run the bundled example. Skip the run command if you just produced this file during installation.
 
 ~~~sh
 julia --project=. bin/imap-doas inspect examples/spectroscopy/recipe.toml
@@ -15,7 +15,7 @@ The first command prints the fitted parameters, priors, and continuum. The secon
 
 The product is a classic netCDF file in the CDF-5 variant. In MATLAB R2026a, the high-level readers such as `ncread` reject CDF-5, and the low-level `netcdf.getVar` can read it. For `format = "netcdf4"` in the run file's `[product]` table, `ncinfo`, `ncread` and `ncreadatt` work as usual.
 
-In MATLAB, keep the repository root as your working directory. Open the CO₂ fit, find the column multiplier by name, and plot the measurement and fitted spectrum. The plot needs the per-pixel spectra, which a product keeps only with `spectra = "all"` in the run file's `[product]` table.
+In MATLAB, keep the repository root as your working directory. Open the CO₂ fit, find the column multiplier by name, and plot the measurement and fitted spectrum. The [bundled run](../../examples/spectroscopy/run.toml) sets `spectra = "all"` under `[product]` to keep the per-pixel spectra. If an older file lacks `co2__modeled` or `co2__residual`, move the old product aside and rerun the example with this setting.
 
 ~~~matlab
 file = fullfile("examples", "spectroscopy", "result.nc");
@@ -73,4 +73,4 @@ The low-level interface returns the stored values without masking fill. `netcdf.
 | Multiply an instrument-response matrix by the fine-grid spectrum | The window design applies the measured or supplied instrument line shape to each radiance basis column |
 | Differentiate the detector model, then update the fitted parameters | The Jacobian propagates the fine-grid derivatives through the detector and fit-space transformation, and the optimal-estimation solver updates the state |
 
-A Julia `Window` or `State` is a typed specification of a physical choice. Multiple methods can share a function name and select a formula from the types of its arguments. For example, the emission transmission for `SurfaceSIF()` depends on the viewing optical depth, while `ApparentSIF()` has unit transmission. Both enter the same forward kernel. The [source map](source-map.md) shows where to follow each step.
+A Julia `Window` or `State` is a typed specification of a physical choice. Multiple methods can share a function name and select a formula from the types of its arguments. For example, the emission transmission for `SurfaceSIF()` depends on the viewing optical depth, while `ApparentSIF()` has unit transmission. Both enter the same forward kernel. The [source map](../source-map.md) shows where to follow each step.

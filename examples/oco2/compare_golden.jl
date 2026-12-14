@@ -276,8 +276,11 @@ if abspath(PROGRAM_FILE) == @__FILE__
     if ARGS == ["--check-fixture"]
         OCO2GoldenCheck.verify_bundled_fixture()
         println("OCO-2 mechanistic reference fixture verified")
+    elseif !isempty(ARGS) && first(ARGS) == "--analytic"
+        length(ARGS) == 2 || error("usage: compare_golden.jl --analytic RESULT")
+        OCO2GoldenCheck.compare_reference(ARGS[2])
     else
-        length(ARGS) in (1, 2) || error("usage: compare_golden.jl --check-fixture | RESULT [FIXTURE]")
+        length(ARGS) in (1, 2) || error("usage: compare_golden.jl --check-fixture | --analytic RESULT | RESULT [FIXTURE]")
         OCO2GoldenCheck.compare_golden(get(ARGS, 2, OCO2GoldenCheck.BUNDLED_FIXTURE), ARGS[1])
     end
 end

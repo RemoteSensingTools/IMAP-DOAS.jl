@@ -4,3 +4,7 @@ scene = "two_layers.h5"
 output = "result.nc"
 backend = "cpu"
 precision = "Float64"
+
+# Keep the per-pixel values used in the fit and residual plots.
+[product]
+spectra = "all"

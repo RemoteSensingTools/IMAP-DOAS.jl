@@ -129,6 +129,6 @@ both native bands with a reflector pressure below the Raman LUT’s
 set the Raman-unavailable flag and had missing corrected 740 nm SIF.
 
 For source- and backend-matched zero-level tables, see the mission
-[development and holdout workflow](../../../../OCO2-SIF-Retrieval/docs/l2h_product.md#native-zero-level-development-and-holdout).
+development and holdout workflow under “Native zero-level development and holdout” in the separate `OCO2-SIF-Retrieval/docs/l2h_product.md` checkout.
 
 The [bright-land calibration coverage check](barren_support.md) measures how far the Sahara and ocean glint holdout radiances fall outside the supported range for each footprint.

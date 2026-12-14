@@ -114,7 +114,7 @@ Keep it off unless a study needs it. On orbit 58704a, carrying the shift states 
 
 A tabulated solar file has two whitespace-separated columns, vacuum wavelength in nm and dimensionless disk-integrated transmission. Wavelengths must be finite, positive, and strictly increasing. Transmission must be finite and nonnegative. Blank lines and comments starting with `#` are accepted. The path is relative to the recipe, and the output records the file's SHA-256. The samples must cover every window's fine ILS grid over its Doppler factors and finite wavelength shift bounds. IMAP-DOAS interpolates between the supplied samples.
 
-The [scene format](scene.md) lists the input arrays, units, and instrument response conventions.
+The [scene format](../scene.md) lists the input arrays, units, and instrument response conventions.
 
 ## Run file
 

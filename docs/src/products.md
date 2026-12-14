@@ -84,9 +84,9 @@ the exact schema and `schema_version` its layout version.
   1 when the scene has none). `<group>__radiance_scale_photons` holds the
   scale itself for soundings with detector pixels (NaN where the scene gives
   none); a scene file gives it only for photon radiance (scene contract).
-  Only native OCO fits divide the L1B radiance by its scale, so for
-  them the product is in photons s⁻¹ m⁻² sr⁻¹ µm⁻¹. SIF in
-  mW m⁻² sr⁻¹ nm⁻¹ is `sif_amplitude × radiance_scale_photons × h c / λ_ref`
+  Native OCO fits and the normalized OCO-2 example use a scale in
+  photons s⁻¹ m⁻² sr⁻¹ µm⁻¹. Use the continuum scale for both. SIF in
+  mW m⁻² sr⁻¹ nm⁻¹ is `sif_amplitude × continuum_radiance_scale × h c / λ_ref`
   (`IMAPDOAS.sif_mw_m2_sr_nm`). Each group stores, on its window axis, the
   reference wavelength `<group>__sif_reference_nm` and the factor
   `<group>__sif_to_mw_m2_sr_nm_per_photon_radiance` = h c / λ_ref, in which
@@ -368,36 +368,80 @@ orbits of one processing version must share one `schema_sha256`.
 
 ### Reading
 
-Julia:
+Start with the five [bundled OCO-2 spectra](fluorescence.md). The same code
+works for the modern orbit product by setting `file` to the orbit path and
+`group` to `"fluorescence_771nm"`. Both groups contain one window. Check the
+file first, then apply the SIF flag for each observation. A finite estimate can
+still fail the retrieval's acceptance criteria.
+
+Use `sif_amplitude` for conversion to radiance. The raw `sif_771` state in
+the modern log-radiance fit is a dimensionless fraction of the continuum,
+also available as `sif_relative_amplitude`. Reading the dedicated columns
+avoids matching state labels, which some readers return as bytes.
+
+#### Julia
 
 ```julia
-using IMAPDOAS, NCDatasets
-const RetrievalIO = IMAPDOAS.RetrievalIO
-ds = NCDataset("orbit.nc")
-names = ds["fluorescence_771nm__states"][:]                 # state names (coordinate)
-state = ds["fluorescence_771nm__state"][:, :]               # (states, sounding), fill → missing
-sif = state[findfirst(==("sif_771"), names), :]
-A = read_averaging_kernel(RetrievalIO.CDF5(), "orbit.nc", "fluorescence_771nm")   # A[i, j, row]
-S = read_covariance(RetrievalIO.CDF5(), "orbit.nc", "fluorescence_771nm")         # full S[i, j, row]
-fit = read_fit(RetrievalIO.CDF5(), "orbit.nc", 1, "fluorescence_771nm")         # row 1: NamedTuple, or nothing
-m = continuum_model(RetrievalIO.CDF5(), "orbit.nc", 1, "fluorescence_771nm")     # ContinuumModel of row 1
-fitted_continuum(m, 770.5, WithFluorescence())
-write_catalog(RetrievalIO.CDF5(), "catalog.nc", [catalog_entry(RetrievalIO.CDF5(), p) for p in orbits])
+using IMAPDOAS
+rio = IMAPDOAS.RetrievalIO
+format = rio.CDF5()
+file = "examples/oco2/result_cpu.nc"
+group = "w758"
+@assert rio.read_attributes(format, file)["product_qa"] == "passed"
+column(name) = rio.read_variable(format, file, group * "__" * name)
+usable = vec(column("sif_usable")) .== 1
+scale = vec(column("continuum_radiance_scale")) .* only(column("sif_to_mw_m2_sr_nm_per_photon_radiance"))
+sif = ifelse.(usable, vec(column("sif_amplitude")) .* scale, NaN)
+sigma = ifelse.(usable, vec(column("sif_sigma")) .* scale, NaN)
 ```
 
-Python reads CDF-5 with netCDF4-python or xarray (netcdf4 engine), not with
-h5py or SciPy. The sounding dimension comes first:
+#### Python
+
+Use xarray with the netCDF4 engine for CDF-5. For Zarr, open the store
+with `xr.open_zarr` instead. The sounding dimension comes first.
 
 ```python
-import numpy as np, xarray as xr
-ds = xr.open_dataset("orbit.nc")
-sif = ds["fluorescence_771nm__state"].sel({"fluorescence_771nm__states": "sif_771"})
-A = ds["fluorescence_771nm__averaging_kernel"].values        # [sounding, i, j]
-n = ds.sizes["fluorescence_771nm__states"]
-S = np.zeros((ds.sizes["sounding"], n, n))
-S[:, *np.tril_indices(n)] = ds["fluorescence_771nm__covariance"].values
-S = S + np.transpose(S, (0, 2, 1)) - np.einsum("sii->si", S)[:, :, None] * np.eye(n)
-z = xr.open_zarr("orbit.zarr")
+import numpy as np
+import xarray as xr
+
+file = "examples/oco2/result_cpu.nc"
+group = "w758"
+ds = xr.open_dataset(file, engine="netcdf4")
+assert ds.attrs["product_qa"] == "passed"
+p = group + "__"
+usable = ds[p + "sif_usable"] == 1
+scale = ds[p + "continuum_radiance_scale"] * ds[p + "sif_to_mw_m2_sr_nm_per_photon_radiance"]
+sif = (ds[p + "sif_amplitude"] * scale).where(usable)
+sigma = (ds[p + "sif_sigma"] * scale).where(usable)
+print(sif.values[0, 0], sigma.values[0, 0])
+```
+
+Both examples return one linear polarization in mW m⁻² sr⁻¹ nm⁻¹.
+The first bundled sounding gives **0.914 ± 0.202**. For a total-intensity
+comparison assuming unpolarized emission, double both numbers.
+Keep the mask when taking averages. The flag screens the fit, and additional
+cloud, geometry or bias checks depend on the scientific application.
+
+#### Covariance and averaging kernels
+
+In Julia, `read_covariance(format, file, group)` and
+`read_averaging_kernel(format, file, group)` return matrices indexed by
+`[i, j, sounding]` when the corresponding diagnostics are present.
+Use `read_fit(format, file, row, group)` for a single one-based row.
+
+For a product with packed covariance, continue the Python example by
+mirroring the lower triangle. The averaging kernel need not be symmetric.
+
+```python
+n = ds.sizes[p + "states"]
+rows, cols = np.tril_indices(n)
+packed = ds[p + "covariance"].values
+S = np.empty((ds.sizes["sounding"], n, n), dtype=packed.dtype)
+S[:, rows, cols] = packed
+S[:, cols, rows] = packed
+if p + "averaging_kernel" in ds:
+    A = ds[p + "averaging_kernel"].values
+ds.close()
 ```
 
 ### Interrupted runs

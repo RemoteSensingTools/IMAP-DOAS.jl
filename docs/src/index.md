@@ -1,73 +1,55 @@
 # IMAP-DOAS.jl
 
-IMAP-DOAS retrieves gas abundances and solar-induced fluorescence from measured spectra on CPUs and NVIDIA GPUs. A science recipe specifies the atmosphere, spectral windows and fitted parameters. A run file selects the observations, precision and compute backend.
+How much CO₂ lies along the light path? Can a small amount of fluorescence explain why a solar absorption line looks shallower than expected? IMAP-DOAS fits gas abundances and emission to spectra on CPUs and NVIDIA GPUs.
 
-## Fit a CO₂ column
+![Fitted OCO-2 spectrum and the measured minus modeled radiance](assets/w758.png)
 
-If you prefer to run the fit from the shell and inspect it in MATLAB, see the [MATLAB walkthrough](matlab.md).
+This [measured spectrum](fluorescence.md) comes from OCO-2. The fit follows the absorption lines closely. The residual below it shows the much smaller differences that remain at each wavelength.
 
-From the IMAP-DOAS.jl checkout, use Julia 1.12 to install the project dependencies.
+## Install and run
+
+With Julia 1.12, run these commands in a terminal. Julia installs the dependencies. All three tutorials use the CPU and include their inputs.
 
 ```sh
+git clone https://github.com/RemoteSensingTools/IMAP-DOAS.jl.git
+cd IMAP-DOAS.jl
 julia --project=. -e 'using Pkg; Pkg.instantiate()'
-```
-
-Start Julia with `julia --project=.`. The bundled example fits two synthetic absorption lines near 1613 nm. The atmosphere has two layers and the fit uses one scale factor for their shared CO₂ profile. The inputs include the line parameters and detector response.
-
-```@example first_fit
-using IMAPDOAS
-
-dir = joinpath(pkgdir(IMAPDOAS), "examples", "spectroscopy")
-co₂ = State(:co2_scale, GasScale(); species="CO2",
-            prior=GaussianPrior(PhysicalEstimate(GasReference()), 0.4))
-band = Window(:co2; range_nm=(1612., 1614.), continuum_degree=1, states=(:co2_scale,))
-lines = HitranLines(joinpath(dir,"co2_example.par"); edition="synthetic example")
-model = RetrievalModel((band, co₂); spectroscopy=(CO2=lines,))
-
-prepared = prepare_retrieval(model, joinpath(dir,"two_layers.h5"))
-soundings = retrieve(prepared)   # one entry per sounding in the file
-groups = only(soundings)         # the sounding's window groups
-group = only(groups)             # windows that share a state are fitted together
-fit = only(group.fits)           # one fit per spectrum in the group
-i = only(findall(==("co2_scale"), fit.names))
-@assert fit.status == :converged && isapprox(fit.state[i], 1.04; atol=1e-6) # hide
-(; windows=group.windows, parameter=fit.names[i], scale=round(fit.state[i]; digits=5), status=fit.status)
-```
-
-The spectrum was generated with a CO₂ profile 4% above its reference. The model also fits a continuum level and slope. `prepare_retrieval` reads the spectra and binds them to the model that prepared them. A prepared scene owns its windows, priors and bounds. `retrieve(prepared; algorithm, acceptance)` can change only the solver and the fit-acceptance policy. The two-argument forms `retrieve(model, scene)` and `retrieve_batch(model, scenes)` check that `model` prepared the scenes. They throw an error for any other model. A `Run` binds the model to observations and selects the compute backend. This example writes a temporary netCDF (CDF-5) product and reads the prior of `co2_scale` back from it. `explain_prior` needs the per-row prior trace, which the default product leaves out, so the run keeps it with `omit=()`.
-
-```@example first_fit
-mktempdir() do out
-    format = IMAPDOAS.RetrievalIO.CDF5()
-    job = Run(model; scene=joinpath(dir,"two_layers.h5"), output=joinpath(out,"co2.nc"), backend=CPU(),
-              product=ColumnarOutput(format; omit=()))
-    audit = explain_prior(format, run_retrieval(job), "co2_scale")
-    (; source=audit.base_center_source, center=audit.center, fitted=round(audit.fitted; digits=5))
-end
-```
-
-`RetrievalModel` and `Recipe` name the same Julia type. A tuple of typed components or a TOML recipe can drive the same CPU and CUDA methods. Window order follows the supplied Julia sequence. TOML windows use lexical order. Each window lists its state IDs in fit order. Reuse an ID to fit a shared state jointly across windows. For a direct-sun spectrum, select `path=DirectSun()` on the window. For the archived OCO likelihood, select `fit_space=LogRadianceSpace()` and its compatible emission and state components.
-
-The bundled TOML version runs from the shell.
-
-```sh
 julia --project=. bin/imap-doas run examples/spectroscopy/run.toml
+julia --project=. examples/spectroscopy/check_fit.jl
 ```
 
-The command writes `examples/spectroscopy/result.nc`. To keep multiple runs, give each run file its own `output` path. The [products page](products.md) describes the variables of the product, and the [scene and result format](scene.md) describes the fitted state, uncertainties, residuals and convergence status.
+The [reader](../../examples/spectroscopy/check_fit.jl) checks `examples/spectroscopy/result.nc` and prints **1.04 ± 0.00027**. The first fit recovers 4 % more CO₂ than the reference profile. [Read the result](co2.md) in Julia or [plot it in MATLAB](matlab.md).
 
-## Extend the model
+Runs preserve existing files. If you have already run an example, reuse its output or move it aside before rerunning.
 
-The [source map](source-map.md) follows one sounding from observation to optical depth, detector radiance, Jacobian, and output.
+## Choose a scientific question
 
-Each physical choice is a Julia type, and the code selects its behavior by dispatch. A new component adds a type and its methods, and no existing branch changes. Radiative transfer is the worked example. A new transport model subtypes `AbstractRadiativeTransfer` and implements `prepare_transport` and `transport_evaluator`. It then serves every window on CPU and GPU, as the [transport guide](transport.md) shows. Emission planes, continuum placements, fit spaces, priors and acceptance policies follow the same pattern.
+| Question | What to check |
+|---|---|
+| [Can I recover a known CO₂ column?](co2.md) | Compare the retrieved scale with the input and inspect the residual. |
+| [How much fluorescence does OCO-2 see?](fluorescence.md) | Convert the fit to radiance and apply the quality flags. |
+| [Can I separate two overlapping gases?](two-gases.md) | Interpret error correlations and the averaging kernel. |
+
+A [recipe](recipes.md) defines the physical model, spectral windows and priors. A run file selects the observations, precision, backend and output. Paths in each file are relative to that file. To change the model interactively, [build the same fit in Julia](model.md).
 
 ## Use your own observations
 
 - Follow the [retrieval guide](retrieval.md) for the forward model, state vector and uncertainty calculation.
 - See [recipes](recipes.md) to choose a window, parameter or solar source.
-- Use the [native OCO example](native-oco.md) to process L1B radiances with matched meteorology.
-- Fit the two [GOSAT polarizations](gosat.md) or a [TCCON direct-sun spectrum](tccon.md) from Park Falls.
+- Use the [native OCO example](../../examples/oco2/native/README.md) to process L1B radiances with matched meteorology.
+- Fit the two [GOSAT polarizations](../../examples/gosat/README.md) or a [TCCON direct-sun spectrum](../../examples/tccon/README.md) from Park Falls.
 - Compare a column multiplier, correlated pressure layers and reduced EOFs in the [profile guide](profiles.md).
 - Trace a parameter’s center and uncertainty in the [prior guide](priors.md).
 - Use the [Julia API](api.md) to prepare in-memory spectra or integrate a retrieval into an existing workflow.
+
+## Reproduce the figures
+
+From the checkout root, after running the CO₂ example above, use Julia and Python with Matplotlib, NumPy and netCDF4. Install tomli for Python versions before 3.11.
+
+```sh
+julia --project=. bin/imap-doas run examples/oco2/run.toml
+julia --project=. examples/spectroscopy/two_gases.jl gases.toml
+python docs/figures.py gases.toml
+```
+
+The [plotting script](../figures.py) writes the figures in `docs/src/assets`. The spectral plots use only active channels and reconstruct the observation as the fitted radiance plus the stored residual.

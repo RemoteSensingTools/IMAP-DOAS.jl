@@ -459,7 +459,7 @@ Every Julia GPU kernel compiled by a wider-SIF and a CO₂ run was dumped with `
 
 Compare sounding IDs, detector masks, success status and iterations before comparing radiance, retrieved quantities and uncertainties on successful fits. Small spectral differences can move an optimizer across its convergence threshold. On a separate 1,024-slot OCO-2 selection, increasing the dimensionless finite-difference step for weak CO₂ and H₂O subcolumn multipliers from 0.001 to 0.00492157 increased weak-band convergence from 903 to 971 of 997 ready scenes. CPU Float64 converged on 992. Across the complete granule the larger step recovered a net 4,553 weak-band convergences over the nominal GPU run. On sampled common successes its p95 XCO₂ difference from CPU Float64 was 0.00552 ppm. Median iterations were four in the weak band and five in the strong band. The strong-band settings were identical, yet 2,046 previous successes became failures and 2,034 previous failures converged. The net count alone hides this variation. The [profile recipe](profiles.md) exposes this step separately from the prior uncertainty.
 
-The [integration-grid study](sif-grid.md), [CO₂ grid study](gas-grid.md) and [wider SIF replay](red-windows.md) compare accuracy as the integration spacing changes. The [spectroscopy guide](operational-spectra.md) describes which inputs can be shared across soundings.
+The [integration-grid study](../../examples/oco2/native/grid_convergence.md), [CO₂ grid study](../../examples/oco2/legacy/gas_grid.md) and [wider SIF replay](../red-window-study.md) compare accuracy as the integration spacing changes. The [spectroscopy guide](operational-spectra.md) describes which inputs can be shared across soundings.
 
 ## Profiling a CUDA retrieval
 

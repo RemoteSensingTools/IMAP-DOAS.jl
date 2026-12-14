@@ -7,7 +7,7 @@ const REPOSITORY = dirname(DOCS)
 const MANUAL = joinpath(DOCS, "src")
 
 # Keep the guides beside the code they describe. Turn their repository-relative
-# links into site links, or show the checkout path for files outside the manual.
+# links into site links, or link directly to files in the repository.
 const GUIDES = [
     "AGENTS.md" => "repository.md",
     "docs/scene.md" => "scene.md",
@@ -35,7 +35,7 @@ function stage_guide!(dest, source, pages)
     links = r"\[([^\[\]]+)\]\(([^()\s]+)\)"
     page = replace(read(source, String), links => function (link)
         label, target = match(links, link).captures
-        startswith(target, r"^([a-zA-Z][a-zA-Z0-9+.-]*:|#)") && return link
+        startswith(target, r"^([a-zA-Z][a-zA-Z0-9+.-]*:|#|@ref)") && return link
         path, anchor = first(split(target, '#')), last(split(target, '#'; limit=2))
         file = normpath(joinpath(dirname(source), path))
         # A link into a sibling checkout (another repository) cannot be checked in a
@@ -43,12 +43,14 @@ function stage_guide!(dest, source, pages)
         inside = startswith(file, joinpath(REPOSITORY, ""))
         inside || return "$label (`$target`, outside this repository)"
         ispath(file) || error("Broken checkout link in $source: $target")
+        startswith(target, "assets/") && return link
+        suffix = occursin('#', target) ? "#" * anchor : ""
         if haskey(pages, file)
-            suffix = occursin('#', target) ? "#" * anchor : ""
             return "[$label]($(pages[file])$suffix)"
         end
         relative = relpath(file, REPOSITORY)
-        return strip(label, '`') == relative ? "`$relative`" : "$label (`$relative`)"
+        view = isdir(file) ? "tree" : "blob"
+        return "[$label](https://github.com/RemoteSensingTools/IMAP-DOAS.jl/$view/main/$relative$suffix)"
     end)
     write(dest, page)
 end
@@ -63,6 +65,9 @@ mktempdir() do staging
     for (path, name) in GUIDES
         pages[joinpath(REPOSITORY, path)] = name
     end
+    for name in readdir(MANUAL)
+        endswith(name, ".md") && stage_guide!(joinpath(src, name), joinpath(MANUAL, name), pages)
+    end
     for (path, name) in GUIDES
         stage_guide!(joinpath(src, name), joinpath(REPOSITORY, path), pages)
     end
@@ -71,17 +76,17 @@ mktempdir() do staging
         sitename="IMAP-DOAS.jl", modules=[IMAPDOAS],
         remotes=nothing, checkdocs=:exports, warnonly=false,
         format=DocumenterVitepress.MarkdownVitepress(;
-            repo="", devbranch="main", deploy_decision=Documenter.DeployDecision(all_ok=false),
+            repo="github.com/RemoteSensingTools/IMAP-DOAS.jl",
+            devbranch="main", deploy_decision=Documenter.DeployDecision(all_ok=false),
             description="Gas and fluorescence retrievals from resolved absorption spectra.",
         ),
         pages=[
-            "Get started" => ["index.md", "matlab.md"],
-            "Physics and retrieval" => ["retrieval.md", "absorbers.md", "profiles.md", "priors.md"],
-            "Configure a run" => ["recipes.md", "operational-spectra.md"],
-            "Build and extend" => ["source-map.md", "transport.md", "repository.md", "regression.md"],
+            "Run a retrieval" => ["index.md", "co2.md", "fluorescence.md", "two-gases.md", "matlab.md"],
+            "Understand the science" => ["retrieval.md", "absorbers.md", "profiles.md", "priors.md"],
+            "Use your own spectra" => ["recipes.md", "scene.md", "operational-spectra.md", "products.md"],
+            "Develop the model" => ["model.md", "source-map.md", "transport.md", "repository.md", "regression.md", "api.md"],
             "Measured spectra" => ["native-oco.md", "historical-oco.md", "oco-preprocessor.md", "trace-gas.md", "gosat.md", "tccon.md"],
             "Validation" => ["performance.md", "oco-screen-validation.md", "oco-sif-validation.md", "seasonal-sif.md", "reflecting-pressure.md", "oxygen-grid.md", "gas-grid.md", "fine-absco.md", "sif-grid.md", "oco3-grid.md", "barren-support.md", "red-windows.md"],
-            "Reference" => ["scene.md", "products.md", "api.md"],
         ],
     )
 end

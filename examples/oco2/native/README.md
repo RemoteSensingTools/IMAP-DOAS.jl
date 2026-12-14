@@ -68,9 +68,11 @@ julia --project=examples/cuda bin/imap-doas run "$WORK/modern_sif_run.toml"
 ```
 
 For CPU, set `backend = "cpu"` and `layer_optics = "full_layers"` and use
-the same recipe. With CUDA, the GPU computes the layer cross sections and
-fits the sounding. The host assembles those cross sections into optical
-depths for the pressure fit, which needs each layer separately.
+the same recipe. With CUDA and `layer_optics = "batched_layer_sums"`,
+the host prepares the ABSCO interpolation weights and spectral stencils.
+The GPU assembles the layer optical depths for the pressure fit, including
+the extra dry O₂ path, and fits the soundings. See the
+[batched layer sums](../../../docs/src/performance.md#Batched-layer-sums).
 
 The default Met-centered prior has a 300 hPa standard deviation. The fit
 may range from 100 hPa to 1.3 times the measured Met surface pressure.

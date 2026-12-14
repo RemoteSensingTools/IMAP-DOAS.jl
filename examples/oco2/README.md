@@ -10,12 +10,15 @@ a quadratic continuum. Apparent SIF is a flat additive term in each fit.
 The [science recipe](recipe.toml) records the reference and uncertainty for each nonlinear state. In the output, `explain_prior(IMAPDOAS.RetrievalIO.CDF5(), file, "shift758"; sounding_index=2)` shows the first frame’s contribution to the second fit.
 
 From the package root, run the included fixture and check the fit against
-the reference.
+the [recorded Float64 fits](analytic_reference.toml). The `--analytic` option
+matches the default analytic Jacobian and Catmull–Rom interpolation. The
+comparison without this option uses the embedded finite-difference,
+linear-interpolation reference described below.
 
 ```sh
 julia --project=. bin/imap-doas validate examples/oco2/run.toml
 julia --project=. bin/imap-doas run examples/oco2/run.toml
-julia --project=. examples/oco2/compare_golden.jl examples/oco2/result_cpu.nc
+julia --project=. examples/oco2/compare_golden.jl --analytic examples/oco2/result_cpu.nc
 ```
 
 For an NVIDIA GPU, instantiate the CUDA example project and run the same
@@ -24,7 +27,7 @@ scene and recipe through its CUDA run file.
 ```sh
 julia --project=examples/cuda -e 'using Pkg; Pkg.instantiate()'
 julia --project=examples/cuda bin/imap-doas run examples/oco2/run_nvidia.toml
-julia --project=. examples/oco2/compare_golden.jl examples/oco2/result_nvidia.nc
+julia --project=. examples/oco2/compare_golden.jl --analytic examples/oco2/result_nvidia.nc
 ```
 
 `golden_scene.h5` contains the calibrated detector spectra and uncertainty,
@@ -34,7 +37,9 @@ It also includes meteorological pressure bounds and H₂O
 anchors, and both fixed L1B Doppler factors. The fixture stores slant optical
 depths. The stored relative air masses sum to one. Detector radiance, noise,
 and the reference fitted spectra use the reference sounding's L1B continuum
-normalization. Multiply by `radiance_scale_photons` to recover photon radiance.
+normalization. Multiply by the scene’s
+`radiance_scale_photons`, stored as `continuum_radiance_scale` in the output,
+to recover photon radiance.
 
 The embedded outputs use `OCO2-SIF-Retrieval`'s exact optimal-estimation fit
 with the retrieval settings from `config/products/oco2_golden_l2h.toml`.
