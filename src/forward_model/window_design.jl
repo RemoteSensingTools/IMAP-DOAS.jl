@@ -89,12 +89,17 @@ end
 # sounding's own samples; padded grid entries are never bracketed.
 # `stack_columns` builds a padded batch on the host: the stacked columns,
 # uploaded in one copy per array (many small transfers stall concurrent
-# processes sharing a GPU), and the weights of deferred layer sums.
+# processes sharing a GPU), and the weights of deferred layer sums. A
+# chunk-fitting task writes its batches into reused storage instead
+# (`stage_columns` in chunk_staging.jl).
 # `stack_layers` is the host reference of `stacked_layers`.
-function stack_columns(::Type{T},columns) where T
-    out = zeros(T,maximum(length,columns),length(columns))
+stack_columns(::Type{T},columns) where T = fill_columns!(Matrix{T}(undef,maximum(length,columns),length(columns)),columns)
+"""Write `columns` into the columns of `out`, each followed by zeros to the bottom of `out`."""
+function fill_columns!(out,columns)
     for (b,column) in pairs(columns)
-        copyto!(view(out,1:length(column),b),column)
+        n = length(column)
+        copyto!(view(out,1:n,b),column)
+        fill!(view(out,n+1:size(out,1),b),zero(eltype(out)))
     end
     return out
 end
@@ -136,23 +141,25 @@ Stack the sounding-specific inputs of single-sounding windows with one shared
 detector sampling. Each sounding keeps its own absorption and solar grids,
 layer optical depths, reflecting-boundary layers, air masses and Doppler factors.
 """
-function stacked_sounding_arrays(ws::AbstractVector,backend)
+function stacked_sounding_arrays(ws::AbstractVector,backend,staged=NO_STAGING)
     put(x) = to_backend(backend,x)
     w = first(ws)
     T = eltype(w.λ)
+    stage(vector,columns) = stage_columns(vector,backend,T,columns)
     nabs = maximum(v -> length(v.absorption_wavelength_nm),ws)
     single(field) = T[only(getfield(v,field)) for v in ws]
     surface = get(w,:surface_optical_depth,nothing)
     fixed, coefficients, reflector_layer_depth = stacked_layer_sums([v.fixed for v in ws],[v.coefficients for v in ws],
-                                                                    [v.reflector_layer_depth for v in ws],nabs,T,backend)
-    return (; absorption_wavelength_nm=put(stack_columns(T,[v.absorption_wavelength_nm for v in ws])),
+                                                                    [v.reflector_layer_depth for v in ws],nabs,T,backend,
+                                                                    staged.stencils)
+    return (; absorption_wavelength_nm=stage(staged.absorption_wavelength_nm,[v.absorption_wavelength_nm for v in ws]),
               absorption_lengths=put([length(v.absorption_wavelength_nm) for v in ws]),
-              solar_wavelength_nm=put(stack_columns(T,[v.solar_wavelength_nm for v in ws])),
-              solar=put(stack_columns(T,[v.solar for v in ws])),
+              solar_wavelength_nm=stage(staged.solar_wavelength_nm,[v.solar_wavelength_nm for v in ws]),
+              solar=stage(staged.solar,[v.solar for v in ws]),
               solar_lengths=put([length(v.solar_wavelength_nm) for v in ws]), fixed, coefficients,
               surface_optical_depth=stacked_surface_column(surface,ws,T,put,fixed,reflector_layer_depth),
               # Without a reflecting boundary these have zero layers per sounding.
-              reflector_edges_hpa=put(stack_columns(T,[v.reflector_edges_hpa for v in ws])),
+              reflector_edges_hpa=stage(staged.reflector_edges_hpa,[v.reflector_edges_hpa for v in ws]),
               reflector_layer_depth,
               reflector_layer_curvature=stacked_layers(T,[v.reflector_layer_curvature for v in ws],nabs,backend),
               incident_airmass=put(single(:incident_airmass)), viewing_airmass=put(single(:viewing_airmass)),
@@ -164,11 +171,12 @@ end
 
 # Host layer optics are stacked and uploaded; deferred windows evaluate theirs on
 # the device, including the reflecting layers of a fitted boundary.
-stacked_layer_sums(fixed,coefficients,reflector,rows,::Type{T},backend) where T =
+stacked_layer_sums(fixed,coefficients,reflector,rows,::Type{T},backend,staged=nothing) where T =
     to_backend(backend,stack_columns(T,fixed)), stacked_layers(T,coefficients,rows,backend),
     stacked_layers(T,reflector,rows,backend)
-function stacked_layer_sums(sums::AbstractVector{<:DeferredLayerSums},coefficients,reflector,rows,::Type{T},backend) where T
-    batch = batched_layer_sums(sums,rows,T,backend)
+function stacked_layer_sums(sums::AbstractVector{<:DeferredLayerSums},coefficients,reflector,rows,::Type{T},backend,
+                            staged=nothing) where T
+    batch = batched_layer_sums(sums,rows,T,backend;staged)
     return batch.fixed, batch.coefficients, stacked_reflector(reflector,batch,rows,T,backend)
 end
 stacked_reflector(reflector,batch,rows,::Type{T},backend) where T = stacked_layers(T,reflector,rows,backend)
@@ -180,10 +188,12 @@ solar_wavelength_kind(s::State{<:SolarWavelengthState},rest...) = s.kind
 solar_wavelength_kind(s,rest...) = solar_wavelength_kind(rest...)
 
 # Transport models with a stacked design also define `stackable(transport) = true`.
-stacked_window_design(ws::AbstractVector,ids,backend,response) =
-    stacked_window_design(first(ws).transport,ws,ids,backend,response)
-stacked_window_design(::NonScattering,ws::AbstractVector,ids,backend,response) =
-    nonscattering_design(first(ws),ids,backend,response,stacked_sounding_arrays(ws,backend),length(ws))
+# Their method takes the keyword `staged`: the window's reused host batches
+# (`window_staging`, a `WindowStaging`), which it may pass to `stacked_sounding_arrays`.
+stacked_window_design(ws::AbstractVector,ids,backend,response;staged=NO_STAGING) =
+    stacked_window_design(first(ws).transport,ws,ids,backend,response;staged)
+stacked_window_design(::NonScattering,ws::AbstractVector,ids,backend,response;staged=NO_STAGING) =
+    nonscattering_design(first(ws),ids,backend,response,stacked_sounding_arrays(ws,backend,staged),length(ws))
 
 function nonscattering_design(w,ids,backend,response,sounding,nsounding)
     put(x) = to_backend(backend,x)

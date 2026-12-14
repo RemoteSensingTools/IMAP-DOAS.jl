@@ -430,10 +430,11 @@ reflecting-layer (`rows × layers × soundings`, the full depth `τ_k` of each
 layer a fitted boundary cuts; no layers without one) optical depths of
 windows that deferred their layer spectroscopy. Each sounding fills its own
 leading samples; padding stays zero. A nonfinite optical depth fails as the
-host assembly does.
+host assembly does. `staged` is a fitting task's `StagedStencils`, which
+holds the batch of spectral stencils, or `nothing` for a new batch.
 """
-function batched_layer_sums(sums::AbstractVector{<:DeferredLayerSums},rows,::Type{T},backend) where T
-    depths = batched_layer_sums_unchecked(sums,rows,T,backend)
+function batched_layer_sums(sums::AbstractVector{<:DeferredLayerSums},rows,::Type{T},backend;staged=nothing) where T
+    depths = batched_layer_sums_unchecked(sums,rows,T,backend,staged)
     finite = host_array(vec(all(isfinite,depths;dims=(1,2))))
     k = findfirst(!,finite)
     isnothing(k) || throw(ArgumentError(nonfinite_layer_sums_message(sums[k],rows,T,backend)))
@@ -444,7 +445,7 @@ end
 layer_sum_views(depths,nstates) =
     (; fixed=view(depths,:,1,:), coefficients=view(depths,:,2:1+nstates,:), reflector=view(depths,:,2+nstates:size(depths,2),:))
 
-function batched_layer_sums_unchecked(sums::AbstractVector{<:DeferredLayerSums},rows,::Type{T},backend) where T
+function batched_layer_sums_unchecked(sums::AbstractVector{<:DeferredLayerSums},rows,::Type{T},backend,staged=nothing) where T
     device = model_backend(to_backend(backend,T[]))
     all(s -> same_layout(s,first(sums)) && s.samples <= rows,sums) ||
         throw(DimensionMismatch("stacked layer sums need one state and layer layout and fitting grids"))
@@ -468,7 +469,7 @@ function batched_layer_sums_unchecked(sums::AbstractVector{<:DeferredLayerSums},
         end
         push!(list,(Int32(k),gas,e))
     end
-    stencil = Adapt.adapt(device,AA.batch_stencils([g.stencil for g in unique_gases],rows))
+    stencil = staged_stencils(staged,device,[g.stencil for g in unique_gases],rows)
     stencils = (; stencil, nodes=[AA.stencil_node_range(g.stencil) for g in unique_gases],
                   lengths=device_copy(device,Int32[s.samples for s in sums]))
     # Providers accumulate in a fixed order, so each sounding is reproducible.
@@ -476,13 +477,9 @@ function batched_layer_sums_unchecked(sums::AbstractVector{<:DeferredLayerSums},
         accumulate_layer_sums!(depths,provider,providers[provider],stencils)
     end
     free_device!(stencils.lengths)
-    Adapt.adapt(FreeDeviceArrays(),stencil)
+    release_stencils(staged,stencil)
     return depths
 end
-
-"""Adaptor that frees every device array of a structure, such as a spectral stencil, through `Adapt`."""
-struct FreeDeviceArrays end
-Adapt.adapt_storage(::FreeDeviceArrays,x::AbstractArray) = (KA.unsafe_free!(x); x)
 
 # Evaluate each gas of the failing sounding alone to name it.
 function nonfinite_layer_sums_message(sums::DeferredLayerSums,rows,::Type{T},backend) where T

@@ -68,6 +68,7 @@ include("model/state.jl")
 include("model/window.jl")
 include("model/potassium_defaults.jl")
 include("numerics/backend_arrays.jl")
+include("numerics/chunk_staging.jl")
 include("model/recipe.jl")
 include("model/profiles.jl")
 

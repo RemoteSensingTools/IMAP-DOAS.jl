@@ -291,7 +291,8 @@ device_leaves(x,out) = out
 
 # A Float32 stacked design of deferred windows holds only Float32 values and
 # integer indices, from the spectroscopy table to the detector basis, and
-# its evaluation infers a concrete Float32 result.
+# its evaluation infers a concrete Float32 result, whether its batches are
+# stacked anew or written into a fitting task's reused staging (`ChunkStaging`).
 function check_device_precision(backend; architecture=IBatch.AA.CPU(), opt=nothing)
     _, scenes = batched_optics_scenes(;precision=Float32,table=Float32,nodes=Float32,architecture,rounded=true,
                                       layer_optics=AnyBackendLayerSums())
@@ -307,14 +308,20 @@ function check_device_precision(backend; architecture=IBatch.AA.CPU(), opt=nothi
         @test gas.stencil isa Union{IBatch.AA.LinearSpectralStencil{Float32},IBatch.AA.CatmullRomSpectralStencil{Float32}}
         @test eltype(gas.stencil.lower) === Int32 && gas.data isa IBatch.AA.AbscoCornerWeights{Float32}
     end
-    design = IBatch.stacked_window_design(ws,ids,backend,IBatch.shared_response!(IdDict{Any,Any}(),backend,first(ws)))
-    leaves = device_leaves(design.work,device_leaves(design.arrays,Any[]))
-    @test all(a -> eltype(a) === Float32 || eltype(a) <: Integer,leaves)
-    @test design.kernel.spectral.grid_center_nm isa Float32 && design.kernel.spectral.half_width isa Float32
+    response = IBatch.shared_response!(IdDict{Any,Any}(),backend,first(ws))
     θ = IBatch.to_backend(backend,repeat(Float32[0.4,1.0,0.1],1,length(ws)))
     @test length(ids) == size(θ,1)
-    @test eltype(@inferred design(θ)) === Float32
-    opt === nothing || opt(design,θ,fixed,coefficients,first(sums))
+    # The staging a chunk fit looks up for this window and working precision.
+    staging = IBatch.ChunkStaging(backend)
+    for staged in (IBatch.NO_STAGING,IBatch.window_staging(staging,first(ws).window.id,eltype(first(ws).λ)))
+        design = IBatch.stacked_window_design(ws,ids,backend,response;staged)
+        leaves = device_leaves(design.work,device_leaves(design.arrays,Any[]))
+        @test all(a -> eltype(a) === Float32 || eltype(a) <: Integer,leaves)
+        @test design.kernel.spectral.grid_center_nm isa Float32 && design.kernel.spectral.half_width isa Float32
+        @test eltype(@inferred design(θ)) === Float32
+        opt === nothing || opt(design,θ,fixed,coefficients,first(sums))
+    end
+    IBatch.release!(staging)
     return nothing
 end
 

@@ -76,22 +76,24 @@ function stack_prior_root(roots::AbstractVector{<:AbstractArray{T,3}}) where T
 end
 
 """
-    stacked_fit(groups, inputs, alg, backend, responses; jacobian)
+    stacked_fit(groups, inputs, alg, backend, responses; jacobian, staging=nothing)
 
 Fit one window group from each of several independently prepared soundings
-with a single batched solve. `groups[k]` and `inputs[k]` are the prepared
+with a single batched solve. `staging` is the calling task's `ChunkStaging`,
+whose host batches the design reuses, or `nothing`. `groups[k]` and `inputs[k]` are the prepared
 windows and `group_inputs` of sounding `k`; each returned element is
 that sounding's vector of fits, exactly as `fit_group` returns it.
 """
 function stacked_fit(groups::AbstractVector{G},inputs::AbstractVector,alg,backend,responses;
-                     measure=unmeasured,jacobian::NonlinearJacobian) where {G<:Tuple}
+                     measure=unmeasured,jacobian::NonlinearJacobian,staging=nothing) where {G<:Tuple}
     group = first(groups)
     args = stacked_inputs(inputs)
     ids = String[s.id for s in args.states]
     affine = any(requires_affine,group)
     design!, nonlinear = measure(:batch_design) do
         designs = ntuple(Val(fieldcount(G))) do i
-            stacked_window_design([g[i] for g in groups],ids,backend,shared_response!(responses,backend,group[i]))
+            stacked_window_design([g[i] for g in groups],ids,backend,shared_response!(responses,backend,group[i]);
+                                  staged=window_staging(staging,group[i].window.id,eltype(group[i].λ)))
         end
         group_design(designs,group,backend;affine_offset=affine),
         group_nonlinear_jacobian(jacobian,designs,group,ids,backend;affine_offset=affine)
@@ -147,14 +149,14 @@ end
 # Partition one layout by detector sampling, usually one batch per footprint.
 # Each solve holds at most `batch_size` soundings.
 function fit_stack_bucket!(fits,entries::AbstractVector{E},alg,backend,responses,measure,batch_size;
-                           jacobian::NonlinearJacobian) where E
+                           jacobian::NonlinearJacobian,staging=nothing) where E
     samplings = Vector{Vector{E}}()
     for entry in entries
         i = findfirst(batch -> shares_sampling(first(batch).windows,entry.windows),samplings)
         isnothing(i) ? push!(samplings,E[entry]) : push!(samplings[i],entry)
     end
     for sampling in samplings, batch in Iterators.partition(sampling,batch_size)
-        results = stacked_fit([e.windows for e in batch],[e.inputs for e in batch],alg,backend,responses;measure,jacobian)
+        results = stacked_fit([e.windows for e in batch],[e.inputs for e in batch],alg,backend,responses;measure,jacobian,staging)
         for (entry,fit) in zip(batch,results)
             fits[(entry.scene,entry.group)] = fit
         end
@@ -163,7 +165,7 @@ function fit_stack_bucket!(fits,entries::AbstractVector{E},alg,backend,responses
 end
 
 """
-    retrieve_chunk(recipe, scenes, backend; responses=Base.Lockable(IdDict()), measure, batch_size, precision)
+    retrieve_chunk(recipe, scenes, backend; responses=Base.Lockable(IdDict()), measure, batch_size, precision, first_guess, staging)
 
 Retrieve independently prepared scenes and return their results in input
 order, as `retrieve_scene` would. Window groups with the same state
@@ -179,13 +181,15 @@ native responses between chunks, locked for concurrent fitting tasks. `precision
 scene-by-scene fits. `first_guess` carries the initial values of
 [`PreviousFootprintMedian`](@ref) states: every scene of the chunk starts
 from the values of earlier chunks, which this chunk's accepted fits then
-replace. Stage timers: `:batch_inputs`, `:batch_design`,
+replace. `staging` is the calling task's `ChunkStaging` (`chunk_staging`),
+whose host batches every stacked design of the chunk reuses, or `nothing`.
+Stage timers: `:batch_inputs`, `:batch_design`,
 `:batch_solve` and `:batch_results` for stacked fits, `:retrieval` for each
 scene fitted alone. They do not nest.
 """
 function retrieve_chunk(recipe,scenes::AbstractVector,backend;responses=Base.Lockable(IdDict{Any,Any}()),measure=unmeasured,
                         batch_size::Int=max(1,length(scenes)),precision::Type{<:AbstractFloat}=Float64,
-                        first_guess::Union{Nothing,FirstGuessMemory}=nothing)
+                        first_guess::Union{Nothing,FirstGuessMemory}=nothing,staging=nothing)
     has_walking_states(recipe) &&
         throw(ArgumentError("walking priors are fitted one sounding at a time in acquisition order"))
     check_prepared_with(recipe,scenes)
@@ -201,7 +205,7 @@ function retrieve_chunk(recipe,scenes::AbstractVector,backend;responses=Base.Loc
     fits = Dict{Tuple{Int,Int},Any}()
     for entries in values(buckets)
         fit_stack_bucket!(fits,identity.(entries),recipe.algorithm,backend,responses,measure,batch_size;
-                          jacobian=nonlinear_jacobian(recipe))
+                          jacobian=nonlinear_jacobian(recipe),staging)
     end
     for (s,scene) in pairs(scenes)
         results[s] = if stacked[s]
@@ -268,7 +272,9 @@ const SequencedScenes = Vector{Tuple{Int,SpectralScene}}
 
 Accumulate prepared scenes by `batch_group` and fit each group once it
 holds `chunk.size` scenes, with `chunk.fit(scenes)` on `chunk.fitters`
-fitting tasks (one when `chunk` names none). A fitting task first passes the
+fitting tasks (one when `chunk` names none). With `chunk.staging`, each
+fitting task creates its own staging once (`chunk.staging()`) and calls
+`chunk.fit(scenes, staging)`. A fitting task first passes the
 group through `chunk.screen` when the chunk names one
 (`screen_deferred_scenes`): it may replace scenes by rejected ones, and the
 replacements are fitted and delivered. The caller keeps preparing
@@ -297,7 +303,8 @@ function ChunkStream(deliver,chunk)
     completed = Dict{Int,Any}()
     guard = ReentrantLock()
     cancelled = Threads.Atomic{Bool}(false)
-    fitters = [Threads.@spawn fit_jobs!($completed,$guard,$cancelled,$jobs,$(chunk.fit),$(get(chunk,:screen,identity)))
+    fitters = [Threads.@spawn fit_jobs!($completed,$guard,$cancelled,$jobs,$(chunk.fit),$(get(chunk,:screen,identity)),
+                                        $(get(chunk,:staging,Returns(nothing))))
                for _ in 1:get(chunk,:fitters,SEQUENTIAL_CHUNK_FITTERS)]
     foreach(fitter -> bind(jobs,fitter),fitters)
     return ChunkStream(deliver,chunk,Dict{Int,SequencedScenes}(),jobs,fitters,completed,guard,cancelled,0,0)
@@ -305,20 +312,31 @@ end
 
 # Each task takes the next queued group, screens it and stores its results by
 # sequence number. After cancellation the remaining queued groups are dropped unfitted.
-function fit_jobs!(completed,guard,cancelled,jobs,fit,screen)
-    for job in jobs
-        cancelled[] && break
-        scenes = screen(SpectralScene[last(entry) for entry in job])
-        length(scenes) == length(job) || throw(DimensionMismatch("a chunk screen must return one scene per scene"))
-        results = fit(scenes)
-        lock(guard) do
-            for ((sequence,_),scene,result) in zip(job,scenes,results)
-                completed[sequence] = (scene,result)
+# `new_staging()` creates the task's own reused host batches (`chunk.staging`), whose
+# backend vectors the task frees when it ends.
+function fit_jobs!(completed,guard,cancelled,jobs,fit,screen,new_staging)
+    staging = new_staging()
+    try
+        for job in jobs
+            cancelled[] && break
+            scenes = screen(SpectralScene[last(entry) for entry in job])
+            length(scenes) == length(job) || throw(DimensionMismatch("a chunk screen must return one scene per scene"))
+            results = fit_chunk(fit,scenes,staging)
+            lock(guard) do
+                for ((sequence,_),scene,result) in zip(job,scenes,results)
+                    completed[sequence] = (scene,result)
+                end
             end
         end
+    finally
+        release!(staging)
     end
     return nothing
 end
+
+# A chunk fit receives the fitting task's staging when the chunk names one.
+fit_chunk(fit,scenes,::Nothing) = fit(scenes)
+fit_chunk(fit,scenes,staging) = fit(scenes,staging)
 
 function write_ready!(stream::ChunkStream,limit)
     # A failed fit must not leave the caller preparing scenes indefinitely.

@@ -60,7 +60,11 @@ a run with the deterministic `cuda_footprint` convolution.
   assembled on the host and uploaded in one copy per array: copying each
   sounding's column separately avoided those host batches, but with four
   processes on one GPU the many small synchronous transfers made the design
-  and screening stages 1.6 to 4 times slower. A stack that holds only positive zeros, such
+  and screening stages 1.6 to 4 times slower. Each fitting task keeps these
+  host batches and their device vectors from chunk to chunk (`ChunkStaging`,
+  src/numerics/chunk_staging.jl), so a design rewrites them instead of
+  allocating them anew; the device vectors hold the largest batch of each array
+  and window until the task ends. A stack that holds only positive zeros, such
   as the reflector curvature of native OCO input (`ZeroLayerCurvature`), is
   created on the device without a transfer. The extra O₂ layer of the
   effective-path reflector is allocated with the layer optical depths instead

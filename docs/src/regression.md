@@ -208,7 +208,8 @@ the upload.
   argument types listed in `DEVICE_LIBRARY` (`sin(::Float32)`, `x^y` with a
   Float32 or integer exponent, and so on); any other signature is walked.
   The stacked design of deferred layer sums must hand only Float32 values
-  and integer indices to the device (`check_device_precision`). Broadcasts,
+  and integer indices to the device (`check_device_precision`), also when
+  its batches are written into a fitting task's reused staging. Broadcasts,
   fills and reductions from GPUArrays are checked on the GPU only.
 
 ### Where Float64 ends
