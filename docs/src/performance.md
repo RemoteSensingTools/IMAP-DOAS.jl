@@ -184,6 +184,23 @@ other test runs; it is replaced by a fourth repetition, which was also run
 with four processes.) Products of 1,024
 slots of both recipes were identical in every variable.
 
+For the modern recipe on orbit 58704a, we compared `a079b21` and `f4b7917`
+with AtmosphericAbsorption 0.2.2 in both checkouts. Each process ran the
+whole orbit twice on 12 pinned threads and one shared L40S. The table gives
+the median rate of the second runs from three interleaved pairs. The
+four-process rate counts four copies of the orbit.
+
+| Modern recipe | Before | After |
+|---|---:|---:|
+| Host allocation per orbit, one process | 200.1 GB | 130.2 GB |
+| One process, slots/s | 1,205 | 1,231 |
+| Four processes, total slots/s | 3,127 | 3,276 |
+
+Host allocation fell by 35%. The throughput differences of 2–5% are
+within the run-to-run variation on this shared machine. The [full-orbit
+regression checks](regression.md) found identical values for all 241 modern
+and 244 three-window product variables across 53,616 slots per recipe.
+
 Disabling collection during a run of 8,000 slots raised one process by 20–25%
 over db61745, which bounds what removing allocations could gain. Device
 arrays are freed only when the collector finalizes them, so four processes

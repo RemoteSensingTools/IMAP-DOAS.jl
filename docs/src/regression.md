@@ -162,16 +162,20 @@ hash and numbers into `reference.toml`; commit the file with a message that
 says why the numbers moved. A recorded product that is missing or changed is
 reported and replaced when recording, and stops a plain run before it starts.
 
-Recorded numbers (L40S, Xeon Platinum 8462Y+, revision 6ac4f15 in `reference.toml`):
+Recorded numbers (L40S, Xeon Platinum 8462Y+, revision f4b7917 in `reference.toml`):
 
 | Run | slots/s | Host allocation | GC fraction |
 |---|---:|---:|---:|
-| Three-window recipe, orbit 58704a, one process, 16 threads | 1,705 | 183.9 GB | 0.36 |
-| Modern recipe, orbit 58704a, one process, 16 threads | 1,381 | 200.1 GB | 0.35 |
-| Three-window recipe, 12 JJA granules, four processes | 5,080 | 1,853 GB (four processes) | 0.31 |
+| Three-window recipe, orbit 58704a, one process, 16 threads | 1,764 | 113.2 GB | 0.33 |
+| Modern recipe, orbit 58704a, one process, 16 threads | 1,489 | 130.2 GB | 0.33 |
+| Three-window recipe, 12 JJA granules, four processes | 5,102 | 1,138.9 GB (four processes) | 0.25 |
 
-These are the faster of two repetitions; the first gave 972, 924 and 4,131
-slots/s.
+The table shows the faster of two repetitions. The first gave 994, 929 and
+4,086 slots/s, respectively. Compared with the previous reference (`6ac4f15`),
+the four processes allocated 39% fewer bytes across the 12 granules, with
+throughput within 1% of the previous rate. For both orbit products, only
+provenance changed, including the AtmosphericAbsorption version and source
+hash. The comparison covered every variable and its attributes.
 
 ## Float32 on the device
 
