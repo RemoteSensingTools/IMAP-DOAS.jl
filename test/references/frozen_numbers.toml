@@ -3,7 +3,7 @@
 # `bitwise` holds the SHA-256 of every entry's bits per platform, `fingerprints` a weighted sum
 # and scale of every design and Jacobian array, `float64_fits` the Float64 fits.
 format = 2
-recorded_from = "0bce890843"
+recorded_from = "4bb8766add"
 
 [bitwise."Julia 1.12.6, x86_64 sapphirerapids, -O1, check-bounds 1"]
 "design|AfterILS shift and log water|Float32|CatmullRomInterpolant|1" = "213ede8b9e66471ca5d69fa2a8ccbdc0df6b02f1c9c42c5af273171bfad18b32"
@@ -14,22 +14,22 @@ recorded_from = "0bce890843"
 "design|BeforeILS Legendre SurfaceSIF|Float32|LinearInterpolant|1" = "90a7830bf84c5714a14b803337179bc755d621cef71f9679cdafdb79f06554c8"
 "design|BeforeILS Monomial ApparentSIF|Float32|CatmullRomInterpolant|1" = "c1488e64ea68ae57c60d9b8566960b868bad8f77e4f231ef6c440fff8088e9f5"
 "design|archived OCO subcolumns|Float32|CatmullRomInterpolant|1" = "fe698ba13f34be9c56e9c93aa84914ccaf36a017628300963153cdf582857f7d"
-"design|atmospheric velocity with a separate surface column|Float32|CatmullRomInterpolant|1" = "3f3a53d4eafa1cb0fc388c10da0976348a7d37736f2aa9a29168568baf266d3f"
+"design|atmospheric velocity with a separate surface column|Float32|CatmullRomInterpolant|1" = "becaccae57dcd82fbc17029d6dafdf8a0c00cb1ce51e5e8d87cde9f6478d9e05"
 "design|detector shift with a large atmospheric velocity|Float32|CatmullRomInterpolant|1" = "3df4a50f9821a6bb84f7cba2a45285b64a35d1d2f207b2f93b6ce676fe2f4aa5"
 "design|log radiance with relative SIF|Float32|CatmullRomInterpolant|1" = "2c69965c8b899832247d73f1b22d2960961d7ac407b5fe62d8c4525e74bf8af4"
 "design|no emission, detector offset, state kind defined outside IMAPDOAS|Float32|CatmullRomInterpolant|1" = "ba4be7d1542dc8386edba4986192872f2ee9dee73c961b9eb9d15d38889ae33f"
 "design|profile modes and log scale|Float32|CatmullRomInterpolant|1" = "9b073d774d726ce55fd3f22a8878c3fe93260ffc7fa93a165c31ab2369695f4d"
-"design|reflector inside the atmosphere, curved layer depths|Float32|CatmullRomInterpolant|1" = "78638d467abed09231b215385c7baaf43df9dd1db10ca772b3535757b9ca8580"
-"design|reflector, potassium width, solar velocity|Float32|CatmullRomInterpolant|1" = "6ccf0271487edeef5cd23cfad092af8d9d7da594b51ea931d475fce0c25a2dc5"
+"design|reflector inside the atmosphere, curved layer depths|Float32|CatmullRomInterpolant|1" = "b4a915b4c77c163db2dfb3349e22d5f0189b1fc396a1b50488e4244649d4182a"
+"design|reflector, potassium width, solar velocity|Float32|CatmullRomInterpolant|1" = "643496f4f2b537eaae233cd5481add999b565b4855e67b2837614174f0dfb3b0"
 "fit|BeforeILS Legendre SurfaceSIF|Float32" = "726037a1642fff8763a17e69833d5628d0a5b56782947aecca9cf465f0f20665"
 "fit|BeforeILS Legendre SurfaceSIF|Float64" = "c09836bad27d1364161f6f30caed14a1bee76b6729a04d4cb5371bf29a9dd604"
-"fit|atmospheric velocity with a separate surface column|Float32" = "500ac348bdbad5b859678033681f660c23967bb908a208e5731d60551bf21590"
-"fit|atmospheric velocity with a separate surface column|Float64" = "a73405d8760d6429919958b5ac7caba2673d0db88e89399603493cae48e0f4c5"
+"fit|atmospheric velocity with a separate surface column|Float32" = "d3b81ad60688c70d37b72a3722816ddb732a898c6670490822e84d33511fce5b"
+"fit|atmospheric velocity with a separate surface column|Float64" = "976d2b80a1b6f6aa8d5de3665c124694f3bd1f51c41df5f26f8638b1e101cd6d"
 "fit|log radiance with relative SIF|Float32" = "1b4ae559c1f0875fe7b9925b0f174db1a602fec83dfb78eee193ea440b618d00"
 "fit|log radiance with relative SIF|Float64" = "abef4adf0a96e7e3017a34128b4e02f600ad0da46f0ac39f73219b78fbb634b3"
 "fit|profile modes and log scale|Float32" = "d2900bc6dcc0062111f9c8c63f225676cec36a969c6bf07732f4cd2f7818a5a3"
 "fit|profile modes and log scale|Float64" = "9fafa430c546be2463f08cad9efb1e223a0a88368fb41dea094bc343a6d6962b"
-"stacked|effective_surface_scenes|Float32|CatmullRomInterpolant" = "ef658fc30ecd57847151faa1c0ff76e8e60216c9c973c300ef88c23d68b92157"
+"stacked|effective_surface_scenes|Float32|CatmullRomInterpolant" = "021235c977c91058887853375d661725d1890287f1336d02441de4394b8174eb"
 "stacked|stacked_scenes|Float32|CatmullRomInterpolant" = "5bf5c207456b542aa5ca8b70fdce6b79ec50e350274763aec8f08ca097561392"
 
 [bitwise."Julia 1.12.6, x86_64 sapphirerapids, -O2, check-bounds 1"]
@@ -41,22 +41,22 @@ recorded_from = "0bce890843"
 "design|BeforeILS Legendre SurfaceSIF|Float32|LinearInterpolant|1" = "f640f79b8daf55c01f289b8ba7cc2561e394cf0ff73915be622d86b147bb8ac4"
 "design|BeforeILS Monomial ApparentSIF|Float32|CatmullRomInterpolant|1" = "6f09fd6ca139410b3913dd9cf88d8aab50fa6b09798c10813236e4109b2c530f"
 "design|archived OCO subcolumns|Float32|CatmullRomInterpolant|1" = "ce6e5b4ba64d2517927bb7497be8bf85de72b94ed3797731372a46a12efa40f6"
-"design|atmospheric velocity with a separate surface column|Float32|CatmullRomInterpolant|1" = "47e51f78c5443f08e8905eb4b1135f72821087ffd5a050b1742792131af7f433"
+"design|atmospheric velocity with a separate surface column|Float32|CatmullRomInterpolant|1" = "bebd1f08d5f44c0a9018c05ef5789cc9c6264425ea7031116d506f8f70b0ea07"
 "design|detector shift with a large atmospheric velocity|Float32|CatmullRomInterpolant|1" = "2b43aef646f4694818a5c8e7a55f79b75f71db498d1bc762ee10311df270778d"
 "design|log radiance with relative SIF|Float32|CatmullRomInterpolant|1" = "2c69965c8b899832247d73f1b22d2960961d7ac407b5fe62d8c4525e74bf8af4"
 "design|no emission, detector offset, state kind defined outside IMAPDOAS|Float32|CatmullRomInterpolant|1" = "bce782ddaf779389217cc66ca5967b8b472bfeefc776b961e51235988b26ca91"
 "design|profile modes and log scale|Float32|CatmullRomInterpolant|1" = "9b073d774d726ce55fd3f22a8878c3fe93260ffc7fa93a165c31ab2369695f4d"
-"design|reflector inside the atmosphere, curved layer depths|Float32|CatmullRomInterpolant|1" = "a8689006994d6ef889635437fec71e2db93ce97b9609d8b2f65cfca6f70f8d98"
-"design|reflector, potassium width, solar velocity|Float32|CatmullRomInterpolant|1" = "f726ed388363a387c52ab6094f5f98d4cb13e5ee5d1d5ed23528eba0881ea969"
+"design|reflector inside the atmosphere, curved layer depths|Float32|CatmullRomInterpolant|1" = "fc5182bfb573f2dc691f4c099cf9e1a6bfa50daf53cc366ff106f11cf860d901"
+"design|reflector, potassium width, solar velocity|Float32|CatmullRomInterpolant|1" = "5f5f994043356731ef81abe80f3ab51d5b23f161452063f336d5b0197c7e4f37"
 "fit|BeforeILS Legendre SurfaceSIF|Float32" = "a1417ccb09b782381971f9a2843dfb918ccd3440d7837447a4e9e1e64d49006b"
 "fit|BeforeILS Legendre SurfaceSIF|Float64" = "b0eefe49868cab83848cb27bce4f72f186032e9bc5c87f234fc75e2f6699683c"
-"fit|atmospheric velocity with a separate surface column|Float32" = "ff3a0ced0e241274ef5702d2f07df0597265aa436bf921b6eebee462d4b7fdc3"
-"fit|atmospheric velocity with a separate surface column|Float64" = "4691a86228eeef357dd3ae591854ac07bf4f96a86197b378ceacde892736f27b"
+"fit|atmospheric velocity with a separate surface column|Float32" = "abbc84b706e2ff671121a7d2fa115e4c94176057cde807c2309fa95a6c92b0be"
+"fit|atmospheric velocity with a separate surface column|Float64" = "6806831ebb0b88d8cd98e812902c0caf5e33a15596c1f8a92cf644c05f9172bb"
 "fit|log radiance with relative SIF|Float32" = "1b4ae559c1f0875fe7b9925b0f174db1a602fec83dfb78eee193ea440b618d00"
 "fit|log radiance with relative SIF|Float64" = "abef4adf0a96e7e3017a34128b4e02f600ad0da46f0ac39f73219b78fbb634b3"
 "fit|profile modes and log scale|Float32" = "9be50d9c66459fff79b2dcddbf15019cdc596bf86928eb8609586be3e974ed7f"
 "fit|profile modes and log scale|Float64" = "a42c8e5d7d49f55bd087ecdddb767bc2af21e46d284225e74f3245e765b7ef40"
-"stacked|effective_surface_scenes|Float32|CatmullRomInterpolant" = "262db5cdac6606bb8e604a1d4bfec813cdcabcac944c6975785c7407b7ff6f63"
+"stacked|effective_surface_scenes|Float32|CatmullRomInterpolant" = "acfa598afeb1e6b80b1009cbba79c2f87a0172135e4df4b95258abafbca8c427"
 "stacked|stacked_scenes|Float32|CatmullRomInterpolant" = "a8930bce60ba9f3192ab1ce40287d0e992f872491614e5f178e7e958fa3ee2d8"
 
 [fingerprints]
@@ -68,14 +68,14 @@ recorded_from = "0bce890843"
 "design|BeforeILS Legendre SurfaceSIF|Float32|LinearInterpolant|1" = [[176.1646948420377, 252.3818369347993], [176.1646948420377, 252.3818369347993], [1291.3946105548869, 73063.95884390682]]
 "design|BeforeILS Monomial ApparentSIF|Float32|CatmullRomInterpolant|1" = [[208.7395696500169, 249.48166506150585], [208.7395696500169, 249.48166506150585], [1236.926878362293, 80715.90039933455]]
 "design|archived OCO subcolumns|Float32|CatmullRomInterpolant|1" = [[67.9212689923373, 67.9212689923373], [67.9212689923373, 67.9212689923373], [-16.398959589109296, 16.398959589109296]]
-"design|atmospheric velocity with a separate surface column|Float32|CatmullRomInterpolant|1" = [[266.82458869919907, 266.82458869919907], [266.82458869919907, 266.82458869919907], [-0.037833243675681895, 0.08219721974062279]]
+"design|atmospheric velocity with a separate surface column|Float32|CatmullRomInterpolant|1" = [[197.18367355877174, 197.18367355877174], [197.18367355877174, 197.18367355877174], [-0.016102945990577107, 0.050385129158154095]]
 "design|detector shift with a large atmospheric velocity|Float32|CatmullRomInterpolant|1" = [[27.841383758747586, 1459.4700825673615], [27.841383758747586, 1459.4700825673615], [117.96093037055952, 118.28325504242632]]
 "design|log radiance with relative SIF|Float32|CatmullRomInterpolant|1" = [[45.51108288611382, 48.39395267099537], [45.51108288611382, 48.39395267099537], [24.546037529684305, 26.63957542118589]]
 "design|no emission, detector offset, state kind defined outside IMAPDOAS|Float32|CatmullRomInterpolant|1" = [[175.59194236009048, 251.80933202163965], [175.59194236009048, 251.80933202163965], [1291.602937021075, 73065.42603250594]]
 "design|profile modes and log scale|Float32|CatmullRomInterpolant|1" = [[130.5594189980991, 130.5594189980991], [130.5594189980991, 130.5594189980991], [-6.845674453315977, 9.39055644954675]]
-"design|reflector inside the atmosphere, curved layer depths|Float32|CatmullRomInterpolant|1" = [[266.2936861821815, 266.2936861821815], [266.2936861821815, 266.2936861821815], [-0.009399470793882174, 0.03847241797224914]]
-"design|reflector, potassium width, solar velocity|Float32|CatmullRomInterpolant|1" = [[266.8237249215518, 266.8237249215518], [266.8237249215518, 266.8237249215518], [-0.03783994447902018, 0.08200780356452533]]
-"stacked|effective_surface_scenes|Float32|CatmullRomInterpolant" = [[792.5681481692498, 792.5681481692498], [-0.13812830010402652, 0.5386546324036213]]
+"design|reflector inside the atmosphere, curved layer depths|Float32|CatmullRomInterpolant|1" = [[202.54922041280878, 202.54922041280878], [202.54922041280878, 202.54922041280878], [-0.02094309733329512, 0.04412578256940972]]
+"design|reflector, potassium width, solar velocity|Float32|CatmullRomInterpolant|1" = [[197.1801458148166, 197.1801458148166], [197.1801458148166, 197.1801458148166], [-0.016122625135949843, 0.049477900531175185]]
+"stacked|effective_surface_scenes|Float32|CatmullRomInterpolant" = [[579.2571270731812, 579.2571270731812], [-0.03766797502141759, 0.33453414275308563]]
 "stacked|stacked_scenes|Float32|CatmullRomInterpolant" = [[547.4825136276806, 658.041615484033], [-5.558757075993939, 6.223487407320132]]
 
 [[float64_fits."BeforeILS Legendre SurfaceSIF"]]
@@ -88,8 +88,8 @@ status = "converged"
 [[float64_fits."atmospheric velocity with a separate surface column"]]
 accepted = true
 names = ["red.P0", "red.sif", "red.potassium_area", "pressure", "width", "velocity", "atmosphere"]
-posterior_sigma = [0.00013728691386961404, 0.00013345280007492005, 5.039210938849877e-6, 0.12351349922822692, 0.07953958365318048, 1.455486920609645, 2.2692275505638304]
-state = [0.9099964403573954, 0.020002981758410622, 0.0015000360010713905, 944.9978307696964, 18.00177656244095, 2245.002173754099, 35.00858563432348]
+posterior_sigma = [0.00014102882921292347, 0.0001377231664910973, 7.102933174478118e-6, 0.06259884893449885, 0.11922792271766693, 1.522695643569149, 0.4925569028052356]
+state = [0.9099968996684413, 0.020002487259368172, 0.0014999987258256194, 945.0004145186485, 18.00179379870718, 2245.0050098864303, 35.003038736515855]
 status = "converged"
 
 [[float64_fits."log radiance with relative SIF"]]
