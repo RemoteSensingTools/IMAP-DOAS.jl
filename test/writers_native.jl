@@ -16,14 +16,15 @@ const L1B_TARGET_FRAME = 3               # a target-mode frame: its spectra are 
 const L1B_FIRST_TIME = DateTime(2025, 7, 15, 11, 27, 19)
 # (footprint, frame) of undecodable operation-mode entries: two in rows the runs write, one outside them.
 const L1B_UNDECODABLE_MODES = ((8, 2), (1, 5), (4, 7))
+const L1B_FILLED = (8, 1)                # (footprint, frame) of a written row whose longitude the L1B lacks
 
-"""The L1B fields of the columnar product, added to the offline L1B; footprint 2 of frame 1 keeps the L1B fill."""
+"""The L1B fields of the columnar product, added to the offline L1B; the longitude of `L1B_FILLED` is the L1B fill."""
 function add_l1b_fields!(path)
     h5open(path, "r+") do h
         nf, nt = size(read(h["SoundingGeometry/sounding_id"]))
         grid(f) = [f(fp, t) for fp in 1:nf, t in 1:nt]
         g = "SoundingGeometry/sounding_"
-        h[g * "longitude"] = grid((fp, t) -> fp == 2 && t == 1 ? -999999f0 : Float32(100 + fp - 0.5t))
+        h[g * "longitude"] = grid((fp, t) -> (fp, t) == L1B_FILLED ? -999999f0 : Float32(100 + fp - 0.5t))
         h[g * "solar_azimuth"] = grid((fp, t) -> Float32(120 + fp + t))
         h[g * "azimuth"] = grid((fp, t) -> Float32(200 - fp + t))
         h[g * "land_fraction"] = grid((fp, t) -> Float32(12.5fp))
@@ -58,14 +59,16 @@ function check_l1b_fields(nc, l1)
     @test attrs("quality_flag")["flag_masks"] isa Vector{UInt64} && attrs("land_water_indicator")["flag_values"] isa Vector{Int8}
     h5open(l1) do f
         l1b(name) = read(f["SoundingGeometry/sounding_$name"])
-        for (column, name) in (("latitude", "latitude"), ("solar_zenith_angle", "solar_zenith"), ("sensor_azimuth_angle", "azimuth"),
+        for (column, name) in (("latitude", "latitude"), ("solar_zenith_angle", "solar_zenith"), ("solar_azimuth_angle", "solar_azimuth"),
+                               ("sensor_zenith_angle", "zenith"), ("sensor_azimuth_angle", "azimuth"),
                                ("land_fraction", "land_fraction"), ("land_water_indicator", "land_water_indicator"),
                                ("time_tai93", "time_tai93"), ("surface_altitude", "altitude"))
             stored, source = read_nc(column), l1b(name)
             @test all(isequal(stored[r], oftype(stored[r], source[fps[r], frames[r]])) for r in eachindex(frames))
         end
         longitude = read_nc("longitude")
-        @test all(r -> fps[r] == 2 && frames[r] == 1 ? isnan(longitude[r]) : longitude[r] == l1b("longitude")[fps[r], frames[r]],
+        @test L1B_FILLED in zip(fps, frames)
+        @test all(r -> (fps[r], frames[r]) == L1B_FILLED ? isnan(longitude[r]) : longitude[r] == l1b("longitude")[fps[r], frames[r]],
                   eachindex(frames))
         time = read_nc("time")
         @test all(r -> time[r] == Dates.datetime2unix(L1B_FIRST_TIME + Millisecond(333frames[r] + 10fps[r])), eachindex(frames))
@@ -153,6 +156,7 @@ end
         @test bytes2hex(IMAPDOAS.sha256(checkpoint)) == header.attributes["sequence_checkpoint_sha256"]
         @test [fp["footprint"] for fp in TOML.parse(checkpoint)["footprints"]] == [1, 8]
         @test header.dims[1].length == 2 * length(frames)
+        check_units(run)
         # Pixel capacity from the configured pixel ranges; every delivered fit in its row.
         d = I.describe_product(run, run.product)
         @test only(d.groups).pixel_capacity == [length(780:833)]

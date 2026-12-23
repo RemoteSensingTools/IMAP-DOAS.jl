@@ -92,16 +92,12 @@ import OptimalEstimationRetrievals as OE
     @test only(only(physical_scene.groups)).reflector_edges_hpa == [200.,600.,surface]
     @test simulate(physical_scene,[c,sif],[700.]) == simulate(scene,[c,sif],[700.])
     @test simulate(physical_scene,[c,sif],[surface]) == simulate(scene,[c,sif],[surface])
-    # The production precision forward model, and a fit of a pressure beyond the surface.
+    # The production precision forward model.
     @test simulate(prepare(recipe,Dict("test"=>input);precision=Float32),[c,sif],[1110.]) ≈
         expected_radiance(1110.) atol=2e-6
-    truth = 1155.
-    input["radiance"] = expected_radiance(truth)
-    fitted = only(only(retrieve(recipe,prepare(recipe,Dict("test"=>input)))).fits)
-    @test fitted.status === :converged
-    @test fitted.state ≈ [c,sif,truth] atol=1e-4
 
-    @testset "Fixed water in a log-radiance reflector fit" begin
+    # native_sif_recipe.jl fits such windows, above and below the surface.
+    @testset "Fixed water in a log-radiance reflector window" begin
         function broadening_table(nodes)
             sections = [absorption(λtable[k],p,t)*(1+10vmr)
                         for k in reverse(eachindex(λtable)), vmr in nodes,
@@ -135,15 +131,9 @@ import OptimalEstimationRetrievals as OE
                          water_depth*fraction .+ clamp((p-surface)/(upper-surface),0.,1.) .* slab
             return c .* (response * (input["solar"] .* exp.(-2.4 .* full_depth)) .+ sif)
         end
-        for p in (740.,surface,truth,upper)
-            synthetic = wet_radiance(p)
-            tested = merge(wet_input,Dict("radiance"=>synthetic))
-            prepared_wet = prepare(wet_recipe,Dict("wet"=>tested))
-            @test simulate(prepared_wet,[log(c)],[p,sif]) ≈ synthetic atol=2e-14
-            p in (740.,truth) || continue
-            wet_fit = only(only(retrieve(wet_recipe,prepared_wet)).fits)
-            @test wet_fit.status === :converged
-            @test wet_fit.state ≈ [log(c),p,sif] atol=1e-4
+        prepared_wet = prepare(wet_recipe,Dict("wet"=>wet_input))
+        for p in (740.,surface,1155.,upper)
+            @test simulate(prepared_wet,[log(c)],[p,sif]) ≈ wet_radiance(p) atol=2e-14
         end
     end
 

@@ -80,6 +80,14 @@ end
         @test tentative.status isa IMAPDOAS.PotassiumWeakCandidate && IMAPDOAS.emission_flag(tentative.status)
         @test tentative.snr ≈ 3.1 rtol=1e-4
 
+        # Where the residual scatters more than the noise, the scatter sets the uncertainty: noise that is
+        # too small by a factor of ten claims no more significance.
+        scattered = (;positive...,residual=copy(positive.residual))
+        scattered.residual[rows] .+= 2 .* vec(w.noise) .* (-1) .^ eachindex(rows)
+        understated = (;w...,noise=w.noise ./ 10)
+        @test IMAPDOAS.detect_potassium_emission(understated,scattered,rows,1).snr ≈
+              IMAPDOAS.detect_potassium_emission(w,scattered,rows,1).snr rtol=1e-5
+
         negative = (;fit...,residual=copy(fit.residual))
         negative.residual[rows] .-= T.(area .* signature)
         absorption = IMAPDOAS.detect_potassium_emission(w,negative,rows,1;cache)

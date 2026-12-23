@@ -72,7 +72,6 @@ first_observation(data) = merge(data, Dict(k => data[k][:, 1:1] for k in ("radia
         scene = prepare(recipe, Dict("red" => data))
         prepared = only(only(scene.groups))
         rest_grid = prepared.solar_wavelength_nm .+ prepared.center_nm
-        # The support is padded by the reach of the interpolation stencil.
         # The support is padded by the reach of the interpolation stencil; the
         # last node lies less than one node spacing beyond the padded support.
         spacing = minimum(diff(fine)) / maximum(doppler)
@@ -87,7 +86,8 @@ first_observation(data) = merge(data, Dict(k => data[k][:, 1:1] for k in ("radia
             expected = 0.8 .* (response * reverse(AA.solar_transmittance(lines, ν; disk_fraction=0.35)))
             @test maximum(expected) - minimum(expected) > 0.05
             y = simulate(scene, [0.8], [shift_pm]; sounding)
-            @test maximum(abs, y - expected) < 5e-4
+            # Adding the telluric and solar velocities instead of multiplying their factors changes it by 6e-5.
+            @test maximum(abs, y - expected) < 5e-6
             return y
         end
 
@@ -132,7 +132,7 @@ first_observation(data) = merge(data, Dict(k => data[k][:, 1:1] for k in ("radia
         @test_throws "share source provenance" read_recipe(recipe_path)
         spline_scene = prepare(spline_run.recipe,Dict("red"=>data))
         for (i,shift) in enumerate((30.0,-24.0))
-            @test maximum(abs, simulate(spline_scene,[0.8],[shift];sounding=i) - modeled[i]) < 5e-4
+            @test maximum(abs, simulate(spline_scene,[0.8],[shift];sounding=i) - modeled[i]) < 1e-6     # the spline between its nodes
         end
         attrs = product_attributes(run_retrieval(spline_run))
         @test attrs["solar_source"] == "solar_spline"

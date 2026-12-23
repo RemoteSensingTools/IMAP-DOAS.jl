@@ -23,7 +23,8 @@ include("test_groups.jl")
 Test files: quality.jl first, so that its JET analysis of the package sees no
 methods added by other test files; then slowest first, so that the longest
 ones start at once. A tuple runs on one worker in order: frozen_numbers.jl
-evaluates the Float32 designs whose compilation float32_purity.jl inspects.
+evaluates the Float32 designs whose compilation float32_purity.jl inspects,
+and native_sif_recipe.jl reads through the reader native_blocks.jl compiles.
 """
 const TEST_FILES = [
     "quality.jl",
@@ -57,7 +58,7 @@ const TEST_FILES = [
     "effective_oxygen_pressure.jl",
     "archived_oco_subcolumns.jl",
     "priors.jl",
-    "native_blocks.jl",
+    ("native_blocks.jl", "native_sif_recipe.jl"),
     "spectral_shapes.jl",
     "example_recipes.jl",
     "isotopologues.jl",

@@ -104,22 +104,6 @@ function write_run(dir, l1, met, frames, fps; atmosphere=nothing, workers=nothin
     return read_run(path)
 end
 
-# Dry-air columns (molecules cm⁻²) between the edges (Pa) in thin slices, with the GRS 80
-# gravity formula and inverse-square reduction with height, independent of the package.
-function independent_dry_columns(edges,temperature,q,latitude,altitude; slices=2000)
-    surface_gravity = 9.780327 * (1 + 0.0053024sind(latitude)^2 - 0.0000058sind(2latitude)^2)
-    columns = zeros(length(q))
-    for k in reverse(eachindex(q))
-        dp = (edges[k+1]-edges[k])/slices
-        for i in 1:slices
-            g = surface_gravity * (6371e3/(6371e3+altitude))^2
-            columns[k] += (1-q[k]) * dp/g * 6.02214076e23/0.0289647/1e4
-            altitude += dp/(edges[k+1]-(i-0.5)dp) * 287.05*temperature[k]*(1+0.6078q[k]) / g
-        end
-    end
-    return columns
-end
-
 function check_scene(scene,h,m,metids)
     fp,t = scene.footprint, scene.frame
     id = h["SoundingGeometry/sounding_id"][fp,t]
@@ -144,7 +128,7 @@ function check_scene(scene,h,m,metids)
     edges = vcat(max(0.,1.5*pressure[1]-pressure[2]/2), (pressure[2:end] .+ pressure[1:end-1])./2, psurf)
     expected_dry = independent_dry_columns(edges,m[metkey("Meteorology/temperature_profile_met")][:,metfp,mt],q,
         h["SoundingGeometry/sounding_latitude"][fp,t],h["SoundingGeometry/sounding_altitude"][fp,t])
-    @test w.dry_air_column_molec_cm2 ≈ expected_dry rtol=5e-5
+    @test w.dry_air_column_molec_cm2 ≈ expected_dry rtol=5e-5    # the two gravity formulas differ by 1.5e-5
     p = 780:833
     @test w.pixel == p
     coef = Float64.(h["InstrumentHeader/dispersion_coef_samp"][:,fp,1])
@@ -696,6 +680,7 @@ end
     allbits = reduce(|,ext.RADIANCE_QUALITY_BITS)
     @test iszero(ext.documented_radiance_bits(""))
     @test ext.documented_radiance_bits("34: sco2 rad wrapped, 37: anything") == UInt64(1)<<34
+    @test iszero(ext.documented_radiance_bits("34: o2 rad wrapped"))    # bit 34 belongs to the strong CO₂ band
     @test !ext.native_quality_ok([1],UInt64(1)<<34,UInt64(0))
     for band in 1:3, bit in (15+band,28+band,31+band)
         flag = UInt64(1)<<bit
@@ -853,6 +838,12 @@ end
                     @test only(w.incident_airmass) ≈ secd(h["SoundingGeometry/sounding_solar_zenith"][fp,frame])
                 end
             end
+        end
+        # The hydrostatic atmosphere is one per band and ends at the band's own Met surface pressure.
+        NativeExtension.with_oco(run.scene) do orbit
+            surface_hpa(band) = last(NativeExtension.native_profile(orbit,1,1;band).pressure_edges_hpa)
+            @test surface_hpa.(1:3) == orbit.variables.meteo.surface_pressure[:,1,end] ./ 100
+            @test allunique(NativeExtension.atmosphere_key.(Ref(I.HydrostaticOCOAtmosphere()),1:3))
         end
         # The fit of the archived water subcolumns, and its provenance in the product.
         attrs = product_rows(run_retrieval(run)).attributes

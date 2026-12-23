@@ -93,7 +93,7 @@ end
         @test a.base_center_source == "gas_reference:prior_vmr/CO2"
         @test a.sigma_source == "specified"
         @test a.sequence_status == "independent" && !a.warm_started
-        @test a.fitted ≈ 1.04 atol=1e-3
+        @test a.fitted ≈ 1.04 atol=1e-6             # as the noise-free fit of the same scene in model.jl
         @test !isempty(a.rule["reason"])
         @test length(a.provenance["scene_sha256"]) == 64
         @test_throws ArgumentError explain_prior(CDF5(),file,"unknown")
