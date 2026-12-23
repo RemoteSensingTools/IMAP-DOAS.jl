@@ -10,11 +10,12 @@ function prepare(recipe::Recipe,path::AbstractString; precision=Float64, backend
         read_sounding(node,recipe,precision,Int(quantity(node,"frame",0)),Int(quantity(node,"footprint",0)),
                       sources;sounding_id=id,is_fire=flagged)
     end
+    isfile(path) || throw(ArgumentError("the scene file $path does not exist"))
     h5open(path,"r") do f
         if haskey(f,"soundings")
             scenes = with_subgroup(f,"soundings") do soundings
                 map(sort!(collect(keys(soundings)))) do key
-                    with_subgroup(from_node,soundings,key)
+                    reading_file(() -> with_subgroup(from_node,soundings,key),"$path, sounding $key")
                 end
             end
             if any(s -> s.sequence isa PreviousAccepted,recipe.states)
@@ -22,7 +23,7 @@ function prepare(recipe::Recipe,path::AbstractString; precision=Float64, backend
             end
             return scenes
         end
-        [from_node(f)]
+        [reading_file(() -> from_node(f),path)]
     end
 end
 
@@ -52,7 +53,10 @@ function visit_scenes(f, r, input::OCOInput; worker=_ -> identity,measure=unmeas
 end
 
 # A run continuing a checkpoint checks its L1B selection as `run_retrieval` does.
-prepare(r::Run) = prepare_input(r,r.scene;check_selection=sequence_selection_check(r))
+function prepare(r::Run)
+    check_input_files(r)
+    return prepare_input(r,r.scene;check_selection=sequence_selection_check(r))
+end
 prepare_input(r,path::AbstractString;check_selection=no_selection_check) =
     prepare(r.recipe,path;precision=r.precision,backend=r.backend,fire_sounding_ids=r.fire_sounding_ids)
 function prepare_input(r,input::OCOInput;check_selection=no_selection_check)
@@ -61,7 +65,7 @@ function prepare_input(r,input::OCOInput;check_selection=no_selection_check)
     # Deferred effective O₂ slabs are checked once all scenes are prepared, one
     # batch of soundings at a time.
     scenes = SpectralScene[]
-    for part in Iterators.partition(prepared,screen_batch_size(r))
+    for part in Iterators.partition(prepared,r.sounding_batch_size)
         append!(scenes,screen_deferred_scenes(part,r.backend))
     end
     # Ready and rejected soundings can have different window layouts. Keep their
@@ -71,12 +75,18 @@ function prepare_input(r,input::OCOInput;check_selection=no_selection_check)
     return collect(Union{variants...},scenes)::Vector{<:SpectralScene}
 end
 
-# Soundings screened together by `prepare_input`: a run's batch, else the backend's default.
-screen_batch_size(r) = default_sounding_batch_size(r.backend)
-screen_batch_size(r::Run) = r.sounding_batch_size
+"""
+    prepare(recipe, input::OCOInput; options...)
 
-"""Prepare selected native OCO spectra for inspection or paired-model studies."""
-function prepare(r::Recipe,input::OCOInput;precision=Float64,backend::ComputeBackend=CPU(),fire_sounding_ids=())
-    precision in (Float32,Float64) || throw(ArgumentError("precision must be Float32 or Float64"))
-    return prepare_input((;recipe=r,precision,backend,fire_sounding_ids=checked_fire_ids(fire_sounding_ids)),input)
+Prepare selected native OCO spectra for inspection or paired-model studies.
+`options` are those of the keyword constructor `Run(model; …)` that apply to
+preparation, such as `precision`, `backend` and `fire_sounding_ids`.
+"""
+function prepare(r::Recipe,input::OCOInput;options...)
+    # A run, so that the reader finds every option it asks for, with the run's default. Nothing is written.
+    run = Run(r;scene=input,output=UNWRITTEN_PRODUCT,options...)
+    check_input_files(run)
+    return prepare_input(run,input)
 end
+"""Output of the run `prepare(recipe, ::OCOInput)` builds; a preparation writes no product."""
+const UNWRITTEN_PRODUCT = "unwritten.nc"

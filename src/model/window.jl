@@ -102,6 +102,10 @@ function validate_window_options(window::Window)
     spectral_interval(window.range_nm,"$path.range_nm")
     isfinite(window.reference_nm) && window.reference_nm > 0 ||
         throw(ArgumentError("$path.reference_nm must be positive and finite"))
+    lower, upper = window.range_nm
+    tabulated_shape(window.sif_shape) || lower-MAX_REFERENCE_DISTANCE_NM <= window.reference_nm <= upper+MAX_REFERENCE_DISTANCE_NM ||
+        throw(ArgumentError("$path.reference_nm = $(window.reference_nm) lies more than $MAX_REFERENCE_DISTANCE_NM nm from the window " *
+                            "($lower to $upper nm); correct it, or give a tabulated sif_shape that covers it"))
     window.degree >= 0 || throw(ArgumentError("$path.continuum_degree must be a nonnegative integer"))
     allunique(window.states) || throw(ArgumentError("$path.states must contain distinct names"))
     allunique(window.fixed_gases) || throw(ArgumentError("$path.fixed_gases must contain distinct names"))

@@ -45,6 +45,8 @@ struct ComponentPriorProvider end
     @test_throws "positive and finite" Window(:bad;range_nm=(758,Inf))
     @test_throws "nonnegative integer" Window(:bad;range_nm=(758,759),continuum_degree=-1)
     @test_throws "post_ils" Window(:bad;range_nm=(758,759),fit_space=LogRadianceSpace(),continuum=BeforeILS())
+    # A reporting wavelength far from the window is a mistyped one (16130 for 1613 nm).
+    @test_throws "reference_nm = 16130.0 lies more than" Window(:bad;range_nm=(1612,1614),reference_nm=16130,emission=ApparentSIF())
     @test_throws "requires emission" Window(:bad;range_nm=(758,759),path=DirectSun(),emission=ApparentSIF())
     line = IMAPDOAS.PotassiumLine(770.108,0.01,0.02,SurfaceSIF())
     @test Window(:fire;range_nm=(769,771),potassium=line).potassium === line

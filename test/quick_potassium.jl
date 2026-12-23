@@ -154,6 +154,10 @@ end
     @test PotassiumResidualScreen(same) == PotassiumResidualScreen(stricter) && PotassiumResidualScreen(same) != PotassiumResidualScreen()
     @test hash(PotassiumResidualScreen(same)) == hash(PotassiumResidualScreen(stricter))
 
+    # A run whose windows do not hold the line cannot be screened.
+    far = RetrievalModel((Window(:co2;range_nm=(1612.,1614.)),))
+    @test_throws "contains the K I line at 770.108 nm; the windows are co2" Run(far;scene="scene.h5",output="out.nc",emission_screen=PotassiumResidualScreen())
+
     # One label and one product code per status, in code order; flags and ranks by dispatch.
     @test map(I.status_label,I.POTASSIUM_SCREEN_STATUSES) == ("insufficient_data","not_detected","weak_candidate","candidate")
     @test map(I.emission_flag,I.POTASSIUM_SCREEN_STATUSES) == (nothing,false,true,true)

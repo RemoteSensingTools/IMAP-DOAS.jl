@@ -23,6 +23,11 @@ atmosphere = "hydrostatic"
 detector_quality = "early_o2_spatial"
 grid_step_nm = 0.00025
 
+# O₂ band, footprint 1: pixel 46 also sees light of footprint 2, so its error follows the brightness contrast
+# between the two (orbits 34792a and 58704a). Its L1B flag, spatial only, does not exclude it here.
+[oco.excluded_detector_pixels.o2]
+1 = [46]
+
 [oco.detector_pixel_map.windows.fluorescence_757nm]
 pixels = [38, 89]
 

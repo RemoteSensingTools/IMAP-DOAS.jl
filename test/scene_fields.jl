@@ -34,6 +34,41 @@ using Main.TestFixtures
     end
 end
 
+# A scene input that is misspelled, missing or too short is an error, never a default or a held end value.
+@testset "A scene window with a wrong name, no air mass or a short table is refused" begin
+    λ = collect(range(758.,759.;length=101))
+    centers = 11:10:91
+    response = zeros(length(centers),length(λ))
+    for (i,k) in enumerate(centers)
+        response[i,k-1:k+1] .= (0.25,0.5,0.25)
+    end
+    line(center) = @. 0.4*exp(-((λ-center)/0.05)^2)
+    data = Dict{String,Any}("wavelength_nm"=>λ,"detector_nm"=>λ[centers],"response"=>response,"solar"=>1 .- line(758.3),
+        "pressure_hpa"=>[800.],"optical_depth/O2"=>reshape(line(758.6),:,1),"incident_airmass"=>1.2,"viewing_airmass"=>1.1,
+        "radiance"=>ones(length(centers)),"noise_sigma"=>fill(0.01,length(centers)))
+    model = RetrievalModel((Window(:band;range_nm=(758,759),fixed_gases=(:O2,),states=(:shift,)),
+                            State(:shift,Shift();prior=GaussianPrior(0.,1.),lower=-5,upper=5)))
+    build(changes...) = prepare(model,Dict("band"=>merge(data,Dict(changes...))))
+    without(key,changes...) = prepare(model,Dict("band"=>merge(filter(p -> first(p) != key,data),Dict(changes...))))
+    @test build() isa SpectralScene
+
+    @test_throws "unknown dataset incident_air_mass; the closest valid names are incident_airmass" without("incident_airmass","incident_air_mass"=>1.2)
+    @test_throws "unknown dataset optical_depth/02; the closest valid names are optical_depth/O2" build("optical_depth/02"=>data["optical_depth/O2"])
+    @test_throws "unknown dataset prior_mean/shfit; the closest valid names are prior_mean/shift" build("prior_mean/shfit"=>0.1)
+    # The golden scenes keep the velocity a Doppler factor was computed from; alone it would be ignored.
+    @test build("solar_relative_velocity_mps"=>120.,"solar_doppler_factor"=>1+4e-7) isa SpectralScene
+    @test_throws "unknown dataset solar_relative_velocity_mps; the closest valid names are solar_relative_velocity_m_s" build("solar_relative_velocity_mps"=>120.)
+    @test_throws "scene window band has no viewing_airmass" without("viewing_airmass")
+    @test_throws "no dataset noise_sigma" without("noise_sigma")
+
+    # The last detector reads node 92; a table that ends at its center, node 91, holds a quarter of its response.
+    solar(n) = ("solar_wavelength_nm"=>λ[1:n],"solar"=>data["solar"][1:n])
+    absorption(n) = ("absorption_wavelength_nm"=>λ[1:n],"optical_depth/O2"=>data["optical_depth/O2"][1:n,:])
+    @test build(solar(92)...,absorption(92)...) isa SpectralScene
+    @test_throws "the solar table of window band covers only" build(solar(91)...)
+    @test_throws "the absorption table of window band covers only" build(absorption(91)...)
+end
+
 @testset "Sum selected signed layer depths in place" begin
     for T in comparison_precisions()
         depth = T[0.1 -0.2 0.3; 0.4 0.5 -0.6]

@@ -1,10 +1,67 @@
 # `run_retrieval`: prepare, fit and write a run, footprint by footprint, with walking
 # priors carried in acquisition order and the sequence checkpoint of a continued run.
 
-"""Validate a run file, including its input spectral dimensions and model bindings."""
+"""
+    validate(run)
+
+Check everything `run_retrieval(run)` would refuse without fitting or writing:
+the input and output files, the product the run declares, and the preparation
+of every selected sounding. Returns `run`.
+"""
 function validate(r::Run)
-    visit_scenes(identity,r,r.scene;check_selection=sequence_selection_check(r))
-    r
+    check_run(r)
+    check_product(r.product,r)
+    ids = Int64[]
+    visit_scenes(scene -> push!(ids,scene.sounding_id),r,r.scene;check_selection=sequence_selection_check(r))
+    matched_fires(r.fire_sounding_ids,ids)
+    return r
+end
+
+"""What a run must satisfy before any output exists: its input files, a new output path and a usable `oco.continue_from`."""
+function check_run(r::Run)
+    r.output in (input_paths(r.scene)...,r.recipe_path) && throw(ArgumentError("output overlaps an input: $(r.output)"))
+    ispath(r.output) && throw(ArgumentError("output already exists: $(r.output)"))
+    check_input_files(r)
+    checkpoint_enabled(r)
+    return nothing
+end
+
+"""
+    check_product(output, run)
+
+Refuse a run whose product cannot be declared, as `with_product` would. A new
+`ProductOutput` type adds a method if its options can contradict a recipe or
+an input.
+"""
+check_product(::ProductOutput,r) = nothing
+function check_product(o::ColumnarOutput,r)
+    describe_product(r,o)
+    companion = spectra_table_path(r.output)
+    ispath(companion) && throw(ArgumentError("output already exists: $companion"))
+    return nothing
+end
+
+# The quick K I screen fits the line in the detector residual, so a reflected-sun window must hold it.
+function check_screen(screen::PotassiumResidualScreen,recipe)
+    center = screen.parameters.center_nm
+    screened(w) = screens_path(w.path) && screens_instrument(w.instrument) && first(w.range_nm) <= center <= last(w.range_nm)
+    any(screened,recipe.windows) ||
+        throw(ArgumentError("detect_potassium_emission needs a reflected-sun window that contains the K I line at $center nm; " *
+                            "the windows are $(join(("$(w.id) $(w.range_nm) nm" for w in recipe.windows),", "))"))
+    return screen
+end
+
+"""
+    matched_fires(fire_sounding_ids, sounding_ids) -> count
+
+Number of the run's soundings its fire list names. One list can serve many
+orbits, so a list that names none of them is a warning, not an error.
+"""
+function matched_fires(fire_ids,ids)
+    count_matched = count(in(fire_ids),ids)
+    iszero(count_matched) && !isempty(fire_ids) &&
+        @warn "none of the $(length(fire_ids)) fire.sounding_ids is among the $(length(ids)) soundings of this run; check the list if this orbit should have fires"
+    return count_matched
 end
 """
     run_retrieval(run; measure)
@@ -87,9 +144,7 @@ native_scene_options(scene::OCOInput,cache_instrument_response) = (;cache_instru
 native_scene_options(scene,cache_instrument_response) = (;)
 
 function write_retrieval(r::Run,cache_instrument_response::Bool; measure=unmeasured)
-    r.output in (input_paths(r.scene)...,r.recipe_path) && throw(ArgumentError("output overlaps an input"))
-    ispath(r.output) && throw(ArgumentError("output already exists: $(r.output)"))
-    checkpoint_enabled(r)  # rejects an unusable continue_from before any output exists
+    check_run(r)
     with_product(r.product,r) do f
             measure(() -> record_product_metadata!(f,r), :provenance)
             checkpoint, predecessor = sequence_checkpoint(r,product_attributes(f))
@@ -145,6 +200,8 @@ function write_retrieval(r::Run,cache_instrument_response::Bool; measure=unmeasu
                     end
                 end
                 merge!(late_attributes,detector_convolution_counts(r.backend,tally))
+                fires = matched_fires(r.fire_sounding_ids,ids)
+                isempty(r.fire_sounding_ids) || (late_attributes["fire_sounding_ids_matched"] = fires)
             finally
                 @lock responses empty!(responses[])
             end

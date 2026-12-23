@@ -29,7 +29,7 @@ sigma = 0.05
 | Field | Choices and defaults |
 |---|---|
 | `range_nm` or `range_cm1` | Supply one increasing, positive interval in vacuum nm or cm⁻¹. Scene wavelength axes always increase in nm. |
-| `reference_nm` | Continuum and emission reference wavelength. Defaults to the wavelength midpoint, including for a wavenumber interval. |
+| `reference_nm` | Continuum and emission reference wavelength. Defaults to the wavelength midpoint, including for a wavenumber interval. It may lie up to 10 nm outside the window, or anywhere a tabulated `sif_shape` covers. |
 | `continuum_degree` | Nonnegative polynomial degree. Defaults to `0`, a constant. |
 | `continuum` | `"pre_ils"` (default) evaluates the continuum before the instrument response. `"post_ils"` evaluates it at detector wavelengths. |
 | `emission` | `"none"` (default), `"apparent"` for an additive radiance at the sensor, or `"surface"` for emission attenuated on the viewing leg. Normalize supplied SIF shapes at `reference_nm`. |
@@ -83,7 +83,7 @@ Reference the same state ID from several windows to fit it jointly with one prio
 
 For a detector squeeze, declare a state with `kind = "wavelength_calibration"` and `order = 1`. Orders 2 and higher add nonlinear terms on the normalized nominal wavelength coordinate. List each term in the window's `states` and give it finite `lower` and `upper` bounds in pm. A window accepts each order once. Use `kind = "shift"` for the constant term and give it finite bounds when fitting higher orders. The [retrieval model](retrieval.md#Detector-calibration-and-Doppler) gives the pivot and the order of the Doppler transforms.
 
-Set a finite `walk_sigma` in pm on a shift state to carry its prior between consecutive frames of the same footprint. The next prior uses the accepted posterior shift and adds `walk_sigma^2` to its variance. To carry forward, a fit must converge and its reduced chi-square must be at most `accept_chi2`. With two finite solver bounds, the fitted shift must lie strictly inside the central 95% of the effective interval. With an unbounded side, the shift must be strictly inside any finite bound. Both walk settings default to `inf`. Frame gaps and rejected fits reset the prior. For native OCO, specify finite shift bounds to define the spectral padding.
+Set a finite `walk_sigma` in pm on a shift state to carry its prior between consecutive frames of the same footprint. The next prior uses the accepted posterior shift and adds `walk_sigma^2` to its variance. To carry forward, a fit must converge and its reduced chi-square must be at most `accept_chi2`. With two finite solver bounds, the fitted shift must lie strictly inside the central 95% of the effective interval. With an unbounded side, the shift must be strictly inside any finite bound. Both walk settings default to `inf`. `accept_chi2` without `walk_sigma` is an error, because only the walk reads it. Frame gaps and rejected fits reset the prior. For native OCO, specify finite shift bounds to define the spectral padding.
 
 When an accepted fit initializes other states in the window, a whole-column H₂O log scale (`pressure_hpa = [0, inf]`) is re-expressed at the new sounding's slant-column anchor. A pressure-subcolumn H₂O state carries its previous log-scale coordinate directly. In both cases the H₂O statistical prior comes from the current sounding. Windows that share a whole-column H₂O state and the same walking shift must agree on one positive slant-column anchor per sounding.
 
@@ -109,7 +109,7 @@ Keep it off unless a study needs it. On orbit 58704a, carrying the shift states 
 | `spectral_interpolation` | Top-level key. `"catmull_rom"` (default) or `"linear"`; see below. |
 | `absco_interpolation` | Top-level key. Wavenumber interpolation of ABSCO tables onto the absorption grid: `"catmull_rom"` (default) or `"linear"`; see below. |
 | `[solver]` | `algorithm` is `"safeguarded_gauss_newton"` (default) or `"gauss_newton"`. Defaults are `max_iter = 20` and `tolerance = 1e-4`. `jacobian` is `"analytic"` (default) or `"finite_difference"`; see below. `acceptance` decides which finished fits downstream products use: `"decrement_bounded"` (default) accepts converged fits and `no_descent` fits whose Newton decrement √d² is at most `acceptance_decrement_bound` posterior standard deviations (default 0.05); `"converged_only"` accepts converged fits only. See the [retrieval guide](retrieval.md#Fit-acceptance). |
-| `[spectroscopy.GAS]` | Omit the table or use `source = "prepared"` to read layer optical depths. Use `"cross_section"` to read per-layer cross sections combined with the scene's gas columns. The file-backed choices are `"absco"`, `"interpolation_lut"`, and `"hitran"`. Each requires `file`. HITRAN also requires `edition` and selects the named species from that file. |
+| `[spectroscopy.GAS]` | Omit the table or use `source = "prepared"` to read layer optical depths. Use `"cross_section"` to read per-layer cross sections combined with the scene's gas columns. The file-backed choices are `"absco"`, `"interpolation_lut"`, and `"hitran"`. Each requires `file`. HITRAN also requires `edition` and selects the named species from that file. The file must hold a line of the species whose wings reach each window that uses it. |
 | `[solar]` | `source = "prepared"` (default) reads a spectrum from the scene. `source = "tabulated"` loads a fixed spectrum from `file` or disjoint bands from `files = ["band1.dat", "band2.dat"]`. `source = "solar_spline"` reopens AtmosphericAbsorption cubic solar files with the same `file` or `files` syntax. Every buffered fit interval must lie inside one table. `source = "toon"` synthesizes the spectrum from the specified `file`, for example `"solar_merged.108.gz"`. For Toon, `disk_fraction` is the fraction of the solar diameter viewed, from 0 to 1, and defaults to 1. `line_margin_cm1` defaults to `inf`. Set it to `90` for GGG-style window-level line selection on the same synthesis grid. |
 
 A tabulated solar file has two whitespace-separated columns, vacuum wavelength in nm and dimensionless disk-integrated transmission. Wavelengths must be finite, positive, and strictly increasing. Transmission must be finite and nonnegative. Blank lines and comments starting with `#` are accepted. The path is relative to the recipe, and the output records the file's SHA-256. The samples must cover every window's fine ILS grid over its Doppler factors and finite wavelength shift bounds. IMAP-DOAS interpolates between the supplied samples.
@@ -126,6 +126,8 @@ recipe = "recipe.toml"
 scene = "scene.h5"
 output = "result.nc"
 ```
+
+`imap-doas validate run.toml` checks what `run` would refuse, without fitting or writing: the keys, the input files, an output that already exists, the declared product and the preparation of every selected sounding.
 
 For native OCO, use `[oco]` in place of `scene`. The recipe needs reflected-sun windows within the available detector bands, a Toon, tabulated or solar spline source, and file-backed spectroscopy for every fitted or fixed gas.
 
@@ -153,7 +155,8 @@ CO2 = 0.000420
 | `workers` | Maximum simultaneous native soundings, capped by the Julia thread count and by distinct footprints for a walking prior. Defaults to the CPU thread count, or one CUDA worker when soundings are fitted one at a time. With `sounding_batch_size` above one, CUDA workers only prepare soundings and default to eight (`NVIDIA_PREPARATION_WORKERS`), capped by the thread count. |
 | `[oco.pixel_ranges]` | Optional inclusive `window_ID = [first, last]` detector pixel bounds, using one-based indices. The recipe wavelength interval still applies. |
 | `oco.detector_pixel_map` | A TOML file relative to the run file, or an inline table with the same structure. Fixed one-based pixel ranges override wavelength selection for the named windows. A window may use one of the two pixel selection options. |
-| `[oco.gas_vmr]` | Dry-air mole fractions between 0 and 1, keyed by species. O₂ defaults to `0.2095`. Supply values for other gases used in the recipe. H₂O comes from Met specific humidity. |
+| `[oco.excluded_detector_pixels.BAND]` | Detector pixels that no fit uses, by band (`o2`, `weak_co2`, `strong_co2`) and footprint: `1 = [46]` excludes one-based pixel 46 of footprint 1. For pixels known to be bad that their L1B flag does not mark, or that `detector_quality` keeps. Default: none. The product records them in `oco_settings_toml`. |
+| `[oco.gas_vmr]` | Dry-air mole fractions between 0 and 1, keyed by species. O₂ defaults to `0.2095`. Supply values for the other gases the recipe uses, and only for those. H₂O comes from Met specific humidity. |
 
 
 A fixed detector map links the window ID to the nominal science interval and to the physical detector pixels. Set `detector_pixel_map = "pixels.toml"` inside `[oco]`. The following `pixels.toml` uses pixels 38–89 by default and overrides footprint 2. The optional `range_nm` is checked against the recipe. A footprint-only map must cover every selected footprint.
@@ -198,6 +201,7 @@ measured instrument response, telluric Doppler factor and fitted wavelength
 calibration of each sounding. It selects the first covering window with enough
 usable channels in fit-group order. The standard 771 nm SIF window covers the
 line. The diagnostic leaves the SIF fit and external fire label intact.
+A run whose windows do not contain the line is an error.
 
 The screen fits a signed apparent line area and a local linear baseline
 using the supplied detector noise. The area uncertainty increases when the
@@ -265,6 +269,8 @@ Place exact integer L1B sounding IDs from an external fire classification in the
 [fire]
 sounding_ids = [2020090720562104]
 ```
+
+One list can serve many orbits. The product counts the run's soundings on the list in `fire_sounding_ids_matched`, and a run that contains none of them gives a warning.
 
 The OCO example `examples/oco2/potassium_detection.toml` also screens spectra independently of the catalog. Add a `potassium_width` state to the window's `states` list and configure the search in pm. The nonlinear state fits the intrinsic Lorentz half-width. The Gaussian half-width is fixed in the potassium table. The detection keys default to the `[detection]` table and the shared `lorentz_hwhm_pm` of `src/parameters/potassium.toml`, the values shown below.
 

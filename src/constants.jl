@@ -129,10 +129,22 @@ a fill-value guard; physical Sun–target velocities are below about 1 km/s.
 """
 const MAX_SOLAR_RELATIVE_VELOCITY_M_S = 3.5e4
 """
+Farthest a window's reporting wavelength `reference_nm` may lie outside its
+`range_nm` (nm). The archived OCO windows report SIF at 757 and 771 nm from
+1.3 nm outside. The photon-to-energy factor of SIF changes by 0.13 % per nm
+there; a wavelength farther away is a mistyped one, or needs a tabulated SIF
+shape that covers it.
+"""
+const MAX_REFERENCE_DISTANCE_NM = 10.0
+"""
 Divisor of the detector-polynomial coordinate per order: the archived OCO
 continuum polynomial in pixel offset `x` uses `x·(x/1000)ⁿ⁻¹` for order `n`.
 """
 const DETECTOR_POLYNOMIAL_PIXEL_SCALE = 1000
+"""Names of the OCO bands 1, 2 and 3 in L1B dataset names (`radiance_o2`) and run keys."""
+const OCO_BAND_NAMES = ("o2", "weak_co2", "strong_co2")
+"""Spectral pixels of each OCO band, numbered 1 through 1016."""
+const OCO_DETECTOR_PIXELS = 1016
 """OCO band number of the O₂ A band; bands 2 and 3 are the weak and strong CO₂ bands."""
 const OCO_O2_BAND = 1
 """OCO band numbers of the two gas bands (weak and strong CO₂)."""
@@ -181,10 +193,23 @@ the Met surface pressure.
 """
 const DEFAULT_MAXIMUM_PRESSURE_FACTOR = 1.3
 
+## Error messages
+
+"""Valid names an error message lists for an unknown one, closest first."""
+const SUGGESTED_NAMES = 3
+
 ## Numerical tolerances
 
 """Rounding allowance, in units of eps of the support bounds, of `check_spectral_support`."""
 const SPECTRAL_SUPPORT_ULPS = 16
+"""
+Largest fraction of a detector's instrument response that may lie beyond the
+ends of a solar or absorption table, where the spectrum is held at its end
+value (`check_response_coverage`). The far wings of the measured OCO-2 line
+shape leave 0.5 % there in the bundled OCO-2 scene; a table that ends at the
+last detector's center leaves half.
+"""
+const MAX_HELD_RESPONSE = 0.01
 """
 Smallest node spacing of an interpolation grid relative to its mean spacing.
 Bessel tangents divide node differences by the spacing, so near-duplicate

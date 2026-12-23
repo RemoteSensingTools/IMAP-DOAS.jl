@@ -99,6 +99,7 @@ end
         @test sort!(collect(keys(run.scene.detector_pixels))) == ["capped", "fluorescence_757nm", "fluorescence_771nm"]
         @test run.scene.detector_pixels["fluorescence_757nm"][0] == 38:89
         @test run.scene.detector_pixels["capped"][8] == 897:995
+        @test run.scene.excluded_detector_pixels.pixels == Dict((1, 1) => [46])
 
         # Windows: two log-radiance SIF windows and the capped O2 window.
         windows = Dict(w.id => w for w in recipe.windows)

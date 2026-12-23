@@ -111,6 +111,14 @@ end
     # A time within a leap second is the following second; a non-time is NaN.
     @test IMAPDOAS.unix_seconds("2016-12-31T23:59:60.500Z") == Dates.datetime2unix(DateTime(2017, 1, 1)) + 0.5
     @test isnan(IMAPDOAS.unix_seconds("not a time"))
+    # An L1B without time strings (archive files) gets its UTC time from TAI93: a sounding of orbit 58704a against its
+    # own string, and the leap second of 2016 as the string gives it, 23:59:59.5 to 00:00:00.5, one second repeated.
+    from_tai93 = IMAPDOAS.sounding_unix_seconds(nothing, [1026730681.22824, NaN])
+    @test from_tai93[1] ≈ IMAPDOAS.unix_seconds("2025-07-15T10:57:51.228Z") atol = 5e-4 rtol = 0
+    @test isnan(from_tai93[2])
+    leap_tai93 = 24 * 365.25 * 86400 + 9     # start of 23:59:60: 24 years of 1993-2016 and the nine leap seconds before it
+    @test IMAPDOAS.tai93_to_unix_seconds.(leap_tai93 .+ (-0.5, 0.5, 1.5)) ==
+          IMAPDOAS.unix_seconds.(("2016-12-31T23:59:59.500Z", "2016-12-31T23:59:60.500Z", "2017-01-01T00:00:00.500Z"))
     # Catalog longitudes: the ends of the largest gap, west > east across the antimeridian.
     @test IMAPDOAS.longitude_extent([170.0, 179.0, -178.0, -170.0]) == (170.0, -170.0)
     @test IMAPDOAS.longitude_extent([-10.0, 5.0, 20.0]) == (-10.0, 20.0)

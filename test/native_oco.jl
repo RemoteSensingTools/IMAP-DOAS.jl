@@ -538,6 +538,8 @@ function fixture_native_window(recipe,input,window,detector,band,atmosphere,geom
     NativeExtension.native_window_input(recipe,input,window,detector,band,atmosphere,geometry,metadata;precision=T)
 end
 
+const NATIVE_FILL_PIXEL = 820
+
 function check_native_optics(job,::Type{T}) where T
     extension = NativeExtension
     run = I.Run(job.recipe,job.recipe_path,job.scene,job.output,I.CPU(),T)
@@ -552,9 +554,13 @@ function check_native_optics(job,::Type{T}) where T
         raw = only(extension.native_windows(run.recipe,run.scene,orbit,obs,cache,(metadata,);precision=T))
         @test eltype(I.response_input(raw).matrix) === T
         @test !I.has_sample(raw,:spike_eof_score)
+        # Every name the reader supplies is one a scene window may hold.
+        @test isnothing(I.check_scene_datasets(raw,window,run.recipe))
 
         detector = cache[(1,window.id)]
         band = extension.native_band(orbit,detector.number,1,1)
+        # The L1B fill is no measurement under any quality policy: a signed radiance near zero would pass for a dark channel.
+        @test band.radiance[NATIVE_FILL_PIXEL] == I.OCO_L1B_FILL && band.noise[NATIVE_FILL_PIXEL] == Inf
         band_type = extension.NativeBand{eltype(band.flags)}
         profile = extension.native_profile(orbit,1,1;band=detector.number,atmosphere)
         atm = extension.normalize_native_atmosphere(extension.native_atmosphere(atmosphere,profile,obs))
@@ -593,6 +599,7 @@ end
         l1,met = joinpath(dir,"obs.h5"),joinpath(dir,"met.nc4")
         ids = offline_l1(l1)
         offline_met(met,ids;reduced=true)
+        h5open(f -> f["SoundingMeasurements/radiance_o2"][NATIVE_FILL_PIXEL,1,1] = I.OCO_L1B_FILL,l1,"r+")
         job = write_run(dir,l1,met,[1],[1];workers=1)
         check_native_optics(job,Float64)
         extended_tests(() -> check_native_optics(job,Float32))
@@ -630,7 +637,7 @@ end
 
 @testset "Early O₂ spatial-flag exception" begin
     ext = Base.get_extension(I,:IMAPDOASInstrumentOperatorExt)
-    good = ext.native_pixel_eligible
+    good(flag,pixel,band,quality) = ext.native_pixel_eligible(false,flag,pixel,band,quality)
     @test good(0,101,2,I.StrictDetectorQuality())
     @test !good(2,100,1,I.StrictDetectorQuality())
     @test good(2,100,1,I.EarlyO2SpatialQuality())
@@ -643,6 +650,9 @@ end
     @test !good(2,101,1,I.ArchivedOCODetectorQuality())
     @test !good(2,100,2,I.ArchivedOCODetectorQuality())
     @test !good(1,100,1,I.ArchivedOCODetectorQuality())
+    # A pixel the run excludes stays out, whatever its flag and the policy.
+    @test !ext.native_pixel_eligible(true,0,46,1,I.StrictDetectorQuality())
+    @test !ext.native_pixel_eligible(true,2,46,1,I.EarlyO2SpatialQuality())
     # An unknown policy names the run key and lists the accepted labels.
     r = I.RetrievalModel((I.Window(:gas;range_nm=(1600.,1601.),continuum_degree=0),))
     unknown = Dict("l1b"=>"unused-l1b.h5","met"=>"unused-met.h5","detector_quality"=>"lenient","grid_step_nm"=>0.1)
@@ -654,7 +664,7 @@ end
     w = I.Window(:gas;range_nm=(1600.,1601.),continuum_degree=0)
     r = I.RetrievalModel((w,))
     λ = [1600.,1600.5,1601.]
-    detector = (;number=2,pixels=1:3,detector_nm=λ,wavelength=λ,fixed_detector_pixels=true,response=ones(3,3)/3)
+    detector = (;number=2,pixels=1:3,excluded=falses(3),detector_nm=λ,wavelength=λ,fixed_detector_pixels=true,response=ones(3,3)/3)
     band = (;radiance_scale=1.,radiance=[-0.01,0.,0.02],noise=[0.03,0.03,0.03],flags=[0,1,0],spike=nothing)
     atm = (;p=[700.],t=[275.],edges=[100.,1000.],dry=[1e24],water_kg_m2=1.)
     path = (;incident=1.,viewing=1.,solar=1.,telluric=1.)
@@ -760,7 +770,7 @@ end
         "radiance"=>[0.2,0.6,0.3],"noise_sigma"=>[0.01,Inf,0.01],"pressure_hpa"=>[700.],
         "optical_depth/O2"=>reshape(collect(range(0.1;step=0.01,length=n)),:,1),"solar"=>collect(range(0.8;step=0.02,length=n)),
         "absorption_wavelength_nm"=>gasgrid,"solar_wavelength_nm"=>sungrid,
-        "telluric_doppler_factor"=>tel,"solar_doppler_factor"=>sol)
+        "telluric_doppler_factor"=>tel,"solar_doppler_factor"=>sol,"incident_airmass"=>1.0,"viewing_airmass"=>1.0)
     build() = only(only(I.prepare(recipe,Dict("a"=>g)).groups))
     @test build().pixel == [38,39,40]
     for (key,grid,name,ends) in (("absorption_wavelength_nm",gasgrid,"gas",(left+1,left+nodes)),
@@ -902,6 +912,10 @@ end
         writetoml(run_path,config)
         @test_throws "window_grid_step_nm names a window outside this model: b" read_run(run_path)
         delete!(config["oco"]["window_grid_step_nm"],"b")
+        config["oco"]["excluded_detector_pixels"] = Dict("o2"=>Dict("2"=>[1017]))
+        writetoml(run_path,config)
+        @test_throws "band o2, footprint 2 must be distinct one-based pixels from 1 to 1016" read_run(run_path)
+        config["oco"]["excluded_detector_pixels"]["o2"]["2"] = [805]
         writetoml(run_path,config)
         run = read_run(run_path)
         run.scene.window_grid_step_nm["b"] = 0.001
@@ -910,7 +924,13 @@ end
         run.scene.pixel_ranges["b"] = 1:2
         @test_throws "pixel_ranges names a window outside this model: b" I.Run(run.recipe;scene=run.scene,output=run.output)
         delete!(run.scene.pixel_ranges,"b")
+        # A misspelled gas ("02" for O2) would leave the default mole fraction in use.
+        run.scene.gas_vmr["02"] = 0.2
+        @test_throws "oco.gas_vmr names 02, which this model does not use" I.Run(run.recipe;scene=run.scene,output=run.output)
+        delete!(run.scene.gas_vmr,"02")
         scenes = prepare(run)
+        # A recipe prepares native input without a run file, with the options and defaults of a run.
+        @test all(same_bits.(prepare(run.recipe,run.scene;run.fire_sounding_ids),scenes))
         @test scenes[1].status == :ready && scenes[1].quality_flag == UInt64(1)<<34
         @test [s.is_fire for s in scenes] == [true,false]
         @test only(only(scenes[1].groups)).window.emission isa I.NoEmission
@@ -925,6 +945,8 @@ end
             @test first(w.pixel) < first(nominal) && last(w.pixel) > last(nominal)
             @test w.center_nm == sum(window["range_nm"])/2
             @test !isfinite(w.noise[findfirst(==(800),w.pixel),1])
+            # The run excludes pixel 805 of footprint 2 only.
+            @test isfinite(w.noise[findfirst(==(805),w.pixel),1]) == (scene.footprint == 1)
             idx = findfirst(==(789),w.pixel)
             @test w.spike.available && w.spike.score[idx,1] == 8
             @test w.noise[idx,1] == w.spike.nominal[idx,1]
@@ -961,12 +983,18 @@ end
         settings = TOML.parse(out.attributes["oco_settings_toml"])
         @test settings["detector_pixel_map"]["windows"]["a"]["footprints"]["2"] == [781,832]
         @test settings["window_grid_step_nm"]["a"] == 0.001
+        @test settings["excluded_detector_pixels"] == Dict("o2"=>Dict("2"=>[805]))
         config["output"] = basename(mapfile)
         writetoml(run_path,config)
         @test_throws "overlaps an input" run_retrieval(read_run(run_path))
         config["oco"]["detector_pixel_map"] = selection
         writetoml(run_path,config)
         @test read_run(run_path).scene.detector_pixels == run.scene.detector_pixels
+        # `validate` refuses what `run_retrieval` refuses: spectra need a fixed number of detector pixels.
+        config["output"] = "validated.nc"
+        delete!(config["oco"],"detector_pixel_map")
+        writetoml(run_path,config)
+        @test_throws "declared pixel capacity for window a" I.validate(read_run(run_path))
         config["oco"]["detector_pixel_map"] = basename(mapfile)
         writetoml(run_path,config)
         entry["range_nm"] = [758.,759.]

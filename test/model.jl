@@ -92,6 +92,7 @@ end
                 node["optical_depth/H2O"]=reshape(tau,:,1)
                 node["radiance"]=expected
                 node["noise_sigma"]=fill(1e-4,length(expected))
+                node["incident_airmass"], node["viewing_airmass"] = 1., 1.
             end
         end
         r=read_recipe(recipe)
@@ -138,6 +139,15 @@ end
         main(["inspect",run])
         main(["run",run])
         @test read_fit(CDF5(),config.output,1,"a").state≈fit.state
+        # `validate` refuses what a run would: here a second product of the same name.
+        @test_throws "output already exists" validate(config)
+        # An error names the file it is in, the key and the value.
+        @test_throws "missing input files of the run: scene = $(joinpath(dir,"none.h5"))" validate(
+            IMAPDOAS.with_fields(config;scene=joinpath(dir,"none.h5"),output=joinpath(dir,"new.nc")))
+        write(run,"run_version=1\nrecipe=\"science.toml\"\nscene=\"observations.h5\"\noutput=\"fit.nc\"\nbackned=\"cpu\"\n")
+        @test_throws "$run: unknown field run.backned; the closest valid names are backend" read_run(run)
+        write(recipe,replace(base*extra,"[states.water]"=>"[states.water]\nlower=\"0.5\""))
+        @test_throws "$recipe: states.water.lower must be a real number, got \"0.5\"" read_recipe(recipe)
         @test explain_prior(CDF5(),config.output,"a.P0").window == "b"
         @test_throws ArgumentError run_retrieval(config)
         write(recipe,base*"tyop=1\n")
@@ -157,7 +167,8 @@ end
     mixed = RetrievalModel((b,w(:a;fit_space=LogRadianceSpace()),gas))
     data = Dict("wavelength_nm"=>λ,"detector_nm"=>λ,"solar"=>ones(21),
         "response"=>Matrix{Float64}(I,21,21),"radiance"=>1.2 .* exp.(-2τ),
-        "noise_sigma"=>fill(0.002,21),"pressure_hpa"=>[500.],"optical_depth/O2"=>reshape(τ,:,1))
+        "noise_sigma"=>fill(0.002,21),"pressure_hpa"=>[500.],"optical_depth/O2"=>reshape(τ,:,1),
+        "incident_airmass"=>[1.],"viewing_airmass"=>[1.])
     noisy = deepcopy(data)
     noisy["radiance"][3] = -0.1   # finite in radiance space, excluded from log space
     noisy["noise_sigma"][3] = 10

@@ -20,15 +20,15 @@ function parse_state(id, table, directory=pwd())
     species, pressure = state_profile(kind,get(table,"species",nothing),get(table,"pressure_hpa",nothing),path)
     defaults = state_defaults(kind)
     unit = get(table,"unit",defaults.unit)
-    lower = Float64(get(table, "lower", defaults.lower))
-    upper = Float64(get(table, "upper", Inf))
-    step = get(table,"step",defaults.step)
+    lower = real_number(get(table,"lower",defaults.lower),"$path.lower")
+    upper = real_number(get(table,"upper",Inf),"$path.upper")
+    step = real_number(get(table,"step",defaults.step),"$path.step")
 
     legacy = !haskey(table,"prior")
     prior = if legacy
         default = default_state_prior(kind)
-        mean = Float64(legacy_mean(default,table,path))
-        sigma = Float64(legacy_sigma(default,table,path))
+        mean = real_number(legacy_mean(default,table,path),"$path.mean")
+        sigma = real_number(legacy_sigma(default,table,path),"$path.sigma")
         legacy_state_prior(mean,sigma)
     else
         any(key -> haskey(table,key), ("mean","sigma")) &&
@@ -40,8 +40,11 @@ function parse_state(id, table, directory=pwd())
             throw(ArgumentError("$path cannot combine sequence with legacy walk_sigma or accept_chi2"))
         parse_sequence(table["sequence"],"$path.sequence")
     else
-        walk_sigma = Float64(get(table,"walk_sigma",Inf))
-        accept_chi2 = Float64(get(table,"accept_chi2",Inf))
+        haskey(table,"accept_chi2") && !haskey(table,"walk_sigma") &&
+            throw(ArgumentError("$path.accept_chi2 decides which fits a walking prior continues from, so it needs " *
+                                "$path.walk_sigma; the fits a product accepts follow solver.acceptance"))
+        walk_sigma = real_number(get(table,"walk_sigma",Inf),"$path.walk_sigma")
+        accept_chi2 = real_number(get(table,"accept_chi2",Inf),"$path.accept_chi2")
         walk_sigma > 0 && accept_chi2 > 0 || throw(ArgumentError("invalid $path.walk_sigma or accept_chi2"))
         isinf(walk_sigma) ? Independent(accept_chi2,nothing) : PreviousAccepted(walk_sigma,accept_chi2)
     end
@@ -51,9 +54,9 @@ end
 function parse_potassium(table, path)
     fields(table, ("center_nm", "gaussian_hwhm_nm", "lorentz_hwhm_nm", "plane", "fire_only", "detection"), path)
     # The D1 line center is a vacuum wavelength in the telluric (Earth) rest frame.
-    center = Float64(get(table,"center_nm",POTASSIUM_D1_VACUUM_NM))
-    g = Float64(required(table,"gaussian_hwhm_nm",path))
-    l = Float64(required(table,"lorentz_hwhm_nm",path))
+    center = real_number(get(table,"center_nm",POTASSIUM_D1_VACUUM_NM),"$path.center_nm")
+    g = real_number(required(table,"gaussian_hwhm_nm",path),"$path.gaussian_hwhm_nm")
+    l = real_number(required(table,"lorentz_hwhm_nm",path),"$path.lorentz_hwhm_nm")
     plane = choice(EMISSION_PLANES, get(table,"plane","surface"), "$path.plane")
     fire_only = get(table,"fire_only",haskey(table,"detection"))
     fire_only isa Bool || throw(ArgumentError("$path.fire_only must be Boolean"))
@@ -73,10 +76,7 @@ function spike_policy(value, name)
     overrides = get(value,"footprints",Dict())
     overrides isa AbstractDict || throw(ArgumentError("$name.footprints must be a table"))
     for (key,ids) in overrides
-        fp = tryparse(Int,key)
-        !isnothing(fp) && 1 <= fp <= OCO_FOOTPRINTS && string(fp) == key ||
-            throw(ArgumentError("$name.footprints requires OCO footprint IDs 1 through $OCO_FOOTPRINTS"))
-        policy[fp] = spike_pixels(ids,"$name.footprints.$key")
+        policy[footprint_key(key,"$name.footprints")] = spike_pixels(ids,"$name.footprints.$key")
     end
     return SpikeEOFPolicy(policy,fire_only)
 end
@@ -103,7 +103,8 @@ function parse_window(id, table)
         basis = choice(POLYNOMIAL_BASES,required(spec,"basis","$path.polynomial"),"$path.polynomial.basis")
         Polynomial(basis,required(spec,"degree","$path.polynomial"))
     end
-    return Window(id; range_nm=bounds, reference_nm=get(table,"reference_nm",nothing),
+    reference_nm = haskey(table,"reference_nm") ? real_number(table["reference_nm"],"$path.reference_nm") : nothing
+    return Window(id; range_nm=bounds, reference_nm,
                   continuum_degree=get(table,"continuum_degree",nothing), polynomial, continuum, emission, instrument,
                   states=get(table,"states",()), fixed_gases=get(table,"fixed_gases",()),
                   sif_shape=haskey(table,"sif_shape") ? parse_shape(table["sif_shape"],"$path.sif_shape") : nothing,
@@ -120,7 +121,7 @@ function parse_solver(table)
     fields(table, ("algorithm", "max_iter", "tolerance", "jacobian", "acceptance", "acceptance_decrement_bound", REDUCED_CHI2_CEILING_KEY), "solver")
     algorithm = choice(SOLVERS, get(table, "algorithm", "safeguarded_gauss_newton"), "solver.algorithm")
     iterations = get(table, "max_iter", DEFAULT_SOLVER_MAX_ITERATIONS)
-    tolerance = Float64(get(table, "tolerance", DEFAULT_SOLVER_TOLERANCE))
+    tolerance = real_number(get(table,"tolerance",DEFAULT_SOLVER_TOLERANCE),"solver.tolerance")
     iterations isa Integer && iterations > 0 && isfinite(tolerance) && tolerance > 0 ||
         throw(ArgumentError("invalid solver.max_iter or solver.tolerance"))
     return algorithm(max_iter=iterations, tol=tolerance)
@@ -175,9 +176,10 @@ function build_recipe(table,directory,snapshot)
                           acceptance=parse_acceptance(get(table, "solver", Dict())))
 end
 
-"""Read a version-1 recipe, resolving input paths relative to its TOML file."""
+"""Read a version-1 recipe, resolving input paths relative to its TOML file. An error names the file."""
 function read_recipe(path)
     absolute = abspath(path)
+    isfile(absolute) || throw(ArgumentError("the recipe file $absolute does not exist"))
     text = read(absolute,String)
     table = TOML.tryparse(text)
     if table isa TOML.ParserError
@@ -185,5 +187,5 @@ function read_recipe(path)
         throw(table)
     end
     directory = dirname(absolute)
-    return build_recipe(table,directory,RecipeSnapshot(text,directory,absolute))
+    return reading_toml(() -> build_recipe(table,directory,RecipeSnapshot(text,directory,absolute)),absolute)
 end

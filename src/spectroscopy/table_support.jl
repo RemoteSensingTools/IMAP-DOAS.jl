@@ -152,3 +152,31 @@ function check_node_coverage(nodes,λ,gas,scheme,window)
                             "$(absco_interpolation_name(scheme)) lookup's extra nodes $(AA.spectral_stencil_reach(scheme))"))
     return nothing
 end
+
+"""
+    check_line_coverage(recipe, states, sources, models)
+
+Refuse a gas whose line list has no line that can absorb in a window that uses
+it: its optical depth would be zero throughout, without a word. `states` holds
+the states of each window; `sources` the recipe's spectroscopy bindings and
+`models` what was loaded from them, by gas.
+"""
+function check_line_coverage(recipe,states,sources,models)
+    for (w,active) in zip(recipe.windows,states), gas in window_table_gases(w,active)
+        haskey(models,gas) && check_window_lines(models[gas],get(sources,gas,nothing),gas,w)
+    end
+    return nothing
+end
+# Tables are checked by their node range (`check_table_coverage`).
+check_window_lines(model,source,gas,w) = nothing
+function check_window_lines(model::AA.LineByLineModel,source,gas,w)
+    lines, reach = model.lines.ν0, model.wing_cutoff
+    short, long = w.range_nm
+    lo, hi = wavenumber_bounds(w.range_nm)
+    any(ν -> lo-reach <= ν <= hi+reach,lines) && return nothing
+    throw(ArgumentError("$(line_list_name(source)) has no $gas line that absorbs in window $(w.id) ($(short)–$(long) nm, " *
+                        "$(round(lo;digits=1))–$(round(hi;digits=1)) cm⁻¹; line wings reach $reach cm⁻¹); its $gas lines span " *
+                        "$(minimum(lines))–$(maximum(lines)) cm⁻¹. Give lines for the window, or take $gas out of it"))
+end
+line_list_name(source::HitranLines) = "the line list $(source.path)"
+line_list_name(source) = "the line-by-line model"

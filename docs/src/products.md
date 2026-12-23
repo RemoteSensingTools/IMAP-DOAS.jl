@@ -234,7 +234,8 @@ affected rows, to rerun them.
 
 **L1B fields.** A native OCO run declares the L1B time, position and
 viewing geometry of each sounding as CF variables: `time` (UTC seconds since
-1970-01-01 from `sounding_time_string`, `standard_name = "time"`),
+1970-01-01 from `sounding_time_string`, or from `time_tai93` and the leap
+seconds when the L1B has no time strings; `standard_name = "time"`),
 `time_tai93` (the L1B TAI seconds since 1993, leap seconds counted),
 `latitude` and `longitude` with `bounds`, `latitude_bounds` and
 `longitude_bounds` (the four band-1 footprint vertices along `vertices`,

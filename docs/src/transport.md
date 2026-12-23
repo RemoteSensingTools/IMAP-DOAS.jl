@@ -33,7 +33,9 @@ depths by species as wavelength × layer matrices. Each species includes the
 original layers before the non-scattering model sums them. The context also
 provides `states`, `precision`, `backend`, `soundings`, `frame`, `footprint`,
 `sounding_id` and `is_fire`. Read additional fields for scattering, boundaries,
-geometry and source terms from the input format used by the adapter.
+geometry and source terms from the input format used by the adapter. A dataset
+with a name [the scene format](../scene.md) does not list is an error, unless
+the adapter declares it: `IMAPDOAS.scene_datasets(::MyTransport) = ("aerosol_depth",)`.
 
 In `transport_evaluator`, the prepared input is the value returned by the
 first method. Check the active `context.window` and `context.states` for

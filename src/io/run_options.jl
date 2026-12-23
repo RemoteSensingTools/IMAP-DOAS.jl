@@ -6,7 +6,8 @@
 
 Optional diagnostic that a run evaluates on each fitted sounding's residuals
 without changing the fit. `Run.emission_screen` holds one. To add a screen,
-define a subtype carrying its parameters, with methods of `screen_cache`,
+define a subtype carrying its parameters, with methods of `check_screen`
+(whether the recipe has a window to screen, `run.jl`), `screen_cache`,
 `screen_product` (the per-sounding evaluation, `sounding_products.jl`),
 `screen_provenance!` (run attributes, `run_metadata.jl`) and `screen_columns`
 (columnar product, `writers/columns.jl`). The run TOML key (`emission_screen`
@@ -17,6 +18,9 @@ abstract type EmissionScreen end
 
 """No residual screen (the default)."""
 struct NoEmissionScreen <: EmissionScreen end
+
+"""Refuse a residual screen that can evaluate no window of `recipe`; returns the screen."""
+check_screen(screen::EmissionScreen,recipe) = screen
 
 """
 Default number of independently prepared soundings fitted by one batched MAP
@@ -61,8 +65,8 @@ Derive a changed copy with `with_fields(run; output=…)`, which keeps every oth
 
 Every construction, positional, by keyword (`Run(model; …)`), from a run file
 or by `with_fields`, runs the same checks and normalization: the precision is
-Float32 or Float64, the input names only windows of the recipe
-(`check_input_windows`), fire sounding IDs are distinct positive integers, the
+Float32 or Float64, the input names only windows and gases of the recipe
+(`check_input_names`), the residual screen has a window to screen, fire sounding IDs are distinct positive integers, the
 batch size is positive, and the output and a scene file path are made absolute.
 """
 struct Run{R,B,T,S,O<:AbstractLayerOptics,N<:TableNodePolicy,P<:ProductOutput,E<:EmissionScreen}
@@ -82,9 +86,9 @@ struct Run{R,B,T,S,O<:AbstractLayerOptics,N<:TableNodePolicy,P<:ProductOutput,E<
                  sounding_batch_size, float32_table_nodes::TableNodePolicy=WarnTableNodes(),
                  product::ProductOutput=default_product(), emission_screen::EmissionScreen=NoEmissionScreen())
         precision in (Float32,Float64) || throw(ArgumentError("precision must be Float32 or Float64"))
-        return Run(CheckedRunFields(),recipe,recipe_path,check_input_windows(recipe,run_input(scene)),abspath(output),
+        return Run(CheckedRunFields(),recipe,recipe_path,check_input_names(recipe,run_input(scene)),abspath(output),
                    backend,precision,checked_fire_ids(ids),layer_optics,checked_sounding_batch_size(sounding_batch_size),
-                   float32_table_nodes,product,emission_screen)
+                   float32_table_nodes,product,check_screen(emission_screen,recipe))
     end
     # The input's type is known here, after the check above.
     """Internal: store fields the constructor above has checked and normalized, without checking them; call no other way."""

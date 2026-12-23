@@ -234,11 +234,6 @@ function prior_string(table, key, path)
     return String(strip(value))
 end
 
-function prior_number(value, path)
-    value isa Real && !(value isa Bool) || throw(ArgumentError("$path must be a real number"))
-    return Float64(value)
-end
-
 function parse_prior(table, path, directory=pwd())
     table isa AbstractDict || throw(ArgumentError("$path must be a table"))
     kind = required(table,"kind",path)
@@ -249,7 +244,7 @@ function parse_prior(table, path, directory=pwd())
         if initial isa AbstractDict
             initial = parse_value_source(initial,"$path.initial",directory)
         elseif !isnothing(initial)
-            initial = prior_number(initial,"$path.initial")
+            initial = real_number(initial,"$path.initial")
         end
         return Uninformative(initial; reason)
     elseif kind == "gaussian"
@@ -271,8 +266,8 @@ function parse_sequence(table, path)
         return Independent(; reason)
     elseif kind == "previous_accepted"
         fields(table, ("kind","process_sigma","accept_chi2","reason"), path)
-        process = prior_number(required(table,"process_sigma",path),"$path.process_sigma")
-        acceptance = prior_number(get(table,"accept_chi2",Inf),"$path.accept_chi2")
+        process = real_number(required(table,"process_sigma",path),"$path.process_sigma")
+        acceptance = real_number(get(table,"accept_chi2",Inf),"$path.accept_chi2")
         return PreviousAccepted(process, acceptance; reason)
     end
     throw(ArgumentError("$path.kind must be independent or previous_accepted"))
@@ -289,7 +284,7 @@ end
 function validate_configured_value(source::Specified, state, path, is_sigma)
     isnothing(source.unit) || source.unit == state.unit ||
         throw(ArgumentError("$path expected units $(state.unit), got $(source.unit)"))
-    value = prior_number(source.value,path)
+    value = real_number(source.value,path)
     isfinite(value) && (is_sigma ? value > 0 : state.lower <= value <= state.upper) ||
         throw(ArgumentError("$path must be finite and $(is_sigma ? "positive" : "within state bounds")"))
     return nothing
@@ -371,7 +366,7 @@ scene_prior_field(g,key,default) = optional(g,key,default)
 function resolve_state_prior(state, context)
     g = context.window
     id = state.id
-    upper = prior_number(scene_prior_field(g,"prior_upper/$id",state.upper),"state $id prior upper")
+    upper = real_number(scene_prior_field(g,"prior_upper/$id",state.upper),"state $id prior upper")
     state.lower < upper || throw(ArgumentError("invalid scene prior bounds for $id"))
     state.kind isa ProfileMode && upper > state.upper &&
         throw(ArgumentError("scene upper bound for profile mode $id must stay within its configured nonnegative VMR bounds"))
@@ -389,8 +384,8 @@ function resolve_state_prior(state, context)
             sigma_source = "scene_field:$sigma_key"
         end
     end
-    mean = prior_number(mean,"state $id prior center or initial")
-    sigma = prior_number(sigma,"state $id prior uncertainty")
+    mean = real_number(mean,"state $id prior center or initial")
+    sigma = real_number(sigma,"state $id prior uncertainty")
     isfinite(mean) && state.lower <= mean <= upper ||
         throw(ArgumentError("state $id prior center or initial lies outside its scene bounds"))
     sigma > 0 && (state.legacy_prior || state.prior isa Uninformative || isfinite(sigma)) ||

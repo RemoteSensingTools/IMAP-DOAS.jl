@@ -86,12 +86,16 @@ end
     center = argmin(abs.(λ .- 1e7 / 6200.4))
     @test predict()[center] ≈ exp(-2 * (0.2 + 0.3 * exp(-1)))
     # An observation adapter can supply layer-specific slant depths with a unit incident leg.
-    delete!(obs, "incident_airmass")
+    obs["incident_airmass"] = 1.
     factors = [2.1, 1.85]
     obs["optical_depth/CO2"] = τ .* transpose(factors)
     @test predict() ≈ exp.(-τ * factors)
     obs["viewing_airmass"] = 1.
     @test_throws ArgumentError predict()
+    # An absorbing path without its air mass is refused, never taken as vertical.
+    delete!(obs, "viewing_airmass")
+    delete!(obs, "incident_airmass")
+    @test_throws "scene window fts has no incident_airmass" predict()
     window["emission"] = "surface"
     @test_throws ArgumentError Recipe(config)
     delete!(window, "emission")

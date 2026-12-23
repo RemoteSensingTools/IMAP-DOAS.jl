@@ -84,6 +84,10 @@ Recipe(windows,states,algorithm,spectroscopy,solar) =
 Recipe(windows, states, algorithm, spectroscopy) =
     Recipe(windows, states, algorithm, spectroscopy, PreparedSolar())
 
+"""The gases a recipe uses: the fixed absorbers of its windows and the species of its gas states."""
+recipe_gases(recipe::Recipe) = union((w.fixed_gases for w in recipe.windows)...,
+                                     [s.species for s in recipe.states if s.kind isa GasProfileState])
+
 """Resolve the named states in the order declared by a window."""
 function window_states(recipe::Recipe, window::Window)
     return Tuple(only(state for state in recipe.states if state.id == id) for id in window.states)

@@ -147,6 +147,7 @@ end
         recipe_version = 1
         [windows.band]
         range_nm = [758.0, 759.0]
+        fixed_gases = ["CO2"]
         """)
         file = joinpath(mkdir(joinpath(directory,"cal")),"co2.txt")
         data = "0.000419\n"

@@ -34,6 +34,8 @@ function input_provenance!(a, input::OCOInput)
             a["detector_pixel_map_sha256"] = input.detector_pixel_map_sha256
         end
     end
+    excluded = excluded_pixel_table(input.excluded_detector_pixels)
+    isempty(excluded) || (settings["excluded_detector_pixels"] = excluded)
     isnothing(input.frames) || (settings["frames"] = input.frames)
     isnothing(input.footprints) || (settings["footprints"] = input.footprints)
     a["oco_settings_toml"] = sprint(io -> TOML.print(io,settings;sorted=true))
@@ -87,17 +89,35 @@ function recipe_provenance!(a, snapshot::RecipeSnapshot)
     a["recipe_sha256"] = bytes2hex(sha256(snapshot.text))
 end
 
-# Hash independent input files concurrently; the attributes are set on the calling task.
-hash_inputs(scene::String) = ["scene_sha256" => scene]
-hash_inputs(scene::OCOInput) = ["l1b_sha256" => scene.l1b, "met_sha256" => scene.met]
-# A Toon solar line list is a hashed input file; other solar sources are not.
-solar_file_hash_input(::SolarSource) = Pair{String,String}[]
-solar_file_hash_input(solar::ToonSolar) = ["solar_file_sha256" => solar.path]
-function write_input_hashes(a,r)
-    files = [hash_inputs(r.scene); solar_file_hash_input(r.recipe.solar)]
+# Input files a run reads when it starts, by the start of the attribute that holds their SHA-256.
+observation_files(scene::String) = ["scene" => scene]
+observation_files(scene::OCOInput) = ["l1b" => scene.l1b, "met" => scene.met]
+# A Toon solar line list is read when the run starts; other solar files were read with the recipe.
+solar_files(::SolarSource) = Pair{String,String}[]
+solar_files(solar::ToonSolar) = ["solar_file" => solar.path]
+function input_files(r)
+    files = [observation_files(r.scene); solar_files(r.recipe.solar)]
     for (id,source) in r.recipe.spectroscopy
-        hasproperty(source,:path) && push!(files,"spectroscopy_$(id)_sha256" => source.path)
+        hasproperty(source,:path) && push!(files,"spectroscopy_$(id)" => source.path)
     end
+    return files
+end
+
+"""
+    check_input_files(run)
+
+Refuse a run whose observations, solar line list or spectroscopy tables do not
+exist, before anything is read, and list all that are missing.
+"""
+function check_input_files(r)
+    missing_files = ["$label = $path" for (label,path) in input_files(r) if !isfile(path)]
+    isempty(missing_files) || throw(ArgumentError("missing input files of the run: $(join(missing_files,"; "))"))
+    return nothing
+end
+
+# Hash independent input files concurrently; the attributes are set on the calling task.
+function write_input_hashes(a,r)
+    files = ["$(label)_sha256" => path for (label,path) in input_files(r)]
     hashes = Dict{String,Task}()
     @sync for (_,path) in files
         get!(hashes,path) do
@@ -173,9 +193,7 @@ function record_run_metadata!(a,r)
     solar = r.recipe.solar
     a["solar_source"] = solar_source_name(solar)
     solar_provenance!(a, solar)
-    absorbers = union((w.fixed_gases for w in r.recipe.windows)...,
-                      [s.species for s in r.recipe.states if s.kind isa GasProfileState])
-    for id in absorbers
+    for id in recipe_gases(r.recipe)
         isotope = isotope_for_id(id)
         isnothing(isotope) && continue
         a["spectroscopy_$(id)_hitran_molecule"] = isotope.gas.molecule

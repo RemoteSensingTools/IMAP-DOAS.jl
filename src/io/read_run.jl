@@ -23,15 +23,17 @@ struct OCOInput
     workers::Union{Int,Nothing}
     window_grid_step_nm::Dict{String,Float64}
     continue_from::Union{String,Nothing}
+    excluded_detector_pixels::ExcludedDetectorPixels
 
     function OCOInput(l1b,met,frames,footprints,step,ranges,vmr,pixels,path,digest,quality,
-                      geometry=PlaneParallelAirMass(), atmosphere=HydrostaticOCOAtmosphere(), workers=nothing, window_steps=Dict{String,Float64}(), continue_from=nothing)
+                      geometry=PlaneParallelAirMass(), atmosphere=HydrostaticOCOAtmosphere(), workers=nothing, window_steps=Dict{String,Float64}(), continue_from=nothing,
+                      excluded_pixels=ExcludedDetectorPixels())
         inputs = vmr isa Dict{String,NativeGasInput} ? vmr :
             Dict{String,NativeGasInput}(gas => value isa FixedInput ? value : Float64(value)
                                        for (gas,value) in vmr)
         isnothing(workers) || (workers isa Int && workers > 0) ||
             throw(ArgumentError("oco.workers must be a positive integer"))
-        return new(l1b,met,frames,footprints,step,ranges,inputs,pixels,path,digest,quality,geometry,atmosphere,workers,window_steps,continue_from)
+        return new(l1b,met,frames,footprints,step,ranges,inputs,pixels,path,digest,quality,geometry,atmosphere,workers,window_steps,continue_from,excluded_pixels)
     end
 end
 
@@ -72,10 +74,7 @@ function detector_pixel_map(source, directory, recipe, ranges, footprints)
         overrides = get(entry,"footprints",Dict())
         overrides isa AbstractDict || throw(ArgumentError("$name.footprints must be a table"))
         for (key,bounds) in overrides
-            fp = tryparse(Int,key)
-            !isnothing(fp) && 1 <= fp <= OCO_FOOTPRINTS && key == string(fp) ||
-                throw(ArgumentError("$name.footprints requires OCO footprint IDs 1 through $OCO_FOOTPRINTS"))
-            selected[fp] = detector_range(bounds, "$name.footprints.$key")
+            selected[footprint_key(key,"$name.footprints")] = detector_range(bounds, "$name.footprints.$key")
         end
         required_footprints = isnothing(footprints) ? (1:OCO_FOOTPRINTS) : footprints
         haskey(selected,0) || all(fp -> haskey(selected,fp),required_footprints) ||
@@ -83,6 +82,28 @@ function detector_pixel_map(source, directory, recipe, ranges, footprints)
         pixels[id] = selected
     end
     return pixels, path, isnothing(contents) ? nothing : bytes2hex(sha256(contents))
+end
+
+"""
+    excluded_detector_pixels(table) -> ExcludedDetectorPixels
+
+The run key `oco.excluded_detector_pixels`: a table per band (`o2`, `weak_co2`,
+`strong_co2`) that lists one-based pixels by footprint.
+"""
+function excluded_detector_pixels(table)
+    name = "oco.excluded_detector_pixels"
+    fields(table,OCO_BAND_NAMES,name)
+    pixels = Dict{Tuple{Int,Int},Vector{Int}}()
+    for (band,label) in enumerate(OCO_BAND_NAMES)
+        footprints = get(table,label,Dict{String,Any}())
+        footprints isa AbstractDict || throw(ArgumentError("$name.$label must be a table of footprints, such as 1 = [46]"))
+        for (key,ids) in footprints
+            ids isa AbstractVector && all(x -> x isa Int,ids) ||
+                throw(ArgumentError("$name.$label.$key must be a list of one-based detector pixels"))
+            pixels[band,footprint_key(key,"$name.$label")] = sort(ids)
+        end
+    end
+    return ExcludedDetectorPixels(pixels)
 end
 
 function native_indices(table, key)
@@ -135,10 +156,11 @@ end
 grid_spacing(input::OCOInput,window) = get(input.window_grid_step_nm,window.id,input.grid_step_nm)
 
 function oco_input(table, directory, recipe)
-    fields(table, ("l1b","met","frames","footprints","grid_step_nm","pixel_ranges","detector_pixel_map","gas_vmr","detector_quality","geometry","atmosphere","workers","window_grid_step_nm","continue_from"), "oco")
+    fields(table, ("l1b","met","frames","footprints","grid_step_nm","pixel_ranges","detector_pixel_map","gas_vmr","detector_quality","geometry","atmosphere","workers","window_grid_step_nm","continue_from",
+                   "excluded_detector_pixels"), "oco")
     path(key) = normpath(joinpath(directory,required(table,key,"oco")))
     step = checked_grid_spacing(get(table,"grid_step_nm",0.002),"oco.grid_step_nm")
-    # Window names are checked against the recipe by `check_input_windows`.
+    # Window and gas names are checked against the recipe by `check_input_names`.
     steps = window_table(table,"window_grid_step_nm")
     window_steps = Dict{String,Float64}(k => checked_grid_spacing(v,"oco.window_grid_step_nm.$k") for (k,v) in steps)
     ranges = Dict{String,UnitRange{Int}}()
@@ -163,8 +185,9 @@ function oco_input(table, directory, recipe)
     predecessor = prior_string(table,"continue_from","oco")
     continue_from = isnothing(predecessor) ? nothing : normpath(joinpath(directory,predecessor))
     input = OCOInput(path("l1b"),path("met"),native_indices(table,"frames"),footprints,
-                     step,ranges,vmr,pixels,map_path,map_hash,quality,geometry,atmosphere,get(table,"workers",nothing),window_steps,continue_from)
-    return check_input_windows(recipe,input)
+                     step,ranges,vmr,pixels,map_path,map_hash,quality,geometry,atmosphere,get(table,"workers",nothing),window_steps,continue_from,
+                     excluded_detector_pixels(get(table,"excluded_detector_pixels",Dict{String,Any}())))
+    return check_input_names(recipe,input)
 end
 
 function window_table(table,key)
@@ -174,44 +197,64 @@ function window_table(table,key)
 end
 
 """
-    check_input_windows(model, input)
+    check_input_names(model, input)
 
-The one model-dependent check of an input's window names, called by run files
-and by every `Run` constructor: every window named by a native OCO input's
-`pixel_ranges`, detector pixel map and `window_grid_step_nm` belongs to
-`model`. Scene files carry their own windows. Returns `input`.
+The one model-dependent check of an input's names, called by run files and by
+every `Run` constructor: every window named by a native OCO input's
+`pixel_ranges`, detector pixel map and `window_grid_step_nm`, and every gas of
+its `gas_vmr`, belongs to `model`. Scene files carry their own windows. Returns
+`input`.
 """
-check_input_windows(model,input) = input
-function check_input_windows(model,input::OCOInput)
+check_input_names(model,input) = input
+function check_input_names(model,input::OCOInput)
     windows = [w.id for w in model.windows]
     for (key,named) in (("pixel_ranges",keys(input.pixel_ranges)),("detector_pixel_map",keys(input.detector_pixels)),
                         ("window_grid_step_nm",keys(input.window_grid_step_nm)))
         unknown = sort!(collect(setdiff(named,windows)))
         isempty(unknown) || throw(ArgumentError("oco.$key names a window outside this model: $(join(unknown,", "))"))
     end
+    # O₂ and H₂O have defaults, so a misspelled entry would silently leave the default in use.
+    gases = union(recipe_gases(model),NATIVE_DEFAULT_GASES)
+    parents = [gas_id(isotope_for_id(gas).gas) for gas in gases if !isnothing(isotope_for_id(gas))]
+    unknown = sort!(collect(setdiff(keys(input.gas_vmr),gases,parents)))
+    isempty(unknown) || throw(ArgumentError("oco.gas_vmr names $(join(unknown,", ")), which this model does not use; " *
+                                            "its gases are $(join(sort!(union(gases,parents)),", "))"))
     return input
 end
 
-"""Read a run file. Paths are relative to the TOML containing the path."""
+const RUN_KEYS = ("run_version", "recipe", "scene", "oco", "output", "backend", "precision", "fire", "layer_optics",
+                  "sounding_batch_size", "float32_table_nodes", "product", "detect_potassium_emission", "potassium_quick")
+
+"""Read a run file. Paths are relative to the TOML containing the path. An error names the file it is in."""
 function read_run(path)
-    table = fields(parsefile(path), ("run_version", "recipe", "scene", "oco", "output", "backend", "precision", "fire",
-        "layer_optics", "sounding_batch_size", "float32_table_nodes", "product", "detect_potassium_emission",
-        "potassium_quick"), "run")
-    get(table, "run_version", nothing) === 1 || throw(ArgumentError("expected run_version = 1"))
-    directory = dirname(abspath(path))
-    resolve(key) = normpath(joinpath(directory, required(table, key, "run")))
-    recipe_path = resolve("recipe")
+    file = abspath(path)
+    isfile(file) || throw(ArgumentError("the run file $file does not exist"))
+    table, recipe_path = reading_toml(file) do
+        t = fields(parsefile(file),RUN_KEYS,"run")
+        get(t, "run_version", nothing) === 1 || throw(ArgumentError("expected run_version = 1"))
+        xor(haskey(t,"scene"),haskey(t,"oco")) || throw(ArgumentError("supply exactly one of scene or [oco]"))
+        t, run_file_path(t,"recipe",dirname(file))
+    end
+    recipe = read_recipe(recipe_path)
+    return reading_toml(() -> build_run(table,dirname(file),recipe,recipe_path),file)
+end
+
+function run_file_path(table, key, directory)
+    path = prior_string(table,key,"run")
+    isnothing(path) && throw(ArgumentError("missing run.$key"))
+    return normpath(joinpath(directory,path))
+end
+
+function build_run(table, directory, recipe, recipe_path)
     backend = choice(BACKENDS, get(table, "backend", "cpu"), "run.backend")
     precision = choice(PRECISIONS, get(table, "precision", "Float64"), "run.precision")
     layer_optics = choice(LAYER_OPTICS, get(table,"layer_optics","full_layers"),"run.layer_optics")
-    xor(haskey(table,"scene"),haskey(table,"oco")) || throw(ArgumentError("supply exactly one of scene or [oco]"))
-    recipe = read_recipe(recipe_path)
-    input = haskey(table,"oco") ? oco_input(table["oco"],directory,recipe) : resolve("scene")
+    input = haskey(table,"oco") ? oco_input(table["oco"],directory,recipe) : run_file_path(table,"scene",directory)
     ids = haskey(table,"fire") ? fire_ids(table["fire"]) : Set{Int64}()
     batch = checked_sounding_batch_size(get(table,"sounding_batch_size",default_sounding_batch_size(backend)))
     nodes = choice(FLOAT32_TABLE_NODE_POLICIES, get(table,"float32_table_nodes","warn"),"run.float32_table_nodes")
     product = product_output(get(table,"product",Dict{String,Any}()))
-    return Run(recipe, recipe_path, input, resolve("output"), backend, precision, ids, layer_optics, batch, nodes,
+    return Run(recipe, recipe_path, input, run_file_path(table,"output",directory), backend, precision, ids, layer_optics, batch, nodes,
                product, emission_screen(table))
 end
 

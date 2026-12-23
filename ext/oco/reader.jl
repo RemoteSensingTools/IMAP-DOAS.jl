@@ -1,8 +1,6 @@
 # Native OCO L1B and Met files: variable mapping, calibration, quality flags and the
 # sounding-ID join of spectra and meteorology. Units are converted at this boundary.
 
-const OCO_BAND_NAMES = ("o2", "weak_co2", "strong_co2")
-
 const NativeCalibration{F} = @NamedTuple{wave_nm::Vector{Float64},delta_nm::Matrix{Float64},
     ils::Matrix{Float64},flags::Vector{F},snr::Matrix{Float64},max_signal::Float64,saturation::Float64}
 
@@ -71,7 +69,7 @@ function native_oco_mapping(l1, met)
     )
     measurement = Dict{String,Any}()
     bands = Int[]
-    for (band, name) in enumerate(OCO_BAND_NAMES)
+    for (band, name) in enumerate(I.OCO_BAND_NAMES)
         radiance = "SoundingMeasurements/radiance_$name"
         has_native_variable(l1, radiance) || continue
         push!(bands, band)
@@ -163,7 +161,7 @@ function native_variables(source)
     ils = fields(source.ils,(:wave,:delta,:relative,:flags))
     noise = fields(source.noise,(:snr,:max_signal,:saturation))
     bands = source.measurement["bands"]::Vector{Int}
-    measurements = ntuple(length(OCO_BAND_NAMES)) do band
+    measurements = ntuple(length(I.OCO_BAND_NAMES)) do band
         band in bands || return nothing
         (; radiance=source.measurement["radiance_$band"],continuum=source.measurement["continuum_$band"],
            spike=get(source.measurement,"spike_$band",nothing))
@@ -314,7 +312,8 @@ function native_band(orbit::NativeOCOOrbit, band::Integer, footprint, frame)
     percent = max_signal / I.OCO_NOISE_PERCENT_SCALE
     noise = map(eachindex(radiance)) do pixel
         r, photon, background = radiance[pixel], snr[1, pixel], snr[2, pixel]
-        if isfinite(r) && r < saturation && 0 <= photon < Inf && 0 <= background < Inf
+        # The L1B fill has no noise, so no policy that keeps signed radiance can take it for a dark channel.
+        if isfinite(r) && r != I.OCO_L1B_FILL && r < saturation && 0 <= photon < Inf && 0 <= background < Inf
             return percent * sqrt(abs(r / percent) * photon^2 + background^2)
         end
         return Inf

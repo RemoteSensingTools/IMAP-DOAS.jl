@@ -51,6 +51,9 @@ using Test, IMAPDOAS, HDF5, LinearAlgebra
         product = run_retrieval(run)
         column(name) = IMAPDOAS.RetrievalIO.read_variable(format,product,name)
         @test only(IMAPDOAS.RetrievalIO.read_attributes(format,product)["fire_sounding_ids"]) == 301
+        # One list can serve many orbits: the product counts its soundings here, and none at all is a warning.
+        @test IMAPDOAS.RetrievalIO.read_attributes(format,product)["fire_sounding_ids_matched"] == 1
+        @test_logs (:warn,r"none of the 1 fire.sounding_ids") IMAPDOAS.matched_fires(Set([999]),[101,201])
         reasons = IMAPDOAS.sif_reason_enumeration().meanings
         for (i,id) in enumerate((101,201,301,401))
             fire = i in (2,3)
@@ -73,6 +76,6 @@ using Test, IMAPDOAS, HDF5, LinearAlgebra
         h5open(scene,"r+") do f
             f["soundings/1/is_fire"] = 2
         end
-        @test_throws "is_fire must be 0 or 1" prepare(run)
+        @test_throws "observations.h5, sounding 1: sounding is_fire must be 0 or 1" prepare(run)
     end
 end

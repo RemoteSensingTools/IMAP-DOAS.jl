@@ -6,6 +6,13 @@ output = "native_result.nc"
 [product]
 spectra = "all"
 
+# Kept spectra need a fixed number of detector pixels per window. The recipe selects them by wavelength, and the
+# footprints of orbit 58704a have up to 53, 33 and 25; unused places hold fill.
+[product.pixel_capacity]
+far_red = 60
+weak = 40
+strong = 30
+
 [oco]
 l1b = "l1b.h5"
 met = "met.nc4"

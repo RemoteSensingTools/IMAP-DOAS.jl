@@ -103,6 +103,7 @@ function prepare_sources(recipe, spectroscopy, backend; measure=unmeasured,nativ
     check_table_nodes(float32_table_nodes,providers,precision,layer_optics)
     # The states of each recipe window, resolved once per run (`window_states`).
     states = map(w -> window_states(recipe,w),recipe.windows)
+    check_line_coverage(recipe,states,Dict(gas_id(name)=>source for (name,source) in pairs(spectroscopy)),providers)
     return (; spectroscopy=providers, solar=prepare_solar(recipe.solar), recipe.radiative_transfer, backend, measure,
               window_states=states, scratch=nothing,
               layer_optics, layer_nodes=layer_node_cache(), interpolant=recipe.spectral_interpolant,

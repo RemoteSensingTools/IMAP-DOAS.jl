@@ -66,11 +66,12 @@ function read_oco_l1b(path::AbstractString)
         grid(name, T) = l1b_values(T, stored(name, n))
         vertices(name) = band_vertices(stored(name, (OCO_FOOTPRINT_VERTICES, OCO_BANDS, n...)))
         g(name) = "SoundingGeometry/sounding_$name"
-        times = grid(g("time_string"), String)
+        time_strings = grid(g("time_string"), String)
         vertex_latitude, vertex_longitude = counterclockwise!(vertices("FootprintGeometry/footprint_vertex_latitude"),
                                                               vertices("FootprintGeometry/footprint_vertex_longitude"))
         operation_mode, substituted = read_operation_mode(f, n, path, absent)
-        return OCOL1BGrid(isnothing(times) ? nothing : map(unix_seconds, times), grid(g("time_tai93"), Float64),
+        tai93 = grid(g("time_tai93"), Float64)
+        return OCOL1BGrid(sounding_unix_seconds(time_strings, tai93), tai93,
             grid(g("latitude"), Float32), grid(g("longitude"), Float32), vertex_latitude, vertex_longitude,
             grid(g("altitude"), Float32), grid(g("solar_zenith"), Float32), grid(g("solar_azimuth"), Float32),
             grid(g("zenith"), Float32), grid(g("azimuth"), Float32), grid(g("land_fraction"), Float32),
@@ -216,7 +217,10 @@ function l1b_columns(::OCOL1BFields)
         column(name, Float32, Scalar(), value(Symbol(name)); units="degree", standard_name, long_name, source=sg(source), extra...)
     return AbstractColumn[
         column("time", Float64, Scalar(), value(:time); units=COLUMNAR_TIME_UNITS, calendar="standard", standard_name="time",
-               long_name="sounding time (UTC)", source=sg("time_string")),
+               long_name="sounding time (UTC)",
+               source=sg("time_string") * "; from sounding_time_tai93 and the IERS leap seconds where the L1B has no time strings",
+               comment="the L1B rounds its time strings to 1 ms, so the two sources differ by up to 0.5 ms; " *
+                       "l1b_missing_datasets names the strings where they are missing"),
         column("time_tai93", Float64, Scalar(), value(:time_tai93); units="s",
                long_name="sounding time in TAI seconds since 1993-01-01T00:00:00 UTC, leap seconds counted", source=sg("time_tai93")),
         column("latitude", Float32, Scalar(), value(:latitude); units="degrees_north", standard_name="latitude",
