@@ -9,10 +9,10 @@ of the IERS (Bulletin C; `leap-seconds.list` of the IANA time zone database,
 checked 2026-12-23). The last entry holds until the IERS announces another leap
 second; append it here then.
 """
-const TAI_MINUS_UTC_S = (Dates.DateTime(1993, 1, 1) => 27, Dates.DateTime(1993, 7, 1) => 28, Dates.DateTime(1994, 7, 1) => 29,
+const TAI_MINUS_UTC_S = [Dates.DateTime(1993, 1, 1) => 27, Dates.DateTime(1993, 7, 1) => 28, Dates.DateTime(1994, 7, 1) => 29,
                          Dates.DateTime(1996, 1, 1) => 30, Dates.DateTime(1997, 7, 1) => 31, Dates.DateTime(1999, 1, 1) => 32,
                          Dates.DateTime(2006, 1, 1) => 33, Dates.DateTime(2009, 1, 1) => 34, Dates.DateTime(2012, 7, 1) => 35,
-                         Dates.DateTime(2015, 7, 1) => 36, Dates.DateTime(2017, 1, 1) => 37)
+                         Dates.DateTime(2015, 7, 1) => 36, Dates.DateTime(2017, 1, 1) => 37]
 
 """Leap seconds counted by TAI93 for each entry of `TAI_MINUS_UTC_S`: those since `TAI93_EPOCH`."""
 leap_seconds_since_1993(entry) = last(entry) - last(first(TAI_MINUS_UTC_S))
@@ -28,7 +28,7 @@ as the following second.
 function tai93_to_unix_seconds(tai93::Real)
     tai93 >= 0 || return NaN
     since_1993(day) = Dates.datetime2unix(day) - Dates.datetime2unix(TAI93_EPOCH)
-    entry = TAI_MINUS_UTC_S[findlast(e -> tai93 >= since_1993(first(e)) + leap_seconds_since_1993(e), TAI_MINUS_UTC_S)]
+    entry = last(filter(e -> tai93 >= since_1993(first(e)) + leap_seconds_since_1993(e), TAI_MINUS_UTC_S))
     # Within a leap second the earlier entry holds, which gives the first second of the next day.
     return tai93 - leap_seconds_since_1993(entry) + Dates.datetime2unix(TAI93_EPOCH)
 end
