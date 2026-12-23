@@ -42,6 +42,9 @@ end
         @test I.load_spectroscopy(species,"CO2",AA.CPU()).lines.mol == [2]
         @test I.load_spectroscopy(species,"H2O",AA.CPU()).lines.mol == [1]
         @test_throws "no HITRAN lines" I.load_spectroscopy(species,"CH4",AA.CPU())
+        # Lines of the right gas far from the window would give zero absorption without a word.
+        far = I.RetrievalModel((I.Window(:oxygen_band;range_nm=(758,759),fixed_gases=(:CO2,)),);spectroscopy=(CO2=species,))
+        @test_throws "has no CO2 line that absorbs in window oxygen_band" I.prepare_sources(far,far.spectroscopy,I.CPU())
         # For the scalar reference, query the ascending wavenumber grid, then reverse to nm.
         νq = reverse(1e7 ./ λ)
         reference_depth = hcat([reverse(AA.compute_cross_section(co2,νq,p[j],t[j])) .* column[j]
