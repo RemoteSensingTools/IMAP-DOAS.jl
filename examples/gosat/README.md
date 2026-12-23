@@ -64,7 +64,8 @@ and a two-polarization radiance and ±1σ residual figure in PNG and PDF.
   spectra with `sample_indexes` give a separate exact check on the mean of
   the two measured polarizations.
 - Band-1, polarization-specific ECM pressure, temperature, surface pressure
-  and humidity enter midpoint-interface hydrostatic dry columns and the
+  and humidity enter midpoint-interface hydrostatic dry columns, with gravity
+  at the footprint latitude and each layer's height, and the
   ABSCO water broadeners. The O₂ dry mole fraction comes from the ACOS
   static `Gas/O2/average_mole_fraction` field (0.20935). Both air masses use
   the L1B zenith angles and the Kasten–Young formula used by the C++ handler.

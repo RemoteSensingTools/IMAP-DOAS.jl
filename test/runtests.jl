@@ -80,6 +80,7 @@ const TEST_FILES = [
     "l1b_operation_mode.jl",
     "source_references.jl",
     "layer_optics.jl",
+    "hydrostatic_layers.jl",
     "acceptance.jl",
     "software_provenance.jl",
 ]

@@ -20,5 +20,8 @@ struct HydrostaticOCOAtmosphere end
 struct ArchivedOCOAtmosphere end
 atmosphere_name(::HydrostaticOCOAtmosphere) = "hydrostatic"
 atmosphere_name(::ArchivedOCOAtmosphere) = "oco_v42_4"
+"""Gravity that turns layer pressure thickness into air mass, as products record it (`native_fixed_inputs_toml`)."""
+gravity_origin(::HydrostaticOCOAtmosphere) = "WGS 84 normal gravity at the sounding latitude, at each layer's height above sounding_altitude"
+gravity_origin(::ArchivedOCOAtmosphere) = "oco_v42_4: archived surface formula with inverse-square reduction to the height of each layer's lower edge"
 """Native OCO atmospheres accepted by the run key `oco.atmosphere`."""
 const OCO_ATMOSPHERES = label_table(atmosphere_name, (HydrostaticOCOAtmosphere(), ArchivedOCOAtmosphere()))

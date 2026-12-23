@@ -14,7 +14,7 @@ OBSERVATION = ("SoundingMeasurements/radiance_o2", "InstrumentHeader/snr_coef", 
     f"SoundingGeometry/sounding_{k}" for k in ("qual_flag", "solar_zenith", "zenith",
                                               "relative_velocity", "solar_relative_velocity"))
 EXTRA = ("SoundingMeasurements/rad_continuum_o2",) + tuple(
-    f"SoundingGeometry/sounding_{k}" for k in ("land_water_indicator", "land_fraction", "latitude", "longitude"))
+    f"SoundingGeometry/sounding_{k}" for k in ("land_water_indicator", "land_fraction", "latitude", "longitude", "altitude"))
 SATURATION = "InstrumentHeader/measureable_signal_max_observed"
 
 

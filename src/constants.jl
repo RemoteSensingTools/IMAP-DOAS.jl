@@ -21,8 +21,20 @@ const SPEED_OF_LIGHT_M_S = 299792458.0
 const PLANCK_CONSTANT_J_S = 6.62607015e-34
 """Avogadro constant in molecules mol⁻¹."""
 const AVOGADRO_PER_MOL = 6.02214076e23
-"""Standard gravity in m s⁻²."""
-const STANDARD_GRAVITY_M_S2 = 9.80665
+"""Molar gas constant in J mol⁻¹ K⁻¹."""
+const MOLAR_GAS_CONSTANT_J_MOL_K = 8.31446261815324
+"""Semi-major axis (m) of the WGS 84 ellipsoid, a defining parameter (NIMA TR8350.2, as the WGS 84 constants below)."""
+const WGS84_SEMIMAJOR_AXIS_M = 6378137.0
+"""Flattening of the WGS 84 ellipsoid, a defining parameter."""
+const WGS84_FLATTENING = 1/298.257223563
+"""First eccentricity squared of the WGS 84 ellipsoid, `f (2 − f)`."""
+const WGS84_ECCENTRICITY_SQUARED = WGS84_FLATTENING * (2 - WGS84_FLATTENING)
+"""Normal gravity (m s⁻²) at the equator on the WGS 84 ellipsoid."""
+const WGS84_EQUATORIAL_GRAVITY_M_S2 = 9.7803253359
+"""Constant `k` of Somigliana's formula for normal gravity on the WGS 84 ellipsoid."""
+const WGS84_SOMIGLIANA_CONSTANT = 0.00193185265241
+"""Ratio `m = ω² a² b / GM` of centrifugal to gravitational acceleration at the WGS 84 equator."""
+const WGS84_GRAVITY_RATIO = 0.00344978650684
 """
 Molar mass of dry air in kg mol⁻¹: 28.9647 g mol⁻¹, a common handbook value
 kept for reproducibility of the native dry-air columns. The authoritative
@@ -145,8 +157,8 @@ const NATIVE_BLOCK_BUFFERS = 2
 
 """Open interval (K) of an accepted Met layer temperature."""
 const MET_TEMPERATURE_LIMITS_K = (100, 400)
-"""Largest accepted magnitude (m) of a sounding's surface altitude in the archived atmosphere."""
-const MAX_SURFACE_ALTITUDE_M = 1e5
+"""Interval (m) of an accepted surface altitude: below the Dead Sea shore to above Mount Everest."""
+const SURFACE_ALTITUDE_LIMITS_M = (-1000, 10000)
 """
 Smallest accepted Met specific humidity (kg kg⁻¹). Slightly negative values,
 an artefact of the Met analysis, are accepted and set to zero.

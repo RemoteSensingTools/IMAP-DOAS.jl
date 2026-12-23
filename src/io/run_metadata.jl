@@ -40,6 +40,7 @@ function input_provenance!(a, input::OCOInput)
     a["oco_atmosphere"] = atmosphere_name(input.atmosphere)
     fixed_inputs = native_fixed_inputs(input.gas_vmr)
     archived_water_provenance!(fixed_inputs,input.atmosphere)
+    fixed_inputs["gravity"] = Dict("units"=>"m/s^2", "origin"=>gravity_origin(input.atmosphere))
     a["native_fixed_inputs_toml"] = sprint(io -> TOML.print(io,fixed_inputs;sorted=true))
 end
 # The archived atmosphere derives H₂O from the Met specific humidity.

@@ -87,9 +87,9 @@ The partial optical depth in the extension is linear in the fitted
 excess pressure. See `OCO2-SIF-Retrieval/src/meteorology.jl` and
 `OCO2-SIF-Retrieval/diagnostics/run_three_window_orbit.jl`.
 
-The [native hydrostatic reader](../../../ext/oco/reader.jl#L255) clips
+The [native hydrostatic reader](../../../ext/oco/reader.jl) clips
 layer edges to actual band Met pressure. The
-[native window preparation](../../../ext/oco/windows.jl#L395) also
+[native window preparation](../../../ext/oco/windows.jl) also
 caps the fit there. Across the spring and summer trials, above-Met
 golden pressures coincide with many native fits at the physical cap.
 The table counts pressures above the Met value by more than 0.001 hPa

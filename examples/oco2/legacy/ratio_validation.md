@@ -452,7 +452,11 @@ from −3.101 to −1.414 ppm for those footprints. The dry-air contribution sta
 between −2.159 and −2.110 ppm across footprints.
 
 For the full set of 6,679 IDP clear soundings with usable meteorology, modern
-native dry air is lower by 0.514% at the median. For the historical integral,
+native dry air was lower by 0.514% at the median. That calculation used
+standard gravity; the native atmosphere has since used local gravity at each
+layer's height, which raises a sea-level column by 0.50% at the equator and
+0.24% at 45° ([hydrostatic_layers.jl](../../../src/model/hydrostatic_layers.jl)).
+For the historical integral,
 we evaluated the original hypsometric thickness on recursively reconstructed
 pressure interfaces, using virtual temperature and local gravity that
 changes with latitude and geometric layer height. With the same matched

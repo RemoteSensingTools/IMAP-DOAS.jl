@@ -45,7 +45,10 @@ function has_native_variable(dataset, path)
     return haskey(dataset, last(groups))
 end
 
-function native_oco_mapping(l1, met, atmosphere=I.HydrostaticOCOAtmosphere())
+"""The `SoundingGeometry/sounding_<name>` variables that locate a sounding: local gravity sets its layer air masses."""
+const LOCATION_FIELDS = ("latitude","altitude")
+
+function native_oco_mapping(l1, met)
     geometry = Dict(
         "id" => "SoundingGeometry/sounding_id",
         "quality" => "SoundingGeometry/sounding_qual_flag",
@@ -54,10 +57,10 @@ function native_oco_mapping(l1, met, atmosphere=I.HydrostaticOCOAtmosphere())
         "spacecraft_velocity" => "SoundingGeometry/sounding_relative_velocity",
         "solar_velocity" => "SoundingGeometry/sounding_solar_relative_velocity",
     )
-    for name in atmosphere_geometry_fields(atmosphere)
+    for name in LOCATION_FIELDS
         dataset = "SoundingGeometry/sounding_$name"
         has_native_variable(l1,dataset) ||
-            throw(ArgumentError("oco.atmosphere = \"$(I.atmosphere_name(atmosphere))\" requires $dataset"))
+            throw(ArgumentError("the layer air masses need local gravity, so the L1B must hold $dataset"))
         geometry[name] = dataset
     end
     ils = Dict(
@@ -172,14 +175,13 @@ end
 function with_oco(f, input)
     return IO.NCDataset(input.l1b, "r") do l1
         IO.NCDataset(input.met, "r") do met
-            mapping = native_oco_mapping(l1,met,input.atmosphere)
+            mapping = native_oco_mapping(l1,met)
             source = IO.load_L1(mapping,l1,met)
             ids = sounding_grid(Int64,source.geometry["id"])
             quality = sounding_grid(UInt64,source.geometry["quality"])
             size(ids) == size(quality) || throw(ArgumentError("L1B sounding IDs and quality flags have different shapes"))
-            fields = atmosphere_geometry_fields(input.atmosphere)
-            all(name -> size(source.geometry[name]) == size(ids), fields) ||
-                throw(DimensionMismatch("L1B $(join(fields," and ")) must match sounding IDs"))
+            all(name -> size(source.geometry[name]) == size(ids), LOCATION_FIELDS) ||
+                throw(DimensionMismatch("L1B $(join(LOCATION_FIELDS," and ")) must match sounding IDs"))
             met_ids = native_met_ids(source.meteo)
             variables = native_variables(source)
             check_native_met(variables.meteo, size(met_ids))
@@ -207,16 +209,6 @@ native_spectrum(variable,footprint,frame) = Float64.(coalesce.(native_vector(var
 native_surface_pressure(surface, band, fp, frame) = native_surface_pressure(surface, band, fp, frame, Val(ndims(surface)))
 native_surface_pressure(surface, band, fp, frame, ::Val{2}) = native_scalar(surface,fp,frame)
 native_surface_pressure(surface, band, fp, frame, ::Val{3}) = native_scalar(surface,band,fp,frame)
-
-"""
-    atmosphere_geometry_fields(atmosphere)
-
-The `SoundingGeometry/sounding_<name>` variables a native atmosphere reads
-beyond the common geometry: none for the hydrostatic atmosphere, the
-latitude and altitude for the archived v42_4 gravity.
-"""
-atmosphere_geometry_fields(::I.HydrostaticOCOAtmosphere) = ()
-atmosphere_geometry_fields(::I.ArchivedOCOAtmosphere) = ("latitude","altitude")
 
 native_surface_pressure(::I.HydrostaticOCOAtmosphere,surface,band,fp,frame) = native_surface_pressure(surface,band,fp,frame)
 function native_surface_pressure(::I.ArchivedOCOAtmosphere,surface,band,fp,frame)
@@ -285,11 +277,9 @@ function native_coordinates(orbit,footprint,frame)
     viewing_zenith = Float64(geometry.viewing_zenith[footprint,frame])
     spacecraft_velocity = Float64(geometry.spacecraft_velocity[footprint,frame])
     solar_velocity = Float64(geometry.solar_velocity[footprint,frame])
-    coordinates = (; footprint,frame,solar_zenith,viewing_zenith,spacecraft_velocity,solar_velocity)
-    isnothing(geometry.latitude) && return coordinates
     latitude = Float64(coalesce(geometry.latitude[footprint,frame],NaN))
     altitude = Float64(coalesce(geometry.altitude[footprint,frame],NaN))
-    return (; coordinates...,latitude,altitude)
+    return (; footprint,frame,solar_zenith,viewing_zenith,spacecraft_velocity,solar_velocity,latitude,altitude)
 end
 
 function native_calibration(orbit::NativeOCOOrbit, band::Integer, footprint)

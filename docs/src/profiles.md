@@ -99,7 +99,8 @@ each layer's lookup pressure use `p * (1 + 4 N_water/N_dry)`. Water uses the
 dry broadener when looking up cross sections with that effective pressure.
 Prepared water optical depths must already use the effective pressure. Native
 OCO uses the original Met centers of the retained layers. The default native
-atmosphere uses their hydrostatic dry-air and gas columns. Explicit
+atmosphere uses their hydrostatic dry-air and gas columns, under gravity at
+the sounding latitude and the height of each layer. Explicit
 `[oco] atmosphere = "oco_v42_4"` uses the archive's recursive pressure
 interfaces and hypsometric integration. Both use the supplied reference VMR
 for dry gases.

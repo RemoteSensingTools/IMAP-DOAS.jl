@@ -104,6 +104,22 @@ function write_run(dir, l1, met, frames, fps; atmosphere=nothing, workers=nothin
     return read_run(path)
 end
 
+# Dry-air columns (molecules cm⁻²) between the edges (Pa) in thin slices, with the GRS 80
+# gravity formula and inverse-square reduction with height, independent of the package.
+function independent_dry_columns(edges,temperature,q,latitude,altitude; slices=2000)
+    surface_gravity = 9.780327 * (1 + 0.0053024sind(latitude)^2 - 0.0000058sind(2latitude)^2)
+    columns = zeros(length(q))
+    for k in reverse(eachindex(q))
+        dp = (edges[k+1]-edges[k])/slices
+        for i in 1:slices
+            g = surface_gravity * (6371e3/(6371e3+altitude))^2
+            columns[k] += (1-q[k]) * dp/g * 6.02214076e23/0.0289647/1e4
+            altitude += dp/(edges[k+1]-(i-0.5)dp) * 287.05*temperature[k]*(1+0.6078q[k]) / g
+        end
+    end
+    return columns
+end
+
 function check_scene(scene,h,m,metids)
     fp,t = scene.footprint, scene.frame
     id = h["SoundingGeometry/sounding_id"][fp,t]
@@ -126,7 +142,8 @@ function check_scene(scene,h,m,metids)
     @test w.pressure_hpa ≈ pressure ./ 100
     @test w.vmr["O2"] ≈ fill(0.2095,length(pressure))
     edges = vcat(max(0.,1.5*pressure[1]-pressure[2]/2), (pressure[2:end] .+ pressure[1:end-1])./2, psurf)
-    expected_dry = (1 .- q) .* diff(edges) .* (6.02214076e23/0.0289647/9.80665/1e4)
+    expected_dry = independent_dry_columns(edges,m[metkey("Meteorology/temperature_profile_met")][:,metfp,mt],q,
+        h["SoundingGeometry/sounding_latitude"][fp,t],h["SoundingGeometry/sounding_altitude"][fp,t])
     @test w.dry_air_column_molec_cm2 ≈ expected_dry rtol=5e-5
     p = 780:833
     @test w.pixel == p
@@ -541,6 +558,11 @@ function check_native_optics(job,::Type{T}) where T
         band_type = extension.NativeBand{eltype(band.flags)}
         profile = extension.native_profile(orbit,1,1;band=detector.number,atmosphere)
         atm = extension.normalize_native_atmosphere(extension.native_atmosphere(atmosphere,profile,obs))
+        # A sounding without a location has no local gravity: it is rejected, not computed at a default.
+        for lost in ((;latitude=NaN),(;altitude=NaN),(;altitude=-9999.))
+            rejected = try extension.native_atmosphere(atmosphere,profile,merge(obs,lost)) catch err; err end
+            @test rejected isa I.InvalidSounding && rejected.reason === :invalid_geometry
+        end
         geometry = extension.native_geometry(obs,run.scene.geometry)
         score = collect(eachindex(band.radiance)) ./ 1000
         missing_spike = convert(band_type,band)

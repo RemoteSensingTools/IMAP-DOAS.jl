@@ -268,6 +268,9 @@ const EFFECTIVE_SURFACE_GAS_MARGIN_NM = 0.02
 """Residual atmospheric velocity (m/s) of sounding `k` of `effective_surface_scenes(; atmospheric_velocity=true)`, per `k`."""
 const EFFECTIVE_SURFACE_ATMOSPHERE_M_S = 35.0
 
+"""Air column (molecules cm⁻² of dry air) of 1 hPa at a gravity of 9.78 m s⁻²: 100 Pa/g · N_A/M_dry, per 10⁴ cm²."""
+const DRY_AIR_CM2_PER_HPA = 100/9.78 * 6.02214076e23/0.0289647 / 1e4
+
 # Inputs of sounding `k` of `effective_surface_scenes`, without radiance, and its Met surface pressure.
 function effective_surface_input(setup,k)
     (; λ, gas_grid, detector, R, solar_shape, solar_grid, p_state) = setup
@@ -279,9 +282,9 @@ function effective_surface_input(setup,k)
     k == 2 && (detector_noise[5:7] .= Inf)
     input = Dict("wavelength_nm"=>λ,"detector_nm"=>detector,"response"=>R,"solar"=>solar_shape.(solar_grid),
         "solar_wavelength_nm"=>solar_grid,"pressure_hpa"=>[450.,800.],"temperature_k"=>[254.,281.],
-        "pressure_edges_hpa"=>[200.,600.,met],"dry_air_column"=>[1e24,1.4e24] .* (1 .- q),
+        "pressure_edges_hpa"=>[200.,600.,met],"dry_air_column"=>DRY_AIR_CM2_PER_HPA .* [400.,met-600.] .* (1 .- q),
         "prior_vmr/O2"=>fill(0.2095,2),"incident_airmass"=>sun,"viewing_airmass"=>view,
-        "surface_pressure_hpa"=>met,"near_surface_specific_humidity"=>last(q),
+        "surface_pressure_hpa"=>met,
         "prior_upper/pressure"=>upper,"prior_mean/pressure"=>met,"noise_sigma"=>detector_noise)
     gas_grid === λ || (input["absorption_wavelength_nm"] = gas_grid)
     return input, met

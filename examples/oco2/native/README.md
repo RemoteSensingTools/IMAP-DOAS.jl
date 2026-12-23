@@ -26,7 +26,7 @@ The PNG and PDF show measured and modeled single-polarization radiance above the
 
 An `[oco]` table replaces the prepared `scene` file. All file paths are relative to their owning TOML. Omit `frames` or `footprints` to select all available indices along that axis. An explicit list contains individual one-based native indices. The runner processes frames in acquisition order and keeps each footprint's shift history across frames. The optional `[oco.pixel_ranges]` table maps window names to inclusive one-based pixel intervals. Those limits intersect the wavelength interval. The OCO-2 and OCO-3 science windows can therefore use identical wavelength bounds.
 
-InstrumentOperator.jl opens the native variables and constructs the detector response. Each window selects a band by its calibrated wavelength range. The adapter supports grouped L1B with grouped or reduced (flat) OCO Met. It joins by the full sounding ID and checks for missing or duplicate matches. It uses `Metadata/MaxMS` in the photon/background noise model and excludes statically flagged pixels, nonpositive or nonfinite radiances, invalid noise, and samples at or above the reported saturation limit when available. Each band is normalized by its measured continuum photon radiance. Two separate velocity fields shift the atmospheric and solar spectra. The reflected path uses plane-parallel geometric air masses. The adapter infers pressure interfaces from the Met sampling levels and clips layers to the appropriate band's footprint surface pressure. The hydrostatic calculation uses standard gravity. Specific humidity supplies the H₂O column, and constant dry-air priors for other gases are supplied through `[oco.gas_vmr]` (O₂ defaults to 0.2095).
+InstrumentOperator.jl opens the native variables and constructs the detector response. Each window selects a band by its calibrated wavelength range. The adapter supports grouped L1B with grouped or reduced (flat) OCO Met. It joins by the full sounding ID and checks for missing or duplicate matches. It uses `Metadata/MaxMS` in the photon/background noise model and excludes statically flagged pixels, nonpositive or nonfinite radiances, invalid noise, and samples at or above the reported saturation limit when available. Each band is normalized by its measured continuum photon radiance. Two separate velocity fields shift the atmospheric and solar spectra. The reflected path uses plane-parallel geometric air masses. The adapter infers pressure interfaces from the Met sampling levels and clips layers to the appropriate band's footprint surface pressure. The air mass of each layer is its pressure thickness over local gravity: WGS 84 normal gravity at the L1B sounding latitude, reduced to the height of the layer above the L1B sounding altitude (`hydrostatic_moist_masses` in [hydrostatic_layers.jl](../../../src/model/hydrostatic_layers.jl)). Compared with a constant 9.80665 m s⁻² this raises the air column by 0.50 % at the equator and 0.24 % at 45° for a surface at sea level, and lowers it by 0.03 % at the poles. Specific humidity supplies the H₂O column, and constant dry-air priors for other gases are supplied through `[oco.gas_vmr]` (O₂ defaults to 0.2095).
 
 Select a file-backed gas provider and a Toon or tabulated solar spectrum in the recipe. Each fit uses the existing IMAP-DOAS model and OptimalEstimationRetrievals solver. `grid_step_nm` is the **fine-grid** spacing; the detector pixels and measured ILS retain their native sampling. The [grid convergence study](grid_convergence.md) compares speed, SIF, pressure and fit stability with fixed detector samples.
 
@@ -38,9 +38,9 @@ signed weights where the recursive interfaces reverse. H₂O remains a
 nonnegative dry-air mole ratio derived from the archival `1.6068q` wet mole
 fraction. Other gases use their supplied dry-air profiles. The output records
 the atmosphere mode in `oco_atmosphere` and `oco_settings_toml`. The default
-`"hydrostatic"` uses the standard-gravity calculation above. The archive mode
-requires L1B latitude and altitude and cannot be combined with fitting a
-reflecting pressure boundary.
+`"hydrostatic"` uses the calculation above. Both modes require L1B latitude and
+altitude. The archive mode cannot be combined with fitting a reflecting
+pressure boundary.
 
 ### Modern SIF recipe with reflecting pressure
 

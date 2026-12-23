@@ -37,14 +37,15 @@ import OptimalEstimationRetrievals as OE
     surface, upper = 1000., 1300.
     layer_p, layer_t, humidity = [450.,800.], [255.,280.], [0.001,0.012]
     oxygen_vmr = 0.2095
-    dry_column(dp,q) = 100dp / 9.80665 * (1-q) / 0.0289647 * 6.02214076e23 / 1e4
+    # Not at standard gravity: the slab must take its air per hPa from the lowest layer.
+    dry_column(dp,q) = 100dp / 9.78 * (1-q) / 0.0289647 * 6.02214076e23 / 1e4
     dry = dry_column.(400.,humidity)
     input = Dict("wavelength_nm"=>λ, "detector_nm"=>detector,"response"=>response,
                  "solar"=>1 .- 0.3 .* exp.(-((λ .- 769.95)./0.021).^2),
                  "pressure_hpa"=>layer_p, "temperature_k"=>layer_t,
                  "pressure_edges_hpa"=>[200.,600.,surface],"dry_air_column"=>dry,
                  "prior_vmr/O2"=>fill(oxygen_vmr,2),"incident_airmass"=>1.3,"viewing_airmass"=>1.1,
-                 "surface_pressure_hpa"=>surface,"near_surface_specific_humidity"=>humidity[end],
+                 "surface_pressure_hpa"=>surface,
                  "prior_upper/pressure"=>upper,"prior_mean/pressure"=>surface,
                  "radiance"=>ones(length(detector)),"noise_sigma"=>fill(1e-5,length(detector)))
     window = Window(:test;range_nm=(first(λ),last(λ)),reference_nm=771.,
@@ -87,7 +88,6 @@ import OptimalEstimationRetrievals as OE
     physical = State(:pressure,ReflectorPressure();prior=state.prior,lower=state.lower)
     physical_recipe = RetrievalModel((window,physical);spectroscopy=Dict("O2"=>atlas))
     physical_input = merge(input,Dict("prior_upper/pressure"=>surface))
-    delete!(physical_input,"near_surface_specific_humidity")
     physical_scene = prepare(physical_recipe,Dict("test"=>physical_input))
     @test only(only(physical_scene.groups)).reflector_edges_hpa == [200.,600.,surface]
     @test simulate(physical_scene,[c,sif],[700.]) == simulate(scene,[c,sif],[700.])
@@ -112,7 +112,7 @@ import OptimalEstimationRetrievals as OE
         wet_atlas = broadening_table([0.,0.03,0.06])
         no_dry_atlas = broadening_table([0.03,0.06])
         slab_for(lut) = IMAPDOAS.effective_oxygen_slab(lut,λ,surface,upper,layer_t[end],
-            humidity[end],oxygen_vmr;absco_interpolation=recipe.absco_interpolation)
+            dry_column(1.,humidity[end]),oxygen_vmr;absco_interpolation=recipe.absco_interpolation)
         @test slab_for(wet_atlas) ≈ slab rtol=1e-12
         @test_throws ArgumentError slab_for(no_dry_atlas)
 
@@ -148,8 +148,8 @@ import OptimalEstimationRetrievals as OE
     end
 
     scheme = recipe.absco_interpolation
-    @test_throws IMAPDOAS.InvalidSounding IMAPDOAS.effective_oxygen_slab(atlas,λ,1250.,1450.,280.,0.01,oxygen_vmr;absco_interpolation=scheme)
-    @test_throws IMAPDOAS.InvalidSounding IMAPDOAS.effective_oxygen_slab(atlas,λ,surface,upper,315.,0.01,oxygen_vmr;absco_interpolation=scheme)
+    @test_throws IMAPDOAS.InvalidSounding IMAPDOAS.effective_oxygen_slab(atlas,λ,1250.,1450.,280.,dry_column(1.,0.01),oxygen_vmr;absco_interpolation=scheme)
+    @test_throws IMAPDOAS.InvalidSounding IMAPDOAS.effective_oxygen_slab(atlas,λ,surface,upper,315.,dry_column(1.,0.01),oxygen_vmr;absco_interpolation=scheme)
     # A slab that a higher-order lookup drives below zero rejects the sounding;
     # a nonfinite slab is a model error.
     @test IMAPDOAS.checked_oxygen_slab([0.0,0.2]) == [0.0,0.2]

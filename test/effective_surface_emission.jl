@@ -11,7 +11,7 @@ function check_effective_surface_emission(backend; precision=Float64)
     solar_receding = solar_shape.(λ ./ solar_factor)
     met, upper, oxygen = 1000., 1300., 0.2095
     centers, t, q = [450.,800.], [254.,281.], [0.001,0.012]
-    dry_column(dp,q) = 100dp/9.80665*(1-q)/0.0289647*6.02214076e23/1e4
+    dry_column(dp,q) = 100dp/9.78*(1-q)/0.0289647*6.02214076e23/1e4
     dry = dry_column.(400.,q)
     top_edges = [200.,600.]
     physical_depth = sum(oxygen*dry[i].*σ.(λ,centers[i],t[i]) for i in 1:2)
@@ -20,7 +20,7 @@ function check_effective_surface_emission(backend; precision=Float64)
     input = Dict("wavelength_nm"=>λ,"detector_nm"=>detector,"response"=>R,"solar"=>solar,"solar_wavelength_nm"=>solar_grid,
         "pressure_hpa"=>centers,"temperature_k"=>t,"pressure_edges_hpa"=>[top_edges;met],
         "dry_air_column"=>dry,"prior_vmr/O2"=>fill(oxygen,2),"incident_airmass"=>sun,"viewing_airmass"=>view,
-        "surface_pressure_hpa"=>met,"near_surface_specific_humidity"=>last(q),
+        "surface_pressure_hpa"=>met,
         "prior_upper/pressure"=>upper,"prior_mean/pressure"=>met,"noise_sigma"=>fill(5e-5,length(detector)))
     continuum, sif, area, true_width = 0.92, 0.018, 0.0015, 17.
     z = collect(-8:0.1:8)

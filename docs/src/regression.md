@@ -241,7 +241,7 @@ converts only differences that Float32 resolves:
   default) or refuses them (`"error"`). The device sums only Float32 table
   spectra with Float32 corner weights.
 - **Atmosphere.** The reader returns L1B and Met fields in Float64;
-  hydrostatic integration, layer pressures, temperatures, dry-air columns
+  local gravity and hydrostatic integration, layer pressures, temperatures, dry-air columns
   and prior mole fractions are Float64. The host turns them into the ABSCO
   corner weights of each layer sum, stored in the table's Float32, and into
   Float32 layer optical depths for windows without deferred sums.

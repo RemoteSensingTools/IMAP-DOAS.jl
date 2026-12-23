@@ -93,7 +93,7 @@ function batched_optics_scenes(; precision=Float64, table=Float64, nodes=Float64
         q = (layers == 3 ? [0.002,0.01,0.04] : [0.001,0.006,0.012,0.02]) .* (1+0.1k)
         edges = [50.,285.,550.,815.,1000.] .+ 10k
         dry = isnothing(reflector) ? fill(6e23,layers) .* (1 .+ 0.1 .* (1:layers)) :
-            IBatch.dry_molecular_column.(IBatch.hydrostatic_moist_mass.(diff(edges)),q)
+            IBatch.dry_molecular_column.(IBatch.hydrostatic_moist_masses(edges,210 .+ 0.07 .* pressure .+ 3k,q,30.,0.),q)
         archived && (dry[2] = -0.2*dry[2])
         input = Dict{String,Any}("wavelength_nm"=>λ,"detector_nm"=>detector,"response"=>R,
             "absorption_wavelength_nm"=>collect(769.98-gas_reach:gas_step:770.62+gas_reach)[1:end-mod(k,3)] ./ telluric,
@@ -105,7 +105,7 @@ function batched_optics_scenes(; precision=Float64, table=Float64, nodes=Float64
         if !isnothing(reflector)
             surface = last(edges)
             merge!(input,Dict("pressure_edges_hpa"=>edges,"surface_pressure_hpa"=>surface,
-                              "near_surface_specific_humidity"=>last(q),"prior_mean/pressure"=>surface,
+                              "prior_mean/pressure"=>surface,
                               "prior_upper/pressure"=>IBatch.reflector_limit(pressure_state.kind,surface)))
         end
         if archived

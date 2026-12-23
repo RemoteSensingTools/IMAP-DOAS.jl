@@ -297,8 +297,10 @@ function virtual_reflector_layer(kind::ReflectorPressure{EffectiveOxygenPath},st
     # The surface is the last Met edge in the working precision.
     T(surface_hpa) < T(slab_bottom_hpa) < Inf || throw(InvalidSounding(:incompatible_effective_oxygen_pressure))
     model = window_provider(sources,g,"O2",abs_wl,w.id)
+    edges = sample(g,:pressure_edges_hpa)
+    dry_column_per_hpa = last(sample(g,:dry_air_column)) / (edges[end]-edges[end-1])
     return effective_oxygen_layer(model,surface_hpa,slab_bottom_hpa,last(sample(g,:temperature_k)),
-                                  quantity(g,:near_surface_specific_humidity,NaN),last(prepared_vmr(g,"O2")))
+                                  dry_column_per_hpa,last(prepared_vmr(g,"O2")))
 end
 
 """

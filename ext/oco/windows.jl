@@ -17,7 +17,8 @@ function native_atmosphere(::I.HydrostaticOCOAtmosphere, obs, coordinates)
         all(x -> isfinite(x) && first(I.MET_TEMPERATURE_LIMITS_K) < x < last(I.MET_TEMPERATURE_LIMITS_K), t) &&
         all(x -> 0 <= x < 1, q) ||
         throw(I.InvalidSounding(:invalid_meteorology))
-    layer_mass = I.hydrostatic_moist_mass.(diff(edges))       # kg moist air m⁻²
+    I.valid_location(coordinates.latitude,coordinates.altitude) || throw(I.InvalidSounding(:invalid_geometry))
+    layer_mass = I.hydrostatic_moist_masses(edges,t,q,coordinates.latitude,coordinates.altitude)       # kg moist air m⁻²
     dry = I.dry_molecular_column.(layer_mass,q)
     water_mass = q .* layer_mass
     context = I.GasProfileContext(q,get(obs,:humidity_field,I.OCO_MET_HUMIDITY_FIELD);pressure_hpa=p)
@@ -47,8 +48,7 @@ function native_atmosphere(::I.ArchivedOCOAtmosphere, obs, coordinates)
     n = length(p)
     latitude, altitude = coordinates.latitude, coordinates.altitude
     water_factor = I.ARCHIVE_WET_MOLE_FRACTION_PER_SPECIFIC_HUMIDITY
-    isfinite(latitude) && abs(latitude) <= 90 && isfinite(altitude) && abs(altitude) < I.MAX_SURFACE_ALTITUDE_M ||
-        throw(I.InvalidSounding(:invalid_meteorology))
+    I.valid_location(latitude,altitude) || throw(I.InvalidSounding(:invalid_geometry))
     all(x -> first(I.MET_TEMPERATURE_LIMITS_K) < x < last(I.MET_TEMPERATURE_LIMITS_K),t) &&
         all(x -> 0 <= x < inv(water_factor),q) ||
         throw(I.InvalidSounding(:invalid_meteorology))
@@ -319,8 +319,7 @@ end
 const NativeOptionalWindowFields = @NamedTuple{
     oco_atmosphere::Union{Nothing,String},
     oco_full_level_pressure_hpa::Union{Nothing,Vector{Float64}},
-    spike_eof_score::Union{Nothing,Vector{Float64}},
-    near_surface_specific_humidity::Union{Nothing,Float64}}
+    spike_eof_score::Union{Nothing,Vector{Float64}}}
 native_optional_fields(::Val{true},fields) = NativeOptionalWindowFields(fields)
 native_optional_fields(::Val{false},fields) = NamedTuple{fieldnames(NativeOptionalWindowFields)}(fields)
 
@@ -409,7 +408,6 @@ function native_window_input(recipe,input,window,detector,band,atm,geometry,meta
     priors = Dict{String,Float64}()
     archived = supplies_water(input.atmosphere)
     full_level_pressure = any(state -> state.kind isa I.ArchivedOCOSubcolumn,states) ? atm.full_level_pressure : nothing
-    humidity = nothing
     map(gas_bindings) do gas
         (;species,provider,target,binding,parent) = gas
         background = I.native_gas_estimate(binding,target,atm.context)
@@ -427,10 +425,7 @@ function native_window_input(recipe,input,window,detector,band,atm,geometry,meta
         end
         return nothing
     end
-    for state in reflectors
-        sampled = native_reflector_prior!(priors,state,atm)
-        isnothing(sampled) || (humidity = sampled)
-    end
+    foreach(state -> native_reflector_prior!(priors,state,atm),reflectors)
     fields = (; wavelength_nm=λ,detector_nm=detector.detector_nm,detector_pixel=pixels,detector_flag=flags,
         native_band=detector.number,fixed_detector_pixels=detector.fixed_detector_pixels,response=detector.response,
         radiance,noise_sigma=noise,radiance_scale_photons=scale,absorption_wavelength_nm=gas_grid,
@@ -441,7 +436,7 @@ function native_window_input(recipe,input,window,detector,band,atm,geometry,meta
         detector_usable=isfinite.(noise))
     optional = native_optional_fields(gas_storage,(
         archived ? I.atmosphere_name(input.atmosphere) : nothing,
-        full_level_pressure, isnothing(band.spike) ? nothing : band.spike[pixels], humidity))
+        full_level_pressure, isnothing(band.spike) ? nothing : band.spike[pixels]))
     fields = merge(fields,optional)
     gas_maps = pack_native_gas_maps(gas_storage,(vmr,broadeners,origins))
     return NativeWindowInput(fields,gas_maps...,priors)
@@ -456,7 +451,7 @@ function native_reflector_prior!(priors,state::I.State{<:I.ReflectorPressure},at
         surface < upper < Inf && state.lower <= surface ||
             throw(I.InvalidSounding(:incompatible_effective_oxygen_pressure))
         priors["prior_mean/$(state.id)"] = surface
-        return last(atm.context.specific_humidity)
+        return nothing
     end
     priors["prior_mean/$(state.id)"] = state.legacy_prior ? min(state.mean,upper) : upper
     return nothing

@@ -41,7 +41,7 @@ function solar_velocity(sounding_id, latitude, altitude, solar_zenith, solar_azi
     return orbital + rotation
 end
 
-function atmospheric_layers(pressure_pa, temperature, specific_humidity, surface_pa)
+function atmospheric_layers(pressure_pa, temperature, specific_humidity, surface_pa, latitude, altitude)
     pressure = Float64.(pressure_pa)./100
     temperature = Float64.(temperature)
     humidity = Float64.(specific_humidity)
@@ -50,8 +50,7 @@ function atmospheric_layers(pressure_pa, temperature, specific_humidity, surface
     all(x -> 100 < x < 400,temperature) && all(x -> 0 <= x < 1,humidity) ||
         throw(ArgumentError("invalid ECMWF temperature or specific humidity"))
     edges = vcat(0.0,(pressure[1:end-1] .+ pressure[2:end])./2,surface_pa/100)
-    mass = (100/9.80665).*diff(edges)
-    dry = (6.02214076e23/(1e4*0.0289647)).*(1 .- humidity).*mass
+    dry = IMAP.dry_molecular_column.(IMAP.hydrostatic_moist_masses(edges,temperature,humidity,latitude,altitude),humidity)
     water_dry = (0.0289647/0.01801528).*humidity./(1 .- humidity)
     return (;pressure,temperature,edges,dry,water_wet=water_dry./(1 .+ water_dry))
 end
@@ -187,7 +186,8 @@ function write_scenes(scene,l1,met,static)
             noise = Float64.(cnv[source_pixels,p,i]).*Float64(n[p,i])
             all(isfinite,radiance) && all(x -> isfinite(x) && x > 0,noise) ||
                 throw(ArgumentError("invalid ACOS radiance or noise for $id/$polarization"))
-            layers = atmospheric_layers(pressure[:,p,1,i],temp[:,p,1,i],humidity[:,p,1,i],surface[p,1,i])
+            layers = atmospheric_layers(pressure[:,p,1,i],temp[:,p,1,i],humidity[:,p,1,i],surface[p,1,i],
+                                        Float64(latitude[p,1,i]),Float64(altitude[p,1,i]))
             sol_zen, view_zen = Float64(sun_zenith[p,1,i]),Float64(zenith[p,1,i])
             solar_m_s = solar_velocity(id,Float64(latitude[p,1,i]),Float64(altitude[p,1,i]),
                                       sol_zen,Float64(sun_azimuth[p,1,i]))
