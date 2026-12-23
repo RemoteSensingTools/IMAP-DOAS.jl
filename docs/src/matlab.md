@@ -15,7 +15,7 @@ The first command prints the fitted parameters, priors, and continuum. The secon
 
 The product is a classic netCDF file in the CDF-5 variant. In MATLAB R2026a, the high-level readers such as `ncread` reject CDF-5, and the low-level `netcdf.getVar` can read it. For `format = "netcdf4"` in the run file's `[product]` table, `ncinfo`, `ncread` and `ncreadatt` work as usual.
 
-In MATLAB, keep the repository root as your working directory. Open the CO₂ fit, find the column multiplier by name, and plot the measurement and fitted spectrum. The [bundled run](../../examples/spectroscopy/run.toml) sets `spectra = "all"` under `[product]` to keep the per-pixel spectra. If an older file lacks `co2__modeled` or `co2__residual`, move the old product aside and rerun the example with this setting.
+In MATLAB, keep the repository root as your working directory. Open the CO₂ fit, find the column multiplier by name, and plot the measurement and fitted spectrum. The [bundled run](../../examples/spectroscopy/run.toml) sets `spectra = "all"` under `[product]` to keep the per-pixel spectra. If an older file lacks `co2__modeled`, or its `co2__radiance` is all NaN, move the old product aside and rerun the example with this setting.
 
 ~~~matlab
 file = fullfile("examples", "spectroscopy", "result.nc");
@@ -35,7 +35,7 @@ fprintf("CO2 scale %.5f +/- %.5f\n", state(gas, row), sigma(gas, row));
 
 wavelength = readVar("co2__detector_nm");
 modeled = readVar("co2__modeled");
-measured = modeled + readVar("co2__residual");  % co2__radiance is stored for native detector windows only
+measured = readVar("co2__radiance");
 mask = readVar("co2__mask");
 use = mask(:, row) == 1;
 

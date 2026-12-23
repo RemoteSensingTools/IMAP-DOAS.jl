@@ -223,13 +223,10 @@ function same_fit(stored, fit, windows)
 end
 """
 The spectra fields of a stored fit that differ from the delivered fit and its
-scene windows. The measured radiance and noise are stored for native detector
-windows only (fill otherwise).
+scene windows.
 """
 function differing_spectra(s, fit, windows)
-    native = all(w -> !isempty(w.pixel), windows)
-    observed(field) = native ? reduce(vcat, [getproperty(w, field)[:, IMC.COLUMNAR_FIT_INDEX] for w in windows]) :
-                               fill(NaN, length(fit.modeled))
+    observed(field) = reduce(vcat, [getproperty(w, field)[:, IMC.COLUMNAR_FIT_INDEX] for w in windows])
     checks = (; detector_nm=isequal(s.detector_nm, stored_as(Float64, fit.detector_nm)),
               modeled=isequal(s.modeled, stored_as(Float32, fit.modeled)),
               residual=isequal(s.residual, stored_as(Float32, fit.residual)), mask=s.mask == stored_as(UInt8, fit.mask),

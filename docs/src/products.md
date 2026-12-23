@@ -337,7 +337,8 @@ The spectra policy decides where they go:
   the number of triggered candidates (`spectra_triggered_candidates`: the
   inclusion probability of a triggered spectrum is kept / candidates) are in
   the global attributes.
-* `all`: every per-pixel array in the main product (the diagnostic product).
+* `all`: every per-pixel array in the main product (the diagnostic product). Measured radiance and noise
+  are stored for every input; the detector pixel, flag and SpikeEOF arrays are fill where a scene file gives none.
 
 ### Formats
 

@@ -52,9 +52,9 @@ end
 
 # Values over the windows of the group.
 per_window(f, v::FitView) = lazymap(f, v.windows)
+per_pixel(f, v::FitView) = PerWindow(per_window(f, v))
 # Native detector content exists when every window has detector IDs.
 native(f, v::FitView) = all(w -> !isempty(w.pixel), v.windows) ? f() : nothing
-pixels(f, v::FitView) = native(() -> PerWindow(per_window(f, v)), v)
 detector_flags(v::FitView) = all(w -> !isempty(w.pixel) && length(w.flag) == length(w.pixel), v.windows) ?
     PerWindow(per_window(w -> w.flag, v)) : nothing
 
@@ -314,10 +314,10 @@ function spectra_columns(g)
           long_name="measured minus modeled radiance (NaN on masked channels)"),
         s("mask", UInt8, v -> v.fit.mask; units="1", long_name="1 where the channel entered the fit"),
         s("detector_nm", Float64, v -> v.fit.detector_nm; units="nm", long_name="detector wavelength"),
-        s("radiance", Float32, v -> pixels(w -> view(w.y, :, v.j), v); units=FIT_RADIANCE_UNITS, long_name="measured radiance"),
-        s("noise_sigma", Float32, v -> pixels(w -> view(w.noise, :, v.j), v); units=FIT_RADIANCE_UNITS,
+        s("radiance", Float32, v -> per_pixel(w -> view(w.y, :, v.j), v); units=FIT_RADIANCE_UNITS, long_name="measured radiance"),
+        s("noise_sigma", Float32, v -> per_pixel(w -> view(w.noise, :, v.j), v); units=FIT_RADIANCE_UNITS,
           long_name="noise standard deviation used in the fit"),
-        s("detector_pixel", Int16, v -> pixels(w -> w.pixel, v); units="1", long_name="1-based detector index in the L1B band"),
+        s("detector_pixel", Int16, v -> native(() -> per_pixel(w -> w.pixel, v), v); units="1", long_name="1-based detector index in the L1B band"),
         s("detector_flag", UInt8, detector_flags; units="1", long_name="L1B detector quality flag"),
         s("spike_eof_score", Float32, v -> spike_pixels(v, Val(:score), Float32); units="1", long_name="SpikeEOF score"),
         s("noise_sigma_nominal", Float32, v -> spike_pixels(v, Val(:nominal), Float32); units=FIT_RADIANCE_UNITS,
