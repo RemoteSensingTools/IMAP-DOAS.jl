@@ -21,9 +21,7 @@ function write_output(f, path::AbstractString; companion=nothing)
     names(p) = isnothing(companion) ? (p,) : (companion(p), p)
     mkpath(dirname(path))
     return with_output_lock(path) do
-        for final in names(path)
-            ispath(final) && throw(ArgumentError("output already exists: $final"))
-        end
+        check_new(names(path))
         partial = temporary_product_path(path)
         try
             result = f(partial)
@@ -35,23 +33,44 @@ function write_output(f, path::AbstractString; companion=nothing)
     end
 end
 
+check_new(paths) = foreach(p -> ispath(p) && throw(ArgumentError("output already exists: $p")), paths)
+
+"""
+    check_output(path; companion=nothing)
+
+Refuse an output path that `write_output` would refuse now: an existing output, a directory that
+cannot be written or created, or another run that is writing it. Leaves no file and creates no
+directory.
+"""
+function check_output(path::AbstractString; companion=nothing)
+    check_new(isnothing(companion) ? (path,) : (companion(path), path))
+    directory = dirname(path)
+    parent = directory
+    while !ispath(parent)
+        parent = dirname(parent)
+    end
+    isdir(parent) && iswritable(parent) ||
+        throw(ArgumentError("cannot write the output $path: $parent is not a directory with write permission"))
+    parent == directory && with_output_lock(() -> nothing, path)
+    return nothing
+end
+
 """
 Run `f` while a lock file beside `path` keeps other runs, also on other computers, from writing the
 same output. A killed run leaves its lock file behind. The file counts as abandoned, and is replaced,
 once its run no longer renews it (`OUTPUT_LOCK_STALE_SECONDS`), so it never blocks a path for good.
 """
 function with_output_lock(f, path)
-    lock = held_lock(trymkpidlock(output_lock_path(path); stale_age=OUTPUT_LOCK_STALE_SECONDS), path)
+    lock = trymkpidlock(output_lock_path(path); stale_age=OUTPUT_LOCK_STALE_SECONDS)
+    # `trymkpidlock` returns `false` when another run holds the lock.
+    lock isa Bool && throw(ArgumentError("another run is writing $path (lock file $(output_lock_path(path))). " *
+        "If that run was killed, try again in a few minutes or delete the lock file"))
     try
         return f()
     finally
         close(lock)
     end
 end
-held_lock(lock, path) = lock
-# `trymkpidlock` returns `false` when another run holds the lock.
-held_lock(::Bool, path) = throw(ArgumentError("another run is writing $path (lock file $(output_lock_path(path))). " *
-    "If that run was killed, try again in a few minutes or delete the lock file"))
 
 """Move the files `partial` (the main one last) to the names `final`; when one fails, none stays there."""
 function move_into_place(partial, final)

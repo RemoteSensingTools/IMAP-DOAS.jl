@@ -52,6 +52,12 @@ function checked_sounding_batch_size(n)
     return Int(n)
 end
 
+"""The absolute path of an output; the slash some shells append to a directory (`x.zarr/`) is not part of its name."""
+function output_path(output)
+    path = abspath(output)
+    return isempty(basename(path)) ? dirname(path) : path
+end
+
 """Marks fields that the `Run` constructor has already checked and normalized."""
 struct CheckedRunFields end
 
@@ -86,7 +92,7 @@ struct Run{R,B,T,S,O<:AbstractLayerOptics,N<:TableNodePolicy,P<:ProductOutput,E<
                  sounding_batch_size, float32_table_nodes::TableNodePolicy=WarnTableNodes(),
                  product::ProductOutput=default_product(), emission_screen::EmissionScreen=NoEmissionScreen())
         precision in (Float32,Float64) || throw(ArgumentError("precision must be Float32 or Float64"))
-        return Run(CheckedRunFields(),recipe,recipe_path,check_input_names(recipe,run_input(scene)),abspath(output),
+        return Run(CheckedRunFields(),recipe,recipe_path,check_input_names(recipe,run_input(scene)),output_path(output),
                    backend,precision,checked_fire_ids(ids),layer_optics,checked_sounding_batch_size(sounding_batch_size),
                    float32_table_nodes,product,check_screen(emission_screen,recipe))
     end

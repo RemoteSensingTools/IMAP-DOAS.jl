@@ -4,9 +4,10 @@
 """
     validate(run)
 
-Check everything `run_retrieval(run)` would refuse without fitting or writing:
-the input and output files, the product the run declares, and the preparation
-of every selected sounding. Returns `run`.
+Check everything `run_retrieval(run)` would refuse now, without fitting and
+without leaving a file: the input files, the output path (taken, not writable
+or in use by another run), the product the run declares, and the preparation of
+every selected sounding. Returns `run`.
 """
 function validate(r::Run)
     check_run(r)
@@ -29,16 +30,14 @@ end
 """
     check_product(output, run)
 
-Refuse a run whose product cannot be declared, as `with_product` would. A new
-`ProductOutput` type adds a method if its options can contradict a recipe or
-an input.
+Refuse a run whose product cannot be declared or written, as `with_product`
+would. A new `ProductOutput` type adds a method if its options can contradict
+a recipe or an input.
 """
 check_product(::ProductOutput,r) = nothing
 function check_product(o::ColumnarOutput,r)
     describe_product(r,o)
-    companion = spectra_table_path(r.output)
-    ispath(companion) && throw(ArgumentError("output already exists: $companion"))
-    return nothing
+    return check_output(r.output;companion=spectra_table_path)
 end
 
 # The quick K I screen fits the line in the detector residual, so a reflected-sun window must hold it.

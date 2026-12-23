@@ -246,10 +246,16 @@ end
             IM.write_output(path) do partial
                 write(partial, "first")
                 @test_throws "another run is writing" IM.write_output(p -> write(p, "second"), path)
+                @test_throws "another run is writing" IM.check_output(path)
             end
             @test read(path, String) == "first" && isempty(hidden())
             @test_throws "already exists" IM.write_output(p -> write(p, "second"), path)
+            # `validate` asks before a run: here for a directory that is a file.
+            @test_throws "not a directory with write permission" IM.check_output(joinpath(path, "product.nc"))
             rm(path)
+            @test isnothing(IM.check_output(path)) && isempty(hidden())
+            # Shells append a slash to the name of a directory such as a Zarr store.
+            @test IM.output_path(joinpath(dir, "store.zarr/")) == joinpath(dir, "store.zarr")
             # A file that appears during a run is not replaced.
             @test_throws "exists" IM.write_output(path) do partial
                 write(partial, "second")
