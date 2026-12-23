@@ -12,7 +12,7 @@ julia --project=examples/oco2/native examples/oco2/native/stage.jl "$L1B" "$MET"
 julia --project=examples/oco2/native bin/imap-doas run my-orbit/run.toml
 ```
 
-The staging step writes the example TOMLs to a new directory and obtains the Toon and HITRAN line lists through AtmosphericAbsorption.jl. It records paths to your existing mission files. To use already available spectroscopy, copy the two TOMLs and set their paths directly. The default selections refer to frames 5305 and 5306 of `oco2_L1bScND_58704a_250715_B11213r_250811204620.h5`. For other granules change or omit the frame selection.
+The staging step writes the example TOMLs to a new directory and obtains the Toon and HITRAN line lists through AtmosphericAbsorption.jl. It records paths to your existing mission files. Run one staging command at a time: they share the line-list cache of AtmosphericAbsorption.jl, and a second download at the same time can leave a list incomplete. To use already available spectroscopy, copy the two TOMLs and set their paths directly. The default selections refer to frames 5305 and 5306 of `oco2_L1bScND_58704a_250715_B11213r_250811204620.h5`. For other granules change or omit the frame selection.
 
 For a result with native detector radiances, plot one sounding by its full ID.
 
@@ -46,7 +46,7 @@ pressure boundary.
 
 The [modern SIF recipe](modern_sif_recipe.toml) fits three independent
 windows. The 757 nm window fits an H₂O scale and holds O₂ at its Met
-column. The near-770 nm window (reported at 771 nm) fits a reflecting
+column. The near-770 nm window (labelled 771 nm) fits a reflecting
 pressure in hPa. It uses Met pressure, temperature and H₂O with a
 prescribed dry-air O₂ mole fraction of 0.2095. The 771.405 nm far-red
 window uses an O₂ scale and fixed Met H₂O. The
@@ -83,6 +83,10 @@ for extra O₂ absorption without assuming water beneath the surface.
 For a physical cap at the Met surface, use `kind = "reflector_pressure"`
 and remove `maximum_pressure_factor`.
 
+The labels 757 and 771 nm name windows: the SIF values refer to 758.7 and
+769.95 nm. Read [known limits and biases](../../../docs/src/limits.md) before
+you interpret SIF or pressure, or compare them with another product.
+
 Read the fitted value and standard error from the `reflector_pressure_771`
 state. The effective policy additionally reports
 `fluorescence_771nm__effective_oxygen_pressure_hpa` in the NetCDF product.
@@ -113,7 +117,7 @@ expects two nonlinear coordinates per window, a common shift with H₂O at
 solar-stretch, residual solar or atmospheric velocity state use the native
 IMAP-DOAS product.
 
-All 48 fits converged for the two example frames. The stored radiances and channel uncertainties matched an independent calculation from the L1B. For frame 5305, footprint 4, CPU and NVIDIA L40S state estimates agreed within 2 × 10⁻¹¹ posterior standard deviations. Reduced χ² was 1.63, 4.45 and 17.44 for the far-red, weak CO₂ and strong CO₂ fits, respectively. The strong CO₂ residuals exceed the channel noise in this example.
+All 48 fits converged for the two example frames. The stored radiances and channel uncertainties matched an independent calculation from the L1B. For frame 5305, footprint 4, CPU and NVIDIA L40S state estimates agreed within 2 × 10⁻¹¹ posterior standard deviations. Reduced χ² was 1.60, 4.39 and 17.53 for the far-red, weak CO₂ and strong CO₂ fits, respectively. The strong CO₂ residuals exceed the channel noise in this example.
 
 To run the native reader checks on the same real files alongside the offline test fixtures, use
 
