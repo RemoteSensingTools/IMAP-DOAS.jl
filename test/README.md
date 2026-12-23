@@ -31,7 +31,8 @@ process's Julia threads and bounds checks. Workers compile with `-O1` unless
 and the tests check results, not speed. A tuple of files in `TEST_FILES` runs
 in order on one worker, so that a later file reuses what an earlier one
 compiled (frozen_numbers.jl evaluates the Float32 designs that
-float32_purity.jl compiles). A job without a result after
+float32_purity.jl compiles; native_sif_recipe.jl reads through the native
+reader that native_blocks.jl compiles). A job without a result after
 `JOB_DEADLINE_SECONDS` fails its files by name. A worker runs several files, and the
 methods a file adds to IMAPDOAS functions (a test state kind, a `Val` label)
 stay defined for the files that follow it on that worker; a file must not
@@ -101,6 +102,7 @@ files' own test sets, and run those checks on the device.
 | Fire classification changes the fitted state and the published SIF | [fire.jl](fire.jl), [fire_footprints.jl](fire_footprints.jl) |
 | Gas-column ratios and the OCO cloud decision | [column_ratios.jl](column_ratios.jl) |
 | The native OCO reader: measured ILS, quality bits, pressure, pixels, streaming and chunked runs; a reused per-worker preparation scratch leaves every prepared scene unchanged, and its scenes of one footprint share one centered fine grid | [native_oco.jl](native_oco.jl), [l1b_operation_mode.jl](l1b_operation_mode.jl) |
+| The shipped three-window OCO-2 SIF recipe, run from L1B and Met files on the CPU, accepts every sounding and returns the shifts, SIF, H₂O, reflecting pressure and O₂ of an independent forward model, above and below the surface | [native_sif_recipe.jl](native_sif_recipe.jl) |
 | Native L1B and Met fields read in chunk-aligned blocks give the scenes of per-sounding reads, bit for bit, also while a netCDF-4 product is written on other tasks | [native_blocks.jl](native_blocks.jl) |
 | A walking run split into segments continues exactly as one continuous run | [native_sequence_checkpoint.jl](native_sequence_checkpoint.jl) |
 | Products hold every fit the run delivers, at the stored precision; prepared scenes fitted in chunks equal one-by-one fits | [writers.jl](writers.jl), [writers_native.jl](writers_native.jl), [writers_continuum.jl](writers_continuum.jl) |

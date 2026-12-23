@@ -26,7 +26,7 @@ export rich_window_input, rich_window_scene, dense_covariance_mixed_input, dense
 export DENSE_MIXED_WAVELENGTH, DENSE_MIXED_OFFSET_SHAPE, DENSE_MIXED_NOISE,
        DENSE_MIXED_SIF_SHAPE_WAVELENGTH, DENSE_MIXED_SIF_SHAPE
 export UndifferentiatedKind, InertKind, InertTerm, NaturalCubicSpline
-export recipe_files, walking_water_recipe!, shift_oxygen_recipe!, offline_l1, offline_met, synthetic_oxygen_absco
+export recipe_files, walking_water_recipe!, shift_oxygen_recipe!, offline_l1, offline_met, independent_dry_columns, synthetic_oxygen_absco
 export STATE_OFFSET_FRACTION, FULL_STATE_COVARIANCE_TOL, COVARIANCE_REFERENCE_STEP_FRACTION,
        PRODUCT_ROUND_TRIP_RTOL, PRODUCT_SIGMA_RTOL, dense_joint_covariance, check_dense_covariance,
        check_product_round_trip, product_of_results, single_sounding_fits, compare_stacked
@@ -698,8 +698,24 @@ function offline_met(path, ids; reduced, invalid=:none, surface_bands=1)
         h[key("Meteorology/temperature_profile_met")] = [204+14k+fp+t for k in 1:3,fp in 1:nf,t in 1:nt]
         h[key("Meteorology/specific_humidity_profile_met")] = [1e-4*k*(fp+t) for k in 1:3,fp in 1:nf,t in 1:nt]
         h[key("FootprintMeteorology/footprint_surface_pressure_met")] =
-            [98400.0+20fp+300j+40(b-1) for b in 1:surface_bands,fp in 1:nf,j in 1:nt]
+            [98400.0+20fp+300j+1400(b-1) for b in 1:surface_bands,fp in 1:nf,j in 1:nt]
     end
+end
+
+# Dry-air columns (molecules cm⁻²) between the edges (Pa) in thin slices, with the GRS 80
+# gravity formula and inverse-square reduction with height, independent of the package.
+function independent_dry_columns(edges,temperature,q,latitude,altitude; slices=2000)
+    surface_gravity = 9.780327 * (1 + 0.0053024sind(latitude)^2 - 0.0000058sind(2latitude)^2)
+    columns = zeros(length(q))
+    for k in reverse(eachindex(q))
+        dp = (edges[k+1]-edges[k])/slices
+        for i in 1:slices
+            g = surface_gravity * (6371e3/(6371e3+altitude))^2
+            columns[k] += (1-q[k]) * dp/g * 6.02214076e23/0.0289647/1e4
+            altitude += dp/(edges[k+1]-(i-0.5)dp) * 287.05*temperature[k]*(1+0.6078q[k]) / g
+        end
+    end
+    return columns
 end
 
 # ---------------------------------------------------------------- shared checks
