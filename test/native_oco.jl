@@ -925,6 +925,8 @@ end
         @test_throws "pixel_ranges names a window outside this model: b" I.Run(run.recipe;scene=run.scene,output=run.output)
         delete!(run.scene.pixel_ranges,"b")
         scenes = prepare(run)
+        # A recipe prepares native input without a run file, with the options and defaults of a run.
+        @test all(same_bits.(prepare(run.recipe,run.scene;run.fire_sounding_ids),scenes))
         @test scenes[1].status == :ready && scenes[1].quality_flag == UInt64(1)<<34
         @test [s.is_fire for s in scenes] == [true,false]
         @test only(only(scenes[1].groups)).window.emission isa I.NoEmission
