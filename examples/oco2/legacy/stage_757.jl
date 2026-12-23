@@ -9,7 +9,7 @@ function stage_oxygen_757(directory, absco_path)
     if !isnothing(absco_path)
         filename = "O2_757.jls"
         lut = AA.read_absco(absco_path; wavenumber_range=OXYGEN_757_CM1,
-                            architecture=AA.CPU(), broadener_vmr=:all)
+                            architecture=AA.CPU(), broadener_vmr=:all, exact_wavenumbers=true)
         AA.save_absco_lut(joinpath(directory, filename), lut)
         return Dict("source"=>"absco", "file"=>filename)
     end

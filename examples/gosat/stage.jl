@@ -117,7 +117,8 @@ function stage_gosat(args)
     any(file -> ispath(joinpath(work,file)), ("scene.h5","recipe.toml","run.toml","oxygen.jls","inputs.toml")) &&
         throw(ArgumentError("use a fresh GOSAT working directory"))
     AA.ToonLineList(solar_path)  # Validate that the source is a line list before staging.
-    table = AA.read_absco(oxygen_path;wavenumber_range=ABSCO_INTERVAL,architecture=AA.CPU(),broadener_vmr=:all)
+    table = AA.read_absco(oxygen_path;wavenumber_range=ABSCO_INTERVAL,architecture=AA.CPU(),broadener_vmr=:all,
+                          exact_wavenumbers=true)
     table.mol == AA.resolve_molecule(:O2) || throw(ArgumentError("expected O₂ ABSCO"))
     AA.save_absco_lut(joinpath(work,"oxygen.jls"),table)
     h5open(l1_path) do l1

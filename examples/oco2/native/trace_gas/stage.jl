@@ -16,7 +16,7 @@ function stage_trace_band(directory, band, l1b, met, absco_dir, toon)
     for gas in ("CO2", "H2O")
         source = joinpath(absco_dir, lowercase(gas) * "_v52.hdf")
         lut = AA.read_absco(source; wavenumber_range=band.cm1,
-                            architecture=AA.CPU(), broadener_vmr=:all)
+                            architecture=AA.CPU(), broadener_vmr=:all, exact_wavenumbers=true)
         filename = gas * ".jls"
         AA.save_absco_lut(joinpath(dir, filename), lut)
         spectroscopy[gas] = Dict("source"=>"absco", "file"=>filename)

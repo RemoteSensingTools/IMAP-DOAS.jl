@@ -24,7 +24,8 @@ function stage_771(l1b, met, absco, solar, destination; tabulated=false)
     mkpath(dirname(target))
     mktempdir(dirname(target)) do staging
         # Include both the archived spectroscopy interval and the native ILS wings.
-        lut = AA.read_absco(absco;wavenumber_range=(12885,13050),architecture=AA.CPU(),broadener_vmr=:all)
+        lut = AA.read_absco(absco;wavenumber_range=(12885,13050),architecture=AA.CPU(),broadener_vmr=:all,
+                            exact_wavenumbers=true)
         lut.mol == AA.resolve_molecule(:O2) || throw(ArgumentError("the 771 nm recipe requires an O₂ ABSCO file"))
         AA.save_absco_lut(joinpath(staging,"O2_771.jls"),lut)
         open(io -> TOML.print(io,recipe;sorted=true),joinpath(staging,"recipe_771.toml"),"w")
