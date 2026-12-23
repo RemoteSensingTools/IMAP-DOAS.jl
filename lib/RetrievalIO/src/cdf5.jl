@@ -84,8 +84,9 @@ function positioned_all(call, io::IOStream, ptr::Ptr{UInt8}, n::Integer, offset:
     while done < n
         k = positioned(call, fd(io), ptr + done, min(n - done, PWRITE_MAX_BYTES), offset + done)
         if k < 0
-            Libc.errno() == Libc.EINTR && continue
-            Base.systemerror(call_name(call), true)
+            code = Libc.errno()
+            code == Libc.EINTR && continue
+            throw(SystemError("$(call_name(call)) $(io.name)", code))
         end
         k == 0 && throw(EOFError())
         done += k
@@ -94,6 +95,29 @@ function positioned_all(call, io::IOStream, ptr::Ptr{UInt8}, n::Integer, offset:
 end
 pwrite_all(io::IOStream, ptr::Ptr{UInt8}, n::Integer, offset::Integer) = positioned_all(PositionedWrite(), io, ptr, n, offset)
 pread_all(io::IOStream, ptr::Ptr{UInt8}, n::Integer, offset::Integer) = positioned_all(PositionedRead(), io, ptr, n, offset)
+"""
+Write all of `bytes` at `offset`, or throw. Every file of the package is written this way: on a
+full disk `write(::IOStream, bytes)` returns a short count for large arrays and reports no error.
+"""
+pwrite_bytes(io::IOStream, bytes::Vector{UInt8}, offset::Integer) =
+    GC.@preserve bytes pwrite_all(io, pointer(bytes), length(bytes), offset)
+
+"""
+    write_then_rename(f, tmp, path)
+
+Write a file with `f(io)` under the name `tmp` and rename it to `path`, replacing a file there. When
+anything fails, `tmp` is removed and the file at `path` stays as it was.
+"""
+function write_then_rename(f, tmp::AbstractString, path::AbstractString)
+    try
+        open(f, tmp, "w")
+        Base.rename(tmp, path)      # unlike `mv(…; force=true)`, never deletes the old file first
+    catch
+        rm(tmp; force=true)
+        rethrow()
+    end
+    return path
+end
 
 #### Row layouts
 #
@@ -363,7 +387,7 @@ function create(f::CDF5, path::AbstractString, s::ProductSchema, nrows::Integer)
     reserve = header_reserve(f, s)
     header, begins = classic_encoding(s, rows, s.attributes, reserve)
     open(path, "w") do io
-        write(io, header)
+        pwrite_bytes(io, header, 0)
         # No fill: the data sections stay sparse until rows arrive.
         truncate(io, max(classic_end(s, rows, begins), length(header)))
     end
@@ -415,7 +439,7 @@ function write_statics!(w::CDF5Writer, header::ClassicHeader)
     for v in w.schema.statics
         buffer = similar(v.data)
         GC.@preserve buffer v swap_copy!(pointer(buffer), pointer(v.data), length(v.data), v.eltype)
-        GC.@preserve buffer pwrite_all(w.io, pointer(buffer), length(buffer), byname[v.name].start)
+        pwrite_bytes(w.io, buffer, byname[v.name].start)
     end
     return w
 end
@@ -496,7 +520,7 @@ function write_late_attributes!(w::CDF5Writer)
     bytes = classic_header(w.schema, rows, attrs, begins)
     # The free space ends where the first data section begins.
     if length(bytes) <= minimum(begins; init=typemax(Int64))
-        GC.@preserve bytes pwrite_all(w.io, pointer(bytes), length(bytes), 0)
+        pwrite_bytes(w.io, bytes, 0)
     else
         rewrite_classic!(w, header, attrs)
     end
@@ -516,15 +540,14 @@ function rewrite_classic!(w::CDF5Writer, old::ClassicHeader, attrs::Attributes)
     start = Dict(v.name => v.start for v in old.variables)
     tmp = string(w.path, CDF5_REWRITE_SUFFIX, getpid())
     buffer = Vector{UInt8}(undef, CDF5_REWRITE_BLOCK_BYTES)
-    open(tmp, "w") do out
-        write(out, header)
+    write_then_rename(tmp, w.path) do out
+        pwrite_bytes(out, header, 0)
         GC.@preserve buffer for (v, b) in zip(vcat(s.variables, s.statics), begins), (first, n) in blocks(classic_bytes(v, s, rows), length(buffer))
             pread_all(w.io, pointer(buffer), n, start[v.name] + first)
             pwrite_all(out, pointer(buffer), n, b + first)
         end
         truncate(out, max(classic_end(s, rows, begins), length(header)))
     end
-    mv(tmp, w.path; force=true)
     return w
 end
 

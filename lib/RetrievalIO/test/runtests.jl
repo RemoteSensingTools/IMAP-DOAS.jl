@@ -132,11 +132,39 @@ const FORMATS = [("cdf5", CDF5(), ".nc"), ("netcdf4", NetCDF4(), ".nc"),
             put!(bg, make_batch(s, [1, 2]))
             RetrievalIO.abandon(bg)
             @test !isopen(w.io)
+            # Pinned bug: `abandon` emptied the queue in a race with the writer tasks. It waited
+            # forever for an item a task had just taken, or threw when a task had failed.
+            @test all(_ -> abandoned_cleanly(0), 1:200)
+            @test all(_ -> abandoned_cleanly(4), 1:200)
             # Filling a long missing run uses a bounded block.
             big = ProductSchema("sounding", [Dimension("pixel", 300_000)], [Variable("x", Float64, ["pixel"])])
             w = create(CDF5(), joinpath(dir, "fill.nc"), big, 50)
             @test (@allocated finalize!(w)) < 4 * RetrievalIO.FILL_BLOCK_BYTES     # not 50 rows x 2.4 MB
             @test all(isnan, read_variable(CDF5(), joinpath(dir, "fill.nc"), "x"))
+        end
+
+        @testset "a full disk is an error and keeps the old data" begin
+            # Pinned bug: a large `write` that the disk could hold only in part went unnoticed, so
+            # `recompress` replaced good chunks by truncated ones and returned normally.
+            s = ProductSchema("sounding", [Dimension("pixel", 1000)], [Variable("x", Float32, ["pixel"])])
+            x = rand(Xoshiro(1), Float32, 1000, 1000)                       # does not compress below the limit
+            path = joinpath(dir, "full.zarr")
+            w = create(ZarrStore(), path, s, size(x, 2))
+            b = RowBatch(s, axes(x, 2))
+            foreach(r -> set_row!(b, s, "x", r, x[:, r]), axes(x, 2))
+            write_rows!(w, b)
+            finalize!(w)
+            files() = sort!([joinpath(root, f) for (root, _, names) in walkdir(dir) for f in names if occursin("full", root * f)])
+            before = files()
+            @test_throws "pwrite" with_file_size_limit(() -> recompress(path, LZ4(1, ByteShuffle())), FILE_SIZE_LIMIT_BYTES)
+            @test files() == before
+            @test read_variable(ZarrStore(), path, "x") == x
+            # One chunk, and a CDF-5 header larger than the disk can hold.
+            chunk = joinpath(path, "x", "0.0")
+            @test_throws "pwrite" with_file_size_limit(() -> RetrievalIO.atomic_write(chunk, zeros(UInt8, 3 << 20)), FILE_SIZE_LIMIT_BYTES)
+            @test files() == before && read_variable(ZarrStore(), path, "x") == x
+            large = ProductSchema(s.row_dimension, s.dimensions, s.variables; attributes=Dict("recipe" => repeat("y", 2 << 20)))
+            @test_throws "pwrite" with_file_size_limit(() -> create(CDF5(), joinpath(dir, "header.nc"), large, 1), FILE_SIZE_LIMIT_BYTES)
         end
 
         @testset "secondary table with its own row dimension" begin
@@ -162,6 +190,7 @@ const FORMATS = [("cdf5", CDF5(), ".nc"), ("netcdf4", NetCDF4(), ".nc"),
         @testset "compression post-pass" begin
             path = write_product(ZarrStore(), joinpath(dir, "post.zarr"))
             recompress(path, Zstd(1, ByteShuffle()); tasks=4)
+            @test !any(startswith("post.zarr."), readdir(dir))       # the old store and the temporary one are gone
             @test same(read_variable(ZarrStore(), path, "averaging_kernel"), expected("averaging_kernel"))
             @test Zarr.zopen(path; consolidated=true)["radiance_a"][:, 3] == row_values(3).radiance_a
         end

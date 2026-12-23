@@ -123,12 +123,12 @@ function write_metadata(w::ZarrWriter)
     return w
 end
 
+"""Write a whole file, replacing one at `path`: a reader finds the old file or the complete new one."""
 function atomic_write(path::AbstractString, bytes::Vector{UInt8})
     mkpath(dirname(path))
-    tmp = string(path, ".partial.", Threads.threadid(), ".", objectid(bytes))
-    open(io -> write(io, bytes), tmp, "w")
-    mv(tmp, path; force=true)
-    return path
+    # A hidden name, which no reader takes for a chunk; the bytes of another task have another object ID.
+    tmp = joinpath(dirname(path), string(".", basename(path), ZARR_PARTIAL_SUFFIX, objectid(bytes)))
+    return write_then_rename(io -> pwrite_bytes(io, bytes, 0), tmp, path)
 end
 
 """
@@ -288,9 +288,10 @@ metadata if attributes were added. Data chunks without any delivered row stay
 absent and read as fill. Nothing is `fsync`ed.
 """
 function finalize!(w::ZarrWriter)
-    pending = [(k, c, b) for k in eachindex(w.buffers) if k != w.flag for (c, b) in w.buffers[k]]
-    tasks = [Threads.@spawn(write_chunk(w, k, c, b)) for (k, c, b) in pending]
-    foreach(wait, tasks)
+    # After a failed write no task is left behind that still writes into the store.
+    @sync for k in eachindex(w.buffers), (c, b) in w.buffers[k]
+        k == w.flag || Threads.@spawn write_chunk(w, k, c, b)
+    end
     for (c, b) in merge(w.buffers[w.flag], w.flags_waiting)
         write_chunk(w, w.flag, c, b)
     end
@@ -380,36 +381,55 @@ declared_fill(::Type{T}, ::Nothing) where {T} = default_fill(T)
 """
     recompress(path, codec; tasks=Threads.nthreads())
 
-Rewrite every chunk of an uncompressed Zarr store with `codec`, in parallel
-over chunk files, then update the array metadata. The post-pass alternative
-to compressing while writing.
+Compress every chunk of an uncompressed Zarr store with `codec`, in parallel over chunk files. The
+post-pass alternative to compressing while writing. The compressed store is written beside `path` and
+takes its place when it is complete, so the disk needs room for it. After a failure the store at
+`path` is unchanged.
 """
 function recompress(path::AbstractString, codec::Codec; tasks::Integer=Threads.nthreads())
+    check_format(ZarrStore(codec))
+    store = realpath(path)
+    compressed, replaced = string.(store, (ZARR_PARTIAL_SUFFIX, ZARR_REPLACED_SUFFIX), getpid())
+    try
+        write_recompressed(compressed, store, codec, tasks)
+        Base.rename(store, replaced)
+        try
+            Base.rename(compressed, store)
+        catch
+            Base.rename(replaced, store)
+            rethrow()
+        end
+    catch
+        rm(compressed; force=true, recursive=true)
+        rethrow()
+    end
+    rm(replaced; recursive=true)
+    return path
+end
+
+"""Write the store at `path` with its chunks encoded by `codec` to `target`; other files are copied."""
+function write_recompressed(target, path, codec::Codec, tasks)
     consolidated = read_json(joinpath(path, ".zmetadata"))
     meta = consolidated["metadata"]
-    jobs = Tuple{String,Int}[]
+    element_bytes = Dict{String,Int}()
     for (key, z) in meta
         endswith(key, "/.zarray") || continue
-        z["compressor"] === nothing || throw(ArgumentError("recompress expects an uncompressed store"))
-        name = dirname(key)
-        elsize = sizeof(zarr_eltype(z["dtype"]))
-        for file in readdir(joinpath(path, name))
-            startswith(file, ".") || push!(jobs, (joinpath(path, name, file), elsize))
-        end
+        z["compressor"] === nothing || throw(ArgumentError("$path is already compressed; recompress expects an uncompressed store"))
         z["compressor"] = compressor_json(codec)
+        element_bytes[dirname(key)] = sizeof(zarr_eltype(z["dtype"]))
     end
-    queue = Channel{Tuple{String,Int}}(length(jobs))
-    foreach(j -> put!(queue, j), jobs)
-    close(queue)
-    workers = [Threads.@spawn(for (file, elsize) in queue
-                                  atomic_write(file, encode_chunk(codec, read(file), elsize))
-                              end) for _ in 1:tasks]
-    foreach(wait, workers)
+    files = [relpath(joinpath(root, name), path) for (root, _, names) in walkdir(path) for name in names]
+    queue = Channel{String}(channel -> foreach(file -> put!(channel, file), files))
+    Threads.foreach(queue; ntasks=tasks) do file
+        array, bytes = dirname(file), read(joinpath(path, file))
+        chunk = haskey(element_bytes, array) && !startswith(basename(file), ".")
+        atomic_write(joinpath(target, file), chunk ? encode_chunk(codec, bytes, element_bytes[array]) : bytes)
+    end
     for (key, value) in meta
-        endswith(key, "/.zarray") && atomic_write(joinpath(path, key), Vector{UInt8}(json_string(value)))
+        endswith(key, "/.zarray") && atomic_write(joinpath(target, key), Vector{UInt8}(json_string(value)))
     end
-    atomic_write(joinpath(path, ".zmetadata"), Vector{UInt8}(json_string(consolidated)))
-    return path
+    atomic_write(joinpath(target, ".zmetadata"), Vector{UInt8}(json_string(consolidated)))
+    return target
 end
 writer_type(::ZarrStore{C}) where {C} = ZarrWriter{C}
 function check_format(f::ZarrStore)

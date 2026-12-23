@@ -69,6 +69,10 @@ const ZARR_ORDER = "C"
 const ZARR_DIMENSION_SEPARATOR = "."
 """Zarr v2 format version written to `.zarray`, `.zgroup` and `.zmetadata`."""
 const ZARR_FORMAT_VERSION = 2
+"""Part of the name of a Zarr file, or of a recompressed store, that is still being written."""
+const ZARR_PARTIAL_SUFFIX = ".partial-"
+"""Suffix (followed by the process ID) of an uncompressed store while its recompressed copy takes its place."""
+const ZARR_REPLACED_SUFFIX = ".replaced-"
 """Version of the consolidated-metadata convention written to `.zmetadata`."""
 const ZARR_CONSOLIDATED_FORMAT_VERSION = 1
 

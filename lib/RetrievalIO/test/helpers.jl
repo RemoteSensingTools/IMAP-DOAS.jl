@@ -15,6 +15,8 @@ const BATCH = 64
 const SKIPPED = 701:733          # rows never delivered
 const SAMPLE_EVERY = 97          # rows copied into the secondary spectra table
 const CHILD_START_SECONDS = 600   # longest wait for the killed-writer process to report it is ready
+const ABANDON_DEADLINE_SECONDS = 30.0   # an `abandon` that takes longer hangs
+const FILE_SIZE_LIMIT_BYTES = 1 << 20   # files of the full-disk tests cannot grow beyond this
 
 function profile_schema()
     dims = [Dimension("level", NLEVELS), Dimension("level_2", NLEVELS), Dimension("pixel_a", BAND_PIXELS.a), Dimension("pixel_b", BAND_PIXELS.b),
@@ -90,4 +92,57 @@ function expected(name)
     return out
 end
 same(a, b) = isequal(a, b)
+
+#### Failing and slow writers
+
+const RLIMIT_FSIZE = Cint(1)
+const SIGXFSZ = Cint(25)
+const SIG_IGN = Ptr{Cvoid}(1)
+"""
+Call `f` while no file of this process can grow beyond `bytes`. A large write then behaves as on a
+full disk: the system writes a part of it, and fails on the rest.
+"""
+function with_file_size_limit(f, bytes)
+    old = Ref{NTuple{2,Culong}}()
+    ccall(:getrlimit, Cint, (Cint, Ptr{Cvoid}), RLIMIT_FSIZE, old) == 0 || error("getrlimit failed")
+    handler = ccall(:signal, Ptr{Cvoid}, (Cint, Ptr{Cvoid}), SIGXFSZ, SIG_IGN)     # its default ends the process
+    limit(soft) = ccall(:setrlimit, Cint, (Cint, Ptr{Cvoid}), RLIMIT_FSIZE, Ref((Culong(soft), old[][2]))) == 0 ||
+                  error("setrlimit failed")
+    limit(bytes)
+    try
+        return f()
+    finally
+        limit(old[][1])
+        ccall(:signal, Ptr{Cvoid}, (Cint, Ptr{Cvoid}), SIGXFSZ, handler)
+    end
+end
+
+"""A writer whose batches take a microsecond; batch `fail_at` fails."""
+struct QuickWriter <: RetrievalIO.ProductWriter
+    count::Threads.Atomic{Int}
+    fail_at::Int
+    aborted::Threads.Atomic{Bool}
+end
+QuickWriter(fail_at) = QuickWriter(Threads.Atomic{Int}(0), fail_at, Threads.Atomic{Bool}(false))
+function RetrievalIO.write_rows!(w::QuickWriter, batch)
+    stop = time_ns() + 1000
+    while time_ns() < stop end
+    Threads.atomic_add!(w.count, 1) + 1 == w.fail_at && error("the write failed")
+    return w
+end
+RetrievalIO.abort!(w::QuickWriter) = (w.aborted[] = true; nothing)
+"""
+Abandon a background writer while its tasks take the last items from the queue, with batch `fail_at`
+failing (0: none): whether `abandon` returned, without an error, and released the writer.
+"""
+function abandoned_cleanly(fail_at)
+    w = QuickWriter(fail_at)
+    bg = BackgroundWriter(w; tasks=2, item=Int, capacity=8)
+    try
+        foreach(i -> put!(bg, i), 1:8)
+    catch        # the failed batch closes the queue
+    end
+    t = Threads.@spawn RetrievalIO.abandon(bg)
+    return timedwait(() -> istaskdone(t), ABANDON_DEADLINE_SECONDS; pollint=0.001) === :ok && !istaskfailed(t) && w.aborted[]
+end
 

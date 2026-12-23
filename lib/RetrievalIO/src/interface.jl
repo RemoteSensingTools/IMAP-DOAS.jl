@@ -239,17 +239,19 @@ struct BackgroundWriter{W<:ProductWriter,T,F}
     queue::Channel{T}
     workers::Vector{Task}
     assemble::F
+    abandoned::Threads.Atomic{Bool}
 end
 function BackgroundWriter(writer::ProductWriter; tasks::Integer=1, item::Type{T}=RowBatch, assemble::F=identity,
                           capacity::Integer=tasks * BACKGROUND_QUEUE_BATCHES_PER_TASK) where {T,F}
     tasks > 0 || throw(ArgumentError("a background writer needs at least one task"))
     capacity > 0 || throw(ArgumentError("a background writer queue needs a positive capacity"))
     queue = Channel{T}(capacity)
+    abandoned = Threads.Atomic{Bool}(false)
     workers = [Threads.@spawn(for x in queue
-                                  write_rows!(writer, assemble(x))
+                                  abandoned[] || write_rows!(writer, assemble(x))
                               end) for _ in 1:tasks]
     foreach(t -> bind(queue, t), workers)
-    return BackgroundWriter{typeof(writer),T,F}(writer, queue, workers, assemble)
+    return BackgroundWriter{typeof(writer),T,F}(writer, queue, workers, assemble, abandoned)
 end
 Base.put!(bg::BackgroundWriter{W,T}, x::T) where {W,T} = (put!(bg.queue, x); bg)
 function Base.close(bg::BackgroundWriter)
@@ -260,10 +262,8 @@ end
 """Stop a background writer after a failure elsewhere, without rethrowing its
 errors, and release the writer's file handles ([`abort!`](@ref))."""
 function abandon(bg::BackgroundWriter)
-    # Queued work is dropped, not written.
-    while isready(bg.queue)
-        take!(bg.queue)
-    end
+    # The writer tasks themselves take what is still queued, and drop it.
+    bg.abandoned[] = true
     close(bg.queue)
     # The failure that caused the abandon is reported by the caller.
     foreach(t -> wait(t; throw=false), bg.workers)

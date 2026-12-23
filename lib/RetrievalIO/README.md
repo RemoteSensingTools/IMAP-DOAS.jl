@@ -144,8 +144,8 @@ finalize!(writer)
 
 `BackgroundWriter(writer; tasks, item, assemble)` can also take raw items and
 turn them into `RowBatch`es inside the writing tasks. After a failure
-elsewhere, `RetrievalIO.abandon(bg)` stops the tasks and `abort!`s the writer
-(closes its files without completing the product). A product may have zero
+elsewhere, `RetrievalIO.abandon(bg)` drops the queued items, stops the tasks and
+`abort!`s the writer (closes its files without completing the product). A product may have zero
 rows (`nrows = 0`): every format writes a valid empty product (in netCDF the
 row dimension is then the unlimited one, since a fixed dimension cannot have
 length 0).
@@ -205,9 +205,10 @@ are chosen per variable: the largest power of two of rows holding at most
 two, default 16384). Every variable's chunks therefore nest inside the
 chunks of `row_written`, and a `row_written` chunk is written only after all
 data chunks of its rows are on disk. Static variables are one chunk each. Chunk files are written
-once, complete, through a temporary name and `rename`, which behaves the same
-on local disks and NFS. `recompress(path, codec)` recompresses an
-uncompressed store in parallel (post-pass).
+once, complete, through a hidden temporary name and `rename`, which behaves the same
+on local disks and NFS. `recompress(path, codec)` compresses an
+uncompressed store in parallel (post-pass): it writes the compressed store
+beside the old one, needs disk space for it, and then swaps the two.
 
 ## Guarantees
 
@@ -217,6 +218,11 @@ uncompressed store in parallel (post-pass).
   batch order, batch composition or the number of tasks (tested: CDF-5 files
   and Zarr chunk files are byte-identical for different orders and task
   counts).
+* **Failed writes.** Every write is checked to the last byte: a full disk or an
+  exceeded quota throws, and no file is ever shorter than its content without
+  an error. A chunk, a rewritten CDF-5 header or a recompressed store replaces
+  the old file or directory only once it is complete, so after a failure the
+  old one is still there and the temporary one is removed.
 * **Interrupted writes.** The package never calls `fsync`/`fdatasync`. What
   it guarantees therefore holds when the *process* dies (crash, `kill -9`,
   out of memory): the kernel keeps every completed `pwrite`/`rename`. After a
@@ -231,7 +237,9 @@ uncompressed store in parallel (post-pass).
     writing the missing rows (static variables and attributes are kept).
     Late attributes exist only after `finalize!`.
   * Zarr metadata is complete from the start; only complete chunks exist on
-    disk (written to a temporary name and renamed). `row_written` chunks are
+    disk (written to a hidden temporary name, `.<chunk>.partial-…`, and
+    renamed; a killed process can leave such a hidden file, which no reader
+    looks at). `row_written` chunks are
     written after the data chunks of their rows, so `row_written = 1`
     implies the data; rows of incomplete chunks are lost and read as fill.
     There is no Zarr `reopen`.
