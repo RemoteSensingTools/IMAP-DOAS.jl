@@ -1,90 +1,90 @@
 # Recorded reference of the GPU regression benchmarks (docs/src/regression.md).
 # Written by `orbit.jl --record` and `throughput.jl --record`; products are identified by SHA-256.
 [granules]
-date = "2026-12-14T09:20:31.298"
-gc_fraction = 0.249
-host_alloc_GB = 1138.9
+date = "2026-12-23T13:31:07.052"
+gc_fraction = 0.246
+host_alloc_GB = 1150.1
 machine = "Intel(R) Xeon(R) Platinum 8462Y+, Julia 1.12.6; NVIDIA L40S, CUDA runtime 13.2.0, driver 13.5.0"
 processes = 4
-repetitions_slots_per_s = [4086.0, 5101.8]
-revision = "f4b791714a"
+repetitions_slots_per_s = [3909.9, 5385.3]
+revision = "48c0aa6a42"
 slots = 540480
-slots_per_s = 5101.8
+slots_per_s = 5385.3
 threads = 12
 timing_tolerance = 0.15
 
     [granules.stages]
-    batch_design = 427.9
-    batch_inputs = 19.8
-    batch_results = 82.8
-    batch_screen = 1.5
-    batch_solve = 536.4
-    instrument_response = 0.5
-    layer_inputs = 805.0
-    load_sources = 5.8
-    native_input = 108.6
-    prepare_scene = 1582.6
-    provenance = 16.4
+    batch_design = 400.9
+    batch_inputs = 18.3
+    batch_results = 80.7
+    batch_screen = 1.4
+    batch_solve = 508.6
+    instrument_response = 8.0
+    layer_inputs = 776.8
+    load_sources = 5.0
+    native_input = 102.4
+    prepare_scene = 1514.0
+    provenance = 17.4
     retrieval = 0.0
-    solar_spectrum = 156.9
-    write_sounding = 19.1
+    solar_spectrum = 150.3
+    write_sounding = 17.5
 
 [orbit.modern]
-gc_fraction = 0.327
-host_alloc_GB = 130.2
-product = "~/data/imap-doas/merge2/references/orbit-modern-b9a6b3a19f2c.nc"
-sha256 = "b9a6b3a19f2c5b0bb8d85c8422f0b8d35960fe9c993e46ad5acb3d174e2dec6f"
+gc_fraction = 0.285
+host_alloc_GB = 130.9
+product = "~/data/imap-doas/cand/references/orbit-modern-5c0e705a1697.nc"
+sha256 = "5c0e705a1697e524f87edaef99b3f8d12aced35b973d0fc41817011b951c528e"
 slots = 53616
-slots_per_s = 1489.0
-wall_s = 36.008
+slots_per_s = 1477.9
+wall_s = 36.278
 
     [orbit.modern.stages]
-    batch_design = 39.7
-    batch_inputs = 2.0
-    batch_results = 7.9
-    batch_screen = 6.1
-    batch_solve = 34.9
-    instrument_response = 0.0
-    layer_inputs = 130.6
+    batch_design = 38.0
+    batch_inputs = 1.8
+    batch_results = 7.0
+    batch_screen = 6.8
+    batch_solve = 32.5
+    instrument_response = 1.0
+    layer_inputs = 127.2
     load_sources = 0.3
-    native_input = 9.3
-    potassium_quick = 2.6
-    prepare_scene = 202.2
-    provenance = 2.5
+    native_input = 10.1
+    potassium_quick = 2.0
+    prepare_scene = 201.0
+    provenance = 3.0
     retrieval = 0.0
-    solar_spectrum = 13.7
+    solar_spectrum = 15.4
     write_sounding = 1.4
 
 [orbit.three_window]
-gc_fraction = 0.331
-host_alloc_GB = 113.2
-product = "~/data/imap-doas/merge2/references/orbit-three_window-50a27b263af2.nc"
-sha256 = "50a27b263af2456543e1666bbba58e55bb76e1f9caad0e3b40cc466a368045b7"
+gc_fraction = 0.337
+host_alloc_GB = 113.9
+product = "~/data/imap-doas/cand/references/orbit-three_window-acb5d9f5b0fb.nc"
+sha256 = "acb5d9f5b0fb3e866fd9694fab7eab3dab0d5ade492cf5bf695abed99152bfaa"
 slots = 53616
-slots_per_s = 1763.6
-wall_s = 30.401
+slots_per_s = 1822.3
+wall_s = 29.422
 
     [orbit.three_window.stages]
     batch_design = 42.4
-    batch_inputs = 2.5
-    batch_results = 8.4
-    batch_screen = 0.1
-    batch_solve = 17.9
-    instrument_response = 0.0
-    layer_inputs = 79.0
-    load_sources = 0.6
-    native_input = 9.6
+    batch_inputs = 2.2
+    batch_results = 6.5
+    batch_screen = 0.3
+    batch_solve = 17.7
+    instrument_response = 0.5
+    layer_inputs = 80.0
+    load_sources = 0.3
+    native_input = 9.5
     potassium_quick = 2.0
-    prepare_scene = 152.8
+    prepare_scene = 150.8
     provenance = 2.6
     retrieval = 0.0
-    solar_spectrum = 14.0
-    write_sounding = 1.7
+    solar_spectrum = 13.7
+    write_sounding = 1.5
 
 [orbit_recorded]
 allocation_tolerance = 0.05
-date = "2026-12-14T07:29:36.571"
+date = "2026-12-23T13:23:52.375"
 l1b = "~/data/imap-doas/inputs/58704a/l1b.h5"
 machine = "Intel(R) Xeon(R) Platinum 8462Y+, Julia 1.12.6, 16 Julia threads; NVIDIA L40S, CUDA runtime 13.2.0, driver 13.5.0"
-revision = "f4b791714a"
+revision = "48c0aa6a42"
 timing_tolerance = 0.15

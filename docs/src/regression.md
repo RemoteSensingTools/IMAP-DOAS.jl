@@ -162,20 +162,24 @@ hash and numbers into `reference.toml`; commit the file with a message that
 says why the numbers moved. A recorded product that is missing or changed is
 reported and replaced when recording, and stops a plain run before it starts.
 
-Recorded numbers (L40S, Xeon Platinum 8462Y+, revision f4b7917 in `reference.toml`):
+Recorded numbers (L40S, Xeon Platinum 8462Y+, revision 48c0aa6 in `reference.toml`):
 
 | Run | slots/s | Host allocation | GC fraction |
 |---|---:|---:|---:|
-| Three-window recipe, orbit 58704a, one process, 16 threads | 1,764 | 113.2 GB | 0.33 |
-| Modern recipe, orbit 58704a, one process, 16 threads | 1,489 | 130.2 GB | 0.33 |
-| Three-window recipe, 12 JJA granules, four processes | 5,102 | 1,138.9 GB (four processes) | 0.25 |
+| Three-window recipe, orbit 58704a, one process, 16 threads | 1,822 | 113.9 GB | 0.34 |
+| Modern recipe, orbit 58704a, one process, 16 threads | 1,478 | 130.9 GB | 0.28 |
+| Three-window recipe, 12 JJA granules, four processes | 5,385 | 1,150.1 GB (four processes) | 0.25 |
 
-The table shows the faster of two repetitions. The first gave 994, 929 and
-4,086 slots/s, respectively. Compared with the previous reference (`6ac4f15`),
-the four processes allocated 39% fewer bytes across the 12 granules, with
-throughput within 1% of the previous rate. For both orbit products, only
-provenance changed, including the AtmosphericAbsorption version and source
-hash. The comparison covered every variable and its attributes.
+The table shows the faster of two repetitions. The first gave 956, 941 and
+3,910 slots/s, respectively. Speed and allocation are within the tolerances of
+the previous reference (`f4b7917`).
+
+The products changed on purpose, for two reasons. The layer air masses use the
+local gravity at the height of the layer: on orbit 58704a the fitted 770 nm
+reflector pressure falls by 0.89 hPa in the median, and SIF of footprints 2–8
+changes by at most 0.006 posterior σ. The run template excludes detector pixel
+46 of footprint 1 in the O₂ band: the modern recipe accepts 294 more 757 nm fits
+in that footprint (6,345 → 6,639) and loses none.
 
 ## Float32 on the device
 
