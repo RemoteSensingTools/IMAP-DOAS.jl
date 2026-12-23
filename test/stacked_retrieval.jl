@@ -25,10 +25,14 @@ function check_stacked_retrieval(backend; precision=Float64, tol=precision === F
     statuses = [only(only(r).fits).status for r in chunked[[1:3;5:end]]]
     @test count(==(:converged),statuses) == 6 && last(statuses) === :no_measurements
     worst = compare_stacked(chunked,reference;tol)
-    # A fitting task's reused staging, over chunks of falling then rising size, gives the same fits.
+    # A fitting task's reused staging, over chunks of falling then rising size, gives the bits of new
+    # staging. Without staging the design holds other array types, for which the compiler may order
+    # sums differently: those fits agree to rounding.
     staging = IStack.ChunkStaging(backend)
     for part in (scenes,scenes[1:3],scenes)
-        @test isequal(IStack.retrieve_chunk(recipe,part,backend;staging),IStack.retrieve_chunk(recipe,part,backend))
+        reused = IStack.retrieve_chunk(recipe,part,backend;staging)
+        @test isequal(reused,IStack.retrieve_chunk(recipe,part,backend;staging=IStack.ChunkStaging(backend)))
+        compare_stacked(reused,chunked[eachindex(part)];tol)
     end
     IStack.release!(staging)
     # The writer receives the same concrete result types as the scene-by-scene retrieval.

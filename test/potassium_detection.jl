@@ -86,7 +86,7 @@ end
     for s in (scene,single)
         template = only(w for g in s.groups for w in g if w.window.id == "red").potassium_template
         JET.@test_opt target_modules=(IMAPDOAS,) skip_noncompileable_calls=false IMAPDOAS.potassium_screen(
-            template,window,model.detection["red"],s,model.algorithm,CPU();jacobian=AnalyticJacobian(),model.acceptance)
+            template,window,model.detection["red"],s,model.algorithm,CPU();jacobian=AnalyticJacobian(),acceptance=model.acceptance)
     end
     @test !scene.is_fire
     mktempdir() do dir
