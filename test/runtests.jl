@@ -9,6 +9,7 @@
 #     Pkg.test(test_args=["priors.jl"])           # one or more files
 #     Pkg.test(test_args=["extended"])            # a group of test_groups.jl
 #     Pkg.test(test_args=["--optimize=2"])        # workers compile with -O2 (default -O1)
+#     Pkg.test(test_args=["--shard=1/2"])         # the first of two halves of the files
 #
 # README.md in this directory maps each principle the suite checks to its file.
 using Distributed: WorkerPool, addprocs, remotecall_fetch, remotecall_wait, rmprocs
@@ -112,18 +113,28 @@ const DEFAULT_OPTIMIZATION = 1
 
 const JOBS_ARGUMENT = r"^--jobs=(\d+)$"
 const OPTIMIZE_ARGUMENT = r"^--optimize=([0-3])$"
+const SHARD_ARGUMENT = r"^--shard=(\d+)/(\d+)$"
 
 """
 Jobs of the files named in `args`, in the order of `TEST_FILES`, or of every
 test file; a job is the files one worker runs in order. Other arguments must
-name a test group, the job count or the optimization level.
+name a test group, the job count, the optimization level or a shard.
 """
 function selected_jobs(args)
-    option(a) = haskey(TEST_GROUPS, a) || occursin(JOBS_ARGUMENT, a) || occursin(OPTIMIZE_ARGUMENT, a)
+    option(a) = haskey(TEST_GROUPS, a) || any(p -> occursin(p, a), (JOBS_ARGUMENT, OPTIMIZE_ARGUMENT, SHARD_ARGUMENT))
     unknown = filter(a -> !(a in ALL_TEST_FILES || option(a)), args)
     isempty(unknown) || throw(ArgumentError("unknown test arguments $(unknown); the test files are $(ALL_TEST_FILES)"))
     named = any(in(ALL_TEST_FILES), args) ? args : ALL_TEST_FILES
-    return filter(!isempty, [filter(in(named), job_files(entry)) for entry in TEST_FILES])
+    return shard(args, filter(!isempty, [filter(in(named), job_files(entry)) for entry in TEST_FILES]))
+end
+
+"""Every `n`-th of `jobs` from the `k`-th with `--shard=k/n`: the slowest come first, so the `n` shards take about as long."""
+function shard(args, jobs)
+    given = filter(!isnothing, match.(SHARD_ARGUMENT, args))
+    isempty(given) && return jobs
+    k, n = parse.(Int, last(given).captures)
+    1 <= k <= n || throw(ArgumentError("--shard=k/n needs k from 1 to n"))
+    return jobs[k:n:end]
 end
 
 """The number of the last argument matching `pattern`, or `default`."""

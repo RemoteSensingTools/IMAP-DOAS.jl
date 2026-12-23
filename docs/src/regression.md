@@ -10,7 +10,7 @@ one entry point, and its reference is recorded by a command of that tier.
 | 3 | GPU machine, 12 granules | ~20 min | production throughput of four pinned processes within the tolerance | `benchmarks/regression/throughput.jl` | `benchmarks/regression/reference.toml` |
 
 Tier 1 runs in GitHub CI with the default group at `-O1` on every push and
-pull request, and with the extended group at `-O2` on pushes to `main`.
+pull request, and with its extended fits at `-O1` and once more at `-O2` on pushes to `main`.
 Tiers 2 and 3 need the L40S machine and its data and are run by hand before
 a merge that may change device results or speed.
 

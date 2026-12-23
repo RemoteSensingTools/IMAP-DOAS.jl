@@ -14,6 +14,7 @@ julia --project=. -e 'using Pkg; Pkg.test(test_args=["--jobs=1"])'            # 
 julia --project=. -e 'using Pkg; Pkg.test(test_args=["priors.jl"])'           # one file (or several)
 julia --project=. -e 'using Pkg; Pkg.test(test_args=["extended"])'            # add the remaining precision repeats
 julia --project=. -e 'using Pkg; Pkg.test(test_args=["--optimize=2"])'        # workers compile at -O2
+julia --project=. -e 'using Pkg; Pkg.test(test_args=["--shard=1/2"])'         # the first of two halves
 ```
 
 [runtests.jl](runtests.jl) runs each file in a module of its own, so files
@@ -39,9 +40,11 @@ stay defined for the files that follow it on that worker; a file must not
 depend on them being absent. A new test file must be added to `TEST_FILES` in
 runtests.jl, which refuses to run while a file is unlisted.
 
-CI runs the default group at `-O1` on every push and pull request, and on
-pushes to `main` also the extended group at Julia's default `-O2`, so that
-both optimization levels are tested.
+CI runs the default group, in two halves on two runners, on every push and
+pull request, and the extended group on pushes to `main`, all at `-O1`. There
+the two files whose rounding depends on the optimization level,
+float32_purity.jl and frozen_numbers.jl, run once more at Julia's default
+`-O2`.
 
 Shared scenes, recipes and checks are plain functions in the module
 `TestFixtures` ([fixtures.jl](fixtures.jl)), which each process loads once; a
