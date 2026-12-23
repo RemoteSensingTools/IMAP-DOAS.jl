@@ -53,8 +53,12 @@ support_columns(first_column::Int,last_column::Int) = first_column:last_column
 quick_potassium_host_matrix(response::SparseMatrixCSC) = SparseMatrixCSC{Float64,Int}(response)
 quick_potassium_host_matrix(response::AbstractMatrix) = Matrix{Float64}(response)
 
+# Detector rows whose offsets (nm, increasing) lie within `radius` of `center`.
+rows_within(offset_nm::AbstractVector,center,radius) =
+    searchsortedfirst(offset_nm,center-radius):searchsortedlast(offset_nm,center+radius)
+
 function build_quick_potassium_template(w,center,radius,profiles)
-    rows = searchsortedfirst(w.detector_offset_nm,center-radius):searchsortedlast(w.detector_offset_nm,center+radius)
+    rows = rows_within(w.detector_offset_nm,center,radius)
     response = quick_potassium_response(w.response)[rows,:]
     cols = support_columns(quick_potassium_row_support(response)...)
     return QuickPotassiumTemplate(rows,Float64.(w.λ[cols]),quick_potassium_host_matrix(response[:,cols]),profiles)
