@@ -7,6 +7,11 @@ an excess dry O₂ optical path at the surface. This reproduces the
 golden model's extra absorption coordinate while keeping the reference
 atmosphere, Met pressure and physical gas columns intact.
 
+The fitted pressure carries known biases of several hPa, for example from
+surface fluorescence, Rayleigh scattering and the O₂ table. Read
+[known limits and biases](../../../docs/src/limits.md) before you compare it with a
+surface pressure.
+
 Add `--effective-oxygen-path` to the [mission staging command](README.md)
 to configure the option. The stager writes the following `pressure770`
 state. The corresponding Julia policy is

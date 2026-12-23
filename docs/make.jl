@@ -82,7 +82,7 @@ mktempdir() do staging
         ),
         pages=[
             "Run a retrieval" => ["index.md", "co2.md", "fluorescence.md", "two-gases.md", "matlab.md"],
-            "Understand the science" => ["retrieval.md", "absorbers.md", "profiles.md", "priors.md"],
+            "Understand the science" => ["retrieval.md", "limits.md", "absorbers.md", "profiles.md", "priors.md"],
             "Use your own spectra" => ["recipes.md", "scene.md", "operational-spectra.md", "products.md"],
             "Develop the model" => ["model.md", "source-map.md", "transport.md", "repository.md", "regression.md", "api.md"],
             "Measured spectra" => ["native-oco.md", "historical-oco.md", "oco-preprocessor.md", "trace-gas.md", "gosat.md", "tccon.md"],

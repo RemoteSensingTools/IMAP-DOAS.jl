@@ -6,7 +6,7 @@ IMAP-DOAS retrieves gas abundances and solar-induced fluorescence from measured 
 
 ![Measured OCO-2 radiance and fit above the measurement minus fit residual](docs/src/assets/w758.png)
 
-The first [bundled OCO-2 sounding](examples/oco2/README.md) gives an apparent fluorescence of **0.914 ± 0.202 mW m⁻² sr⁻¹ nm⁻¹** at the 757 nm reference in one linear polarization. The lower panel shows what the fit misses at each detector pixel.
+The first [bundled OCO-2 sounding](examples/oco2/README.md) gives an apparent fluorescence of **0.914 ± 0.202 mW m⁻² sr⁻¹ nm⁻¹** in one linear polarization, near 758.7 nm (labelled 757 nm). The lower panel shows what the fit misses at each detector pixel.
 
 ## Run your first retrieval
 
@@ -42,7 +42,7 @@ For [native OCO](examples/oco2/native/README.md) or [CUDA](examples/cuda/Project
 | Fit calibrated GOSAT P and S polarization spectra | [Five measured ACOS A-band soundings](examples/gosat/README.md) |
 | Define a new window or use an in-memory observation | [TOML recipes](docs/src/recipes.md) · [Spectral data interface](docs/scene.md) |
 | Write compact columnar products (netCDF, Zarr) and archive them | [Products: declared schema, readers, archive workflow](docs/src/products.md) |
-| Interpret the model, residuals and uncertainties | [Retrieval guide](docs/src/retrieval.md) · [Red-window validation](docs/red-window-study.md) |
+| Interpret the model, residuals and uncertainties | [Known limits and biases](docs/src/limits.md) · [Retrieval guide](docs/src/retrieval.md) · [Red-window validation](docs/red-window-study.md) |
 
 ## Develop the model
 

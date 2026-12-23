@@ -35,6 +35,7 @@ A [recipe](recipes.md) defines the physical model, spectral windows and priors. 
 ## Use your own observations
 
 - Follow the [retrieval guide](retrieval.md) for the forward model, state vector and uncertainty calculation.
+- Read [known limits and biases](limits.md) before you interpret fluorescence or reflector pressure.
 - See [recipes](recipes.md) to choose a window, parameter or solar source.
 - Use the [native OCO example](../../examples/oco2/native/README.md) to process L1B radiances with matched meteorology.
 - Fit the two [GOSAT polarizations](../../examples/gosat/README.md) or a [TCCON direct-sun spectrum](../../examples/tccon/README.md) from Park Falls.

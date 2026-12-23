@@ -110,7 +110,11 @@ the exact schema and `schema_version` its layout version.
   detector pixel (`sif_reference_pixel`), and `sif_reference_nm` only labels
   it and sets the photon energy h c / λ of the conversion (heritage label
   convention; 757.0 and 771.0 nm in the heritage recipes lie outside their
-  windows, whose centres differ in photon energy by 0.2 % and 0.1 %).
+  windows, whose centres differ in photon energy by 0.2 % and 0.1 %). The
+  reported pixels lie at 758.7 and 769.95 nm on OCO-2: use those wavelengths
+  when you compare with a product that states one. See
+  [known limits and biases](limits.md) for this and for the biases of SIF,
+  pressure and their posterior errors.
 * **Names.** `<group>__<field>` for fit fields, where `<group>` is the fit
   group's window IDs joined with `+` (`fluorescence_771nm__state`,
   `weak_co2_band+strong_co2_band__chi2` for a joint group),
