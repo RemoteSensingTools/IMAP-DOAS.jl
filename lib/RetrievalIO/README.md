@@ -218,9 +218,9 @@ beside the old one, needs disk space for it, and then swaps the two.
   batch order, batch composition or the number of tasks (tested: CDF-5 files
   and Zarr chunk files are byte-identical for different orders and task
   counts).
-* **Failed writes.** Every write is checked to the last byte: a full disk or an
-  exceeded quota throws, and no file is ever shorter than its content without
-  an error. A chunk, a rewritten CDF-5 header or a recompressed store replaces
+* **Failed writes.** Every CDF-5 and Zarr write is checked to the last byte: a full
+  disk or an exceeded quota throws, and no file is ever shorter than its content
+  without an error (for netCDF-4 the library checks its own writes). A chunk, a rewritten CDF-5 header or a recompressed store replaces
   the old file or directory only once it is complete, so after a failure the
   old one is still there and the temporary one is removed.
 * **Interrupted writes.** The package never calls `fsync`/`fdatasync`. What
