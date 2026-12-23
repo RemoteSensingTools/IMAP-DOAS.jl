@@ -38,13 +38,13 @@ function parse_column_ratio(id, table)
     !haskey(table,"reference") || table["reference"] === true || throw(ArgumentError("$path.reference must be true when specified"))
     haskey(table,"denominator") ⊻ haskey(table,"reference") ||
         throw(ArgumentError("$path requires a denominator window or reference = true"))
-    return ColumnRatio(id,required(table,"species",path),required(table,"numerator",path),get(table,"denominator",nothing))
+    return ColumnRatio(id,required(table,"species",path),required_text(table,"numerator",path),optional_text(table,"denominator",path))
 end
 
 function parse_cloud_screen(table)
     fields(table,("method","oxygen_ratio","co2_ratio","water_ratio"),"cloud_screen")
     required(table,"method","cloud_screen") == "oco_v42_4" || throw(ArgumentError("unknown cloud_screen.method"))
-    return IDPCloudScreen((required(table,k,"cloud_screen") for k in ("oxygen_ratio","co2_ratio","water_ratio"))...)
+    return IDPCloudScreen((required_text(table,k,"cloud_screen") for k in ("oxygen_ratio","co2_ratio","water_ratio"))...)
 end
 
 function validate_column_products(r)

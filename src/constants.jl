@@ -182,6 +182,8 @@ const MIN_MET_SPECIFIC_HUMIDITY = -1e-6
 
 """Dry-air mole fraction of O₂ used when a native window has no O₂ profile (`DefaultDryOxygen`)."""
 const NATIVE_O2_DRY_VMR = 0.2095
+"""Default fine-grid spacing (nm) of a native OCO window (`oco.grid_step_nm`)."""
+const DEFAULT_GRID_STEP_NM = 0.002
 """Default `solver.tolerance` of a recipe (and of the keyword `Recipe`)."""
 const DEFAULT_SOLVER_TOLERANCE = 1e-4
 """Default `solver.max_iter` of a recipe (and of the keyword `Recipe`)."""

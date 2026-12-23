@@ -37,4 +37,8 @@ end
     message(errors...) = IMAPDOAS.input_error_message(CompositeException(Any[failed.(errors)...]))
     @test message(ArgumentError("a"), DimensionMismatch("b")) == "a\nb"
     @test message(ArgumentError("a"), ErrorException("b")) === nothing
+    # A missing method of a new component, met while a TOML file is read, is no input error: it names the file and stays itself.
+    unexpected = try IMAPDOAS.reading_toml(() -> sqrt("a"), "recipe.toml") catch err; err end
+    @test unexpected.error isa MethodError && IMAPDOAS.input_error_message(unexpected) === nothing
+    @test startswith(sprint(showerror, unexpected), "while reading recipe.toml: MethodError")
 end

@@ -112,11 +112,11 @@ end
 function parse_provider(::Val{:pressure_table_vmr}, table, directory::AbstractString)
     path = "pressure_table_vmr"
     fields(table,("source","provider","file","sha256","pressure_unit","vmr_unit","pressure_column","vmr_column"),path)
-    file = prior_string(table,"file",path)
+    file = optional_text(table,"file",path)
     isnothing(file) && throw(ArgumentError("pressure_table_vmr requires a file"))
     return PressureTableVMR(joinpath(directory,file); pressure_unit=required(table,"pressure_unit",path),
                             vmr_unit=required(table,"vmr_unit",path),pressure_column=get(table,"pressure_column",1),
-                            vmr_column=get(table,"vmr_column",2),expected_sha256=prior_string(table,"sha256",path))
+                            vmr_column=get(table,"vmr_column",2),expected_sha256=optional_text(table,"sha256",path))
 end
 
 provider_provenance(provider::PressureTableVMR) = Dict("path"=>provider.path,"sha256"=>provider.digest,

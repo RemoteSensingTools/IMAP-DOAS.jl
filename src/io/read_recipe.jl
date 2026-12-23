@@ -19,7 +19,7 @@ function parse_state(id, table, directory=pwd())
     kind = recipe_state_kind(kind_type, table, path)
     species, pressure = state_profile(kind,get(table,"species",nothing),get(table,"pressure_hpa",nothing),path)
     defaults = state_defaults(kind)
-    unit = get(table,"unit",defaults.unit)
+    unit = something(optional_text(table,"unit",path),defaults.unit)
     lower = real_number(get(table,"lower",defaults.lower),"$path.lower")
     upper = real_number(get(table,"upper",Inf),"$path.upper")
     step = real_number(get(table,"step",defaults.step),"$path.step")
@@ -73,9 +73,7 @@ function spike_policy(value, name)
     fire_only = get(value,"fire_only",false)
     fire_only isa Bool || throw(ArgumentError("$name.fire_only must be Boolean"))
     policy = Dict(0=>spike_pixels(get(value,"protected_pixels",Int[]),"$name.protected_pixels"))
-    overrides = get(value,"footprints",Dict())
-    overrides isa AbstractDict || throw(ArgumentError("$name.footprints must be a table"))
-    for (key,ids) in overrides
+    for (key,ids) in subtable(value,"footprints",name)
         policy[footprint_key(key,"$name.footprints")] = spike_pixels(ids,"$name.footprints.$key")
     end
     return SpikeEOFPolicy(policy,fire_only)
@@ -144,12 +142,13 @@ function build_recipe(table,directory,snapshot)
     fields(table, ("recipe_version", "windows", "states", "profiles", "solver", "spectroscopy", "solar", "radiative_transfer", "column_ratios", "cloud_screen",
                    "spectral_interpolation", "absco_interpolation"), "recipe")
     get(table, "recipe_version", nothing) === 1 || throw(ArgumentError("expected recipe_version = 1"))
-    window_tables = required(table, "windows", "recipe")
+    required(table, "windows", "recipe")
+    window_tables = named_tables(table,"windows")
     isempty(window_tables) && throw(ArgumentError("recipe.windows is empty"))
-    profiles = Dict(id=>parse_profile(id,value,directory) for (id,value) in get(table,"profiles",Dict()))
+    profiles = Dict(id=>parse_profile(id,value,directory) for (id,value) in named_tables(table,"profiles"))
     windows = Tuple(parse_window(id,expand_profile_names(window_tables[id],profiles)) for id in sort!(collect(keys(window_tables))))
 
-    state_tables = get(table, "states", Dict())
+    state_tables = named_tables(table,"states")
     base = abspath(directory)
     source = isnothing(snapshot) ? dictionary_recipe_snapshot(table,base) : snapshot
     isdisjoint(keys(state_tables),keys(profiles)) || throw(ArgumentError("duplicate profile and state ID"))
@@ -157,7 +156,7 @@ function build_recipe(table,directory,snapshot)
               (s for profile in values(profiles) for s in profile.states)...)
 
     algorithm = parse_solver(get(table, "solver", Dict()))
-    providers = spectroscopy_config(get(table, "spectroscopy", Dict()), base)
+    providers = spectroscopy_config(named_tables(table,"spectroscopy"), base)
     solar = solar_config(get(table, "solar", Dict()), base)
     radiative_transfer = haskey(table,"radiative_transfer") ?
         radiative_transfer_config(table["radiative_transfer"],base) : NonScattering()
@@ -168,7 +167,7 @@ function build_recipe(table,directory,snapshot)
             detection[w.id] = potassium_detection(line["detection"],"windows.$(w.id).potassium.detection")
         end
     end
-    ratios = ColumnRatio[parse_column_ratio(id,t) for (id,t) in sort!(collect(get(table,"column_ratios",Dict()));by=first)]
+    ratios = ColumnRatio[parse_column_ratio(id,t) for (id,t) in sort!(collect(named_tables(table,"column_ratios"));by=first)]
     cloud = haskey(table,"cloud_screen") ? parse_cloud_screen(table["cloud_screen"]) : nothing
     return assemble_model(windows,states,algorithm,providers,solar,detection,source,radiative_transfer,ratios,cloud;
                           nonlinear_jacobian=parse_jacobian(get(table, "solver", Dict())), spectral_interpolant=parse_interpolation(table),

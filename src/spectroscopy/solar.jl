@@ -138,7 +138,7 @@ function solar_config(table, directory)
         return source == "solar_spline" ? SolarSplineBands(paths) : SolarBands(TabulatedSolar.(paths))
     end
     haskey(table,"files") && throw(ArgumentError("solar.files requires a tabulated solar source"))
-    path = normpath(joinpath(directory, required(table, "file", "solar")))
+    path = normpath(joinpath(directory, required_text(table, "file", "solar")))
     if source in ("tabulated","solar_spline")
         fields(table, ("source", "file"), "solar")
         return source == "solar_spline" ? SolarSplineBands(path) : TabulatedSolar(path)

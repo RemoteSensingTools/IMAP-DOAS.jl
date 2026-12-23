@@ -112,7 +112,7 @@ acceptance_keys(::Type{ConvergedOnly}) = ()
 acceptance_keys(::Type{DecrementBounded}) = ("acceptance_decrement_bound",)
 acceptance_from(::Type{ConvergedOnly}, table) = ConvergedOnly()
 acceptance_from(::Type{DecrementBounded}, table) =
-    DecrementBounded(Float64(get(table,"acceptance_decrement_bound",DEFAULT_DECREMENT_BOUND)))
+    DecrementBounded(real_number(get(table,"acceptance_decrement_bound",DEFAULT_DECREMENT_BOUND),"solver.acceptance_decrement_bound"))
 
 """Recipe keys of every fit-acceptance policy's parameters."""
 const ACCEPTANCE_PARAMETER_KEYS = Tuple(unique(key for policy in values(FIT_ACCEPTANCES) for key in acceptance_keys(policy)))
@@ -127,8 +127,7 @@ function parse_acceptance(table)
         key in allowed || !haskey(table,key) ||
             throw(ArgumentError("solver.$key does not apply to solver.acceptance = $(repr(acceptance_name(policy())))"))
     end
-    ceiling = get(table,REDUCED_CHI2_CEILING_KEY,DEFAULT_REDUCED_CHI2_CEILING)
-    ceiling isa Real && !(ceiling isa Bool) || throw(ArgumentError("solver.$REDUCED_CHI2_CEILING_KEY must be a number (inf for none)"))
+    ceiling = real_number(get(table,REDUCED_CHI2_CEILING_KEY,DEFAULT_REDUCED_CHI2_CEILING),"solver.$REDUCED_CHI2_CEILING_KEY")
     return ReducedChi2Ceiling(acceptance_from(policy,table),ceiling)
 end
 

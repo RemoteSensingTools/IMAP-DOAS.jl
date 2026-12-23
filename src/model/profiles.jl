@@ -164,7 +164,7 @@ function parse_profile(id,table,directory)
             throw(ArgumentError("$path.oco_pressure_fractions is a separate profile basis"))
         ArchivedOCOSubcolumns(table["oco_pressure_fractions"])
     else
-        edges = required(table,"pressure_edges_hpa",path)
+        edges = real_numbers(required(table,"pressure_edges_hpa",path),"$path.pressure_edges_hpa")
         haskey(table,"modes") ? ProfileModes(edges,profile_matrix(table["modes"],"$path.modes")) : PressureLayers(edges)
     end
     prior = if !haskey(table,"prior")
@@ -172,13 +172,19 @@ function parse_profile(id,table,directory)
     elseif table["prior"] isa AbstractDict && get(table["prior"],"kind",nothing) == "profile_gaussian"
         spec = table["prior"]
         fields(spec,("kind","mean","covariance","reason"),"$path.prior")
-        ProfilePrior(required(spec,"mean","$path.prior"),profile_matrix(required(spec,"covariance","$path.prior"),"$path.prior.covariance");reason=get(spec,"reason",nothing))
+        ProfilePrior(real_numbers(required(spec,"mean","$path.prior"),"$path.prior.mean"),
+                     profile_matrix(required(spec,"covariance","$path.prior"),"$path.prior.covariance");reason=optional_text(spec,"reason","$path.prior"))
     else
         parse_prior(table["prior"],"$path.prior",directory)
     end
-    return GasProfile(id,required(table,"species",path),basis;prior,lower=get(table,"lower",nothing),
-        upper=get(table,"upper",nothing),step=get(table,"step",nothing))
+    return GasProfile(id,required(table,"species",path),basis;prior,lower=profile_limit(table,"lower",path),
+        upper=profile_limit(table,"upper",path),step=get(table,"step",nothing))
 end
+"""The bounds under `key`: a list with one per layer or mode, one number for all, or `nothing` for the default."""
+profile_limit(table,key,path) = profile_limit(get(table,key,nothing),"$path.$key")
+profile_limit(::Nothing,path) = nothing
+profile_limit(limits::AbstractVector,path) = real_numbers(limits,path)
+profile_limit(limit,path) = real_number(limit,path)
 function expand_profile_names(table,profiles)
     isempty(profiles) && return table
     names = get(table,"states",())

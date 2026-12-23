@@ -42,8 +42,7 @@ function recipe(window, solar, files, gases)
 end
 
 function oco_input(l1b,met,maps=Dict{String,Dict{Int,UnitRange{Int}}}())
-    IMAP.OCOInput(l1b,met,nothing,nothing,GRID_STEP_NM,Dict{String,UnitRange{Int}}(),Dict{String,Float64}(),
-                  maps,nothing,nothing,IMAP.StrictDetectorQuality(),IMAP.ArchivedOCOAirMass(),IMAP.HydrostaticOCOAtmosphere())
+    IMAP.OCOInput(;l1b,met,grid_step_nm=GRID_STEP_NM,detector_pixels=maps,geometry=IMAP.ArchivedOCOAirMass())
 end
 
 function fixed_maps(orbit)

@@ -142,9 +142,11 @@ const PRODUCT_TABLE_KEYS = ("format", "compression", "spectra", "spectra_every_n
 const SAMPLED_SPECTRA_KEYS = ("spectra_every_nth_frame", "spectra_chi2_threshold", "spectra_triggered_cap")
 
 const SPECTRA_POLICIES = Dict("none" => t -> NoSpectra(), "all" => t -> AllSpectra(),
-    "sampled" => t -> SampledSpectra(get(t, "spectra_every_nth_frame", SPECTRA_DEFAULT_EVERY_NTH_FRAME),
-                                     Float64(get(t, "spectra_chi2_threshold", SPECTRA_DEFAULT_CHI2_THRESHOLD)),
-                                     get(t, "spectra_triggered_cap", SPECTRA_DEFAULT_TRIGGERED_CAP)))
+    "sampled" => t -> SampledSpectra(product_number(whole_number, t, "spectra_every_nth_frame", SPECTRA_DEFAULT_EVERY_NTH_FRAME),
+                                     product_number(real_number, t, "spectra_chi2_threshold", SPECTRA_DEFAULT_CHI2_THRESHOLD),
+                                     product_number(whole_number, t, "spectra_triggered_cap", SPECTRA_DEFAULT_TRIGGERED_CAP)))
+"""The number under `key` of the `[product]` table, checked by `whole_number` or `real_number`."""
+product_number(check, table, key, default) = check(get(table, key, default), "product.$key")
 """Product keys a spectra policy reads besides `spectra`."""
 policy_keys(::Union{NoSpectra,AllSpectra}) = ()
 policy_keys(::SampledSpectra) = SAMPLED_SPECTRA_KEYS
@@ -163,11 +165,12 @@ function product_output(table)
     spectra = choice(SPECTRA_POLICIES, get(table, "spectra", "none"), "product.spectra")(table)
     ignored = setdiff(intersect(keys(table), SAMPLED_SPECTRA_KEYS), policy_keys(spectra))
     isempty(ignored) || throw(ArgumentError("product.$(first(ignored)) applies to spectra = \"sampled\" only"))
+    capacity = subtable(table, "pixel_capacity", "product")
     return ColumnarOutput(make(codec), spectra;
-                          batch_rows=get(table, "batch_rows", COLUMNAR_DEFAULT_BATCH_ROWS),
-                          writer_tasks=get(table, "writer_tasks", COLUMNAR_DEFAULT_WRITER_TASKS),
-                          omit=map(optional_content, Tuple(get(table, "omit", COLUMNAR_DEFAULT_OMIT))),
-                          pixel_capacity=Dict{String,Int}(get(table, "pixel_capacity", Dict{String,Any}())),
+                          batch_rows=product_number(whole_number, table, "batch_rows", COLUMNAR_DEFAULT_BATCH_ROWS),
+                          writer_tasks=product_number(whole_number, table, "writer_tasks", COLUMNAR_DEFAULT_WRITER_TASKS),
+                          omit=map(optional_content, Tuple(distinct_names(get(table, "omit", COLUMNAR_DEFAULT_OMIT), "product.omit"))),
+                          pixel_capacity=Dict{String,Int}(id => whole_number(n, "product.pixel_capacity.$id") for (id, n) in capacity),
                           covariance=choice(COVARIANCE_STORAGE, get(table, "covariance", "packed"), "product.covariance"),
                           violations=choice(VIOLATION_RECORDS, get(table, "violation_soundings", false), "product.violation_soundings"))
 end

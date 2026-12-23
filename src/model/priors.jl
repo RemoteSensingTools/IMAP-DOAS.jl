@@ -207,14 +207,14 @@ function parse_value_source(table, path, directory=pwd())
     source = required(table, "source", path)
     if source == "specified"
         fields(table, ("source","value","unit"), path)
-        return Specified(required(table,"value",path); unit=prior_string(table,"unit",path))
+        return Specified(required(table,"value",path); unit=optional_text(table,"unit",path))
     elseif source == "scene_field"
         fields(table, ("source","path","unit"), path)
-        dataset = prior_string(table,"path",path)
+        dataset = optional_text(table,"path",path)
         isnothing(dataset) && throw(ArgumentError("missing $path.path"))
-        return SceneField(dataset; unit=prior_string(table,"unit",path))
+        return SceneField(dataset; unit=optional_text(table,"unit",path))
     elseif source == "physical_estimate"
-        name = prior_string(table,"provider",path)
+        name = optional_text(table,"provider",path)
         isnothing(name) && throw(ArgumentError("missing $path.provider"))
         try
             return PhysicalEstimate(parse_provider(Val(Symbol(name)),table,directory))
@@ -226,18 +226,10 @@ function parse_value_source(table, path, directory=pwd())
     throw(ArgumentError("$path.source must be specified, scene_field or physical_estimate"))
 end
 
-function prior_string(table, key, path)
-    haskey(table,key) || return nothing
-    value = table[key]
-    value isa AbstractString && !isempty(strip(value)) ||
-        throw(ArgumentError("$path.$key must be a nonempty string"))
-    return String(strip(value))
-end
-
 function parse_prior(table, path, directory=pwd())
     table isa AbstractDict || throw(ArgumentError("$path must be a table"))
     kind = required(table,"kind",path)
-    reason = prior_string(table,"reason",path)
+    reason = optional_text(table,"reason",path)
     if kind == "uninformative"
         fields(table, ("kind","initial","reason"), path)
         initial = get(table,"initial",nothing)
@@ -260,7 +252,7 @@ end
 function parse_sequence(table, path)
     table isa AbstractDict || throw(ArgumentError("$path must be a table"))
     kind = required(table,"kind",path)
-    reason = prior_string(table,"reason",path)
+    reason = optional_text(table,"reason",path)
     if kind == "independent"
         fields(table, ("kind","reason"), path)
         return Independent(; reason)

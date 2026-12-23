@@ -53,6 +53,7 @@ function gas_id(name::Union{Symbol,AbstractString})
     return isnothing(isotope) ? id : gas_id(isotope)
 end
 
+gas_id(selector) = throw(ArgumentError("a gas is a molecule name such as \"CO2\" or a table with its molecule, got $(repr(selector))"))
 function gas_id(table::AbstractDict)
     fields(table,("molecule","isotope"),"gas selection")
     molecule = required(table,"molecule","gas selection")
@@ -131,13 +132,14 @@ function spectroscopy_config(tables, directory)
             continue
         end
         kind = choice(formats, source, "$path.source")
-        file = normpath(joinpath(directory, required(table, "file", path)))
+        file = normpath(joinpath(directory, required_text(table, "file", path)))
         if kind === HitranLines
-            edition = String(required(table, "edition", path))
-            providers[species] = HitranLines(file, edition)
+            providers[species] = HitranLines(file, required_text(table, "edition", path))
         else
             haskey(table, "edition") && throw(ArgumentError("$path.edition requires hitran"))
-            providers[species] = kind === AbscoTable ? AbscoTable(file;wavenumber_ranges_cm1=get(table,"wavenumber_ranges_cm1",())) : kind(file)
+            ranges = collect(get(table,"wavenumber_ranges_cm1",()))
+            providers[species] = kind === AbscoTable ?
+                AbscoTable(file;wavenumber_ranges_cm1=[interval(range,"$path.wavenumber_ranges_cm1") for range in ranges]) : kind(file)
         end
     end
     return providers

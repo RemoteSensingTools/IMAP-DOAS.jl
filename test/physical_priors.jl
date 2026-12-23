@@ -101,9 +101,9 @@ end
     @test IMAPDOAS.native_gas_setting(default_oxygen) == 0.2095
 
     # An existing Dict{String,Float64} remains valid in the programmatic constructor.
-    input = IMAPDOAS.OCOInput("a","b",nothing,nothing,0.001,Dict{String,UnitRange{Int}}(),Dict("CO2"=>scalar))
+    input = IMAPDOAS.OCOInput(;l1b="a",met="b",gas_vmr=Dict("CO2"=>scalar))
     @test input.gas_vmr["CO2"] == scalar
-    input32 = IMAPDOAS.OCOInput("a","b",nothing,nothing,0.001,Dict{String,UnitRange{Int}}(),Dict("CO2"=>Float32(scalar)))
+    input32 = IMAPDOAS.OCOInput(;l1b="a",met="b",gas_vmr=Dict("CO2"=>Float32(scalar)))
     @test input32.gas_vmr["CO2"] === Float64(Float32(scalar))
     sources = IMAPDOAS.native_fixed_inputs(input.gas_vmr)
     serialized = TOML.parse(sprint(io -> TOML.print(io,sources)))

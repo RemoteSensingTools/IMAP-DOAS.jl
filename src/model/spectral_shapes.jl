@@ -62,7 +62,8 @@ function parse_shape(spec,path)
     kind = required(spec,"kind",path)
     kind=="flat" && length(spec)==1 && return FlatShape()
     kind=="tabulated" || throw(ArgumentError("$path requires flat or tabulated shape"))
-    return TabulatedShape(required(spec,"wavelength_nm",path),required(spec,"values",path))
+    samples(key) = real_numbers(required(spec,key,path),"$path.$key")
+    return TabulatedShape(samples("wavelength_nm"),samples("values"))
 end
 
 function parse_detector_offsets(entries,path)
