@@ -30,6 +30,24 @@ writes CDF-5 and keeps the prior trace. An unsupported combination fails when
 the run file is read: CDF-5 has no compression, netCDF-4 cannot store Blosc
 codecs, and the zstd filter is used only if netCDF-C has the HDF5 plugin.
 
+## Exit status of a run
+
+`bin/imap-doas run FILE.toml` prints the path of the product on standard output and the number of
+soundings, of soundings with a fit and of soundings with an accepted fit on standard error. A batch job can read
+the outcome from the exit status:
+
+| Exit status | Meaning |
+|---|---|
+| 0 | The product is written and holds at least one accepted fit. Rejected soundings are normal. |
+| 1 | Error. After a schema violation (see below) the product is kept, after any other error there is none. |
+| 2 | The product is written, but no fit in it was accepted. `status` and `<group>__status` say why. |
+
+An error in the input, such as a wrong key or a missing file, prints its message only. To see where such an error arose,
+call `IMAPDOAS.main(["run", "FILE.toml"])` in Julia. Any other error prints its stack trace.
+
+`product_qa` answers another question: `passed` says that every value fits its declared variable. A product
+without a single accepted fit can pass.
+
 ## Products of earlier versions
 
 Earlier versions wrote a per-sounding HDF5 product (`format = "hdf5_soundings"`);

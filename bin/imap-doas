@@ -1,17 +1,28 @@
 #!/usr/bin/env julia
 using IMAPDOAS
+using TOML: parsefile
 
-if length(ARGS)==2 && first(ARGS) in ("validate","run")
-    using TOML: parsefile
-    path = last(ARGS)
-    if haskey(parsefile(path),"run_version")
-        config = read_run(path)
-        if config.backend isa NVIDIA
-            using CUDA
-        end
-        if config.scene isa IMAPDOAS.OCOInput || any(w->w.instrument isa IMAPDOAS.MeasuredResponse,config.recipe.windows)
-            using InstrumentOperator
-        end
+"""Call `f`. An error in the input prints its message and exits with status 1; others keep their stack trace."""
+function report_input_errors(f)
+    try
+        return f()
+    catch err
+        message = IMAPDOAS.input_error_message(err)
+        isnothing(message) && rethrow()
+        println(stderr,"imap-doas: ",message)
+        exit(1)
     end
 end
-IMAPDOAS.main(ARGS)
+
+# Load the packages that the backend and the input of a run need, before `main` starts it.
+report_input_errors() do
+    length(ARGS)==2 && first(ARGS) in ("validate","run") || return
+    path = last(ARGS)
+    isfile(path) && haskey(parsefile(path),"run_version") || return
+    config = read_run(path)
+    config.backend isa NVIDIA && @eval using CUDA
+    if config.scene isa IMAPDOAS.OCOInput || any(w->w.instrument isa IMAPDOAS.MeasuredResponse,config.recipe.windows)
+        @eval using InstrumentOperator
+    end
+end
+exit(report_input_errors(() -> IMAPDOAS.main(ARGS)))

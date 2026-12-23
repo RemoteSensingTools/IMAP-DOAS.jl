@@ -136,7 +136,6 @@ include("io/sequence_checkpoint.jl")
 include("io/continuum.jl")
 include("io/run_metadata.jl")
 include("io/run.jl")
-include("io/cli.jl")
 include("io/writers/description.jl")
 include("io/writers/columns.jl")
 include("io/writers/extraction.jl")
@@ -146,6 +145,7 @@ include("io/writers/output_files.jl")
 include("io/writers/products.jl")
 include("io/writers/readers.jl")
 include("io/writers/catalog.jl")
+include("io/cli.jl")
 
 # Evaluate during precompilation or an uncached module load. A run then records
 # the loaded code's source snapshot, even if the checkout is edited afterward.

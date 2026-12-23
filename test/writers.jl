@@ -265,6 +265,17 @@ end
             @test read(path, String) == "new" && hidden() == [".one-writer.nc.partial-1-1"]
         end
 
+        @testset "exit status of a run" begin
+            # Pinned bug: a run in which every fit failed ended like any other run.
+            _, masked = writer_scene(dir; name="masked.h5", noise=NaN)
+            for (name, file, status) in (("fitted", scene, 0), ("unfitted", masked, IM.NO_ACCEPTED_FIT_STATUS))
+                toml = joinpath(dir, "$name.toml")
+                write(toml, "run_version=1\nrecipe=\"$(basename(science))\"\nscene=\"$(basename(file))\"\noutput=\"$name.nc\"\n")
+                @test redirect_stdio(() -> main(["run", toml]); stdout=devnull, stderr=devnull) == status
+                @test isfile(joinpath(dir, "$name.nc"))
+            end
+        end
+
         @testset "odd names" begin
             # Dots and '+' in recipe IDs are kept; the separator is rejected.
             @test IM.check_id("o2.a+b", "window ID") == "o2.a+b"
