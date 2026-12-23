@@ -238,6 +238,8 @@ const NATIVE_WATER_INPUT = FixedInput(PhysicalEstimate(OCOMeteorology()))
 const NATIVE_OXYGEN_INPUT = FixedInput(PhysicalEstimate(DefaultDryOxygen()))
 archived_oco_water_origin(humidity_field) = "oco_atmosphere:oco_v42_4:$humidity_field"
 const NativeGasInput = Union{Float64,FixedInput}
+"""Gases a native run supplies without an `oco.gas_vmr` entry (`native_gas_input`)."""
+const NATIVE_DEFAULT_GASES = ("O2","H2O")
 
 native_gas_binding(value::Float64) = FixedInput(Specified(value))
 native_gas_binding(value::FixedInput) = value

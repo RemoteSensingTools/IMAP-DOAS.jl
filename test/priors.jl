@@ -70,6 +70,8 @@ end
     @test s.legacy_prior && s.mean == 1.0 && s.sigma == Inf
     @test s.prior isa Uninformative && s.sequence isa PreviousAccepted
     @test s.walk_sigma == 0.2 && s.accept_chi2 == 5.0
+    # Without a walk nothing would read `accept_chi2`.
+    @test_throws "states.target.accept_chi2 decides which fits a walking prior" recipe_for(merge(shift,Dict("mean"=>1.0,"sigma"=>1.0,"accept_chi2"=>5.0)))
     old = State{Shift}("target",Shift(),"","pm",(0.0,Inf),1.0,Inf,-10.0,10.0,0.05,0.2,5.0)
     @test old.mean == s.mean && old.sigma == s.sigma && old.walk_sigma == s.walk_sigma
     p = scene_prior(legacy,samples)

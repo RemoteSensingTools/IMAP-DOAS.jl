@@ -200,6 +200,8 @@ function write_retrieval(r::Run,cache_instrument_response::Bool; measure=unmeasu
                     end
                 end
                 merge!(late_attributes,detector_convolution_counts(r.backend,tally))
+                fires = matched_fires(r.fire_sounding_ids,ids)
+                isempty(r.fire_sounding_ids) || (late_attributes["fire_sounding_ids_matched"] = fires)
             finally
                 @lock responses empty!(responses[])
             end

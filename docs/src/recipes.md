@@ -29,7 +29,7 @@ sigma = 0.05
 | Field | Choices and defaults |
 |---|---|
 | `range_nm` or `range_cm1` | Supply one increasing, positive interval in vacuum nm or cm⁻¹. Scene wavelength axes always increase in nm. |
-| `reference_nm` | Continuum and emission reference wavelength. Defaults to the wavelength midpoint, including for a wavenumber interval. |
+| `reference_nm` | Continuum and emission reference wavelength. Defaults to the wavelength midpoint, including for a wavenumber interval. It may lie up to 10 nm outside the window, or anywhere a tabulated `sif_shape` covers. |
 | `continuum_degree` | Nonnegative polynomial degree. Defaults to `0`, a constant. |
 | `continuum` | `"pre_ils"` (default) evaluates the continuum before the instrument response. `"post_ils"` evaluates it at detector wavelengths. |
 | `emission` | `"none"` (default), `"apparent"` for an additive radiance at the sensor, or `"surface"` for emission attenuated on the viewing leg. Normalize supplied SIF shapes at `reference_nm`. |
@@ -83,7 +83,7 @@ Reference the same state ID from several windows to fit it jointly with one prio
 
 For a detector squeeze, declare a state with `kind = "wavelength_calibration"` and `order = 1`. Orders 2 and higher add nonlinear terms on the normalized nominal wavelength coordinate. List each term in the window's `states` and give it finite `lower` and `upper` bounds in pm. A window accepts each order once. Use `kind = "shift"` for the constant term and give it finite bounds when fitting higher orders. The [retrieval model](retrieval.md#Detector-calibration-and-Doppler) gives the pivot and the order of the Doppler transforms.
 
-Set a finite `walk_sigma` in pm on a shift state to carry its prior between consecutive frames of the same footprint. The next prior uses the accepted posterior shift and adds `walk_sigma^2` to its variance. To carry forward, a fit must converge and its reduced chi-square must be at most `accept_chi2`. With two finite solver bounds, the fitted shift must lie strictly inside the central 95% of the effective interval. With an unbounded side, the shift must be strictly inside any finite bound. Both walk settings default to `inf`. Frame gaps and rejected fits reset the prior. For native OCO, specify finite shift bounds to define the spectral padding.
+Set a finite `walk_sigma` in pm on a shift state to carry its prior between consecutive frames of the same footprint. The next prior uses the accepted posterior shift and adds `walk_sigma^2` to its variance. To carry forward, a fit must converge and its reduced chi-square must be at most `accept_chi2`. With two finite solver bounds, the fitted shift must lie strictly inside the central 95% of the effective interval. With an unbounded side, the shift must be strictly inside any finite bound. Both walk settings default to `inf`. `accept_chi2` without `walk_sigma` is an error, because only the walk reads it. Frame gaps and rejected fits reset the prior. For native OCO, specify finite shift bounds to define the spectral padding.
 
 When an accepted fit initializes other states in the window, a whole-column H₂O log scale (`pressure_hpa = [0, inf]`) is re-expressed at the new sounding's slant-column anchor. A pressure-subcolumn H₂O state carries its previous log-scale coordinate directly. In both cases the H₂O statistical prior comes from the current sounding. Windows that share a whole-column H₂O state and the same walking shift must agree on one positive slant-column anchor per sounding.
 
@@ -201,6 +201,7 @@ measured instrument response, telluric Doppler factor and fitted wavelength
 calibration of each sounding. It selects the first covering window with enough
 usable channels in fit-group order. The standard 771 nm SIF window covers the
 line. The diagnostic leaves the SIF fit and external fire label intact.
+A run whose windows do not contain the line is an error.
 
 The screen fits a signed apparent line area and a local linear baseline
 using the supplied detector noise. The area uncertainty increases when the
@@ -268,6 +269,8 @@ Place exact integer L1B sounding IDs from an external fire classification in the
 [fire]
 sounding_ids = [2020090720562104]
 ```
+
+One list can serve many orbits. The product counts the run's soundings on the list in `fire_sounding_ids_matched`, and a run that contains none of them gives a warning.
 
 The OCO example `examples/oco2/potassium_detection.toml` also screens spectra independently of the catalog. Add a `potassium_width` state to the window's `states` list and configure the search in pm. The nonlinear state fits the intrinsic Lorentz half-width. The Gaussian half-width is fixed in the potassium table. The detection keys default to the `[detection]` table and the shared `lorentz_hwhm_pm` of `src/parameters/potassium.toml`, the values shown below.
 

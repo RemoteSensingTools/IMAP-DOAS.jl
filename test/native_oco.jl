@@ -924,6 +924,10 @@ end
         run.scene.pixel_ranges["b"] = 1:2
         @test_throws "pixel_ranges names a window outside this model: b" I.Run(run.recipe;scene=run.scene,output=run.output)
         delete!(run.scene.pixel_ranges,"b")
+        # A misspelled gas ("02" for O2) would leave the default mole fraction in use.
+        run.scene.gas_vmr["02"] = 0.2
+        @test_throws "oco.gas_vmr names 02, which this model does not use" I.Run(run.recipe;scene=run.scene,output=run.output)
+        delete!(run.scene.gas_vmr,"02")
         scenes = prepare(run)
         # A recipe prepares native input without a run file, with the options and defaults of a run.
         @test all(same_bits.(prepare(run.recipe,run.scene;run.fire_sounding_ids),scenes))

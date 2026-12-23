@@ -40,8 +40,11 @@ function parse_state(id, table, directory=pwd())
             throw(ArgumentError("$path cannot combine sequence with legacy walk_sigma or accept_chi2"))
         parse_sequence(table["sequence"],"$path.sequence")
     else
-        walk_sigma = Float64(get(table,"walk_sigma",Inf))
-        accept_chi2 = Float64(get(table,"accept_chi2",Inf))
+        haskey(table,"accept_chi2") && !haskey(table,"walk_sigma") &&
+            throw(ArgumentError("$path.accept_chi2 decides which fits a walking prior continues from, so it needs " *
+                                "$path.walk_sigma; the fits a product accepts follow solver.acceptance"))
+        walk_sigma = real_number(get(table,"walk_sigma",Inf),"$path.walk_sigma")
+        accept_chi2 = real_number(get(table,"accept_chi2",Inf),"$path.accept_chi2")
         walk_sigma > 0 && accept_chi2 > 0 || throw(ArgumentError("invalid $path.walk_sigma or accept_chi2"))
         isinf(walk_sigma) ? Independent(accept_chi2,nothing) : PreviousAccepted(walk_sigma,accept_chi2)
     end

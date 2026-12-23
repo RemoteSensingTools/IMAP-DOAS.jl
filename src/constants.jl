@@ -129,6 +129,14 @@ a fill-value guard; physical Sun–target velocities are below about 1 km/s.
 """
 const MAX_SOLAR_RELATIVE_VELOCITY_M_S = 3.5e4
 """
+Farthest a window's reporting wavelength `reference_nm` may lie outside its
+`range_nm` (nm). The archived OCO windows report SIF at 757 and 771 nm from
+1.3 nm outside. The photon-to-energy factor of SIF changes by 0.13 % per nm
+there; a wavelength farther away is a mistyped one, or needs a tabulated SIF
+shape that covers it.
+"""
+const MAX_REFERENCE_DISTANCE_NM = 10.0
+"""
 Divisor of the detector-polynomial coordinate per order: the archived OCO
 continuum polynomial in pixel offset `x` uses `x·(x/1000)ⁿ⁻¹` for order `n`.
 """

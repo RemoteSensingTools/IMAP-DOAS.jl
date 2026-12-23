@@ -160,7 +160,7 @@ function oco_input(table, directory, recipe)
                    "excluded_detector_pixels"), "oco")
     path(key) = normpath(joinpath(directory,required(table,key,"oco")))
     step = checked_grid_spacing(get(table,"grid_step_nm",0.002),"oco.grid_step_nm")
-    # Window names are checked against the recipe by `check_input_windows`.
+    # Window and gas names are checked against the recipe by `check_input_names`.
     steps = window_table(table,"window_grid_step_nm")
     window_steps = Dict{String,Float64}(k => checked_grid_spacing(v,"oco.window_grid_step_nm.$k") for (k,v) in steps)
     ranges = Dict{String,UnitRange{Int}}()
@@ -187,7 +187,7 @@ function oco_input(table, directory, recipe)
     input = OCOInput(path("l1b"),path("met"),native_indices(table,"frames"),footprints,
                      step,ranges,vmr,pixels,map_path,map_hash,quality,geometry,atmosphere,get(table,"workers",nothing),window_steps,continue_from,
                      excluded_detector_pixels(get(table,"excluded_detector_pixels",Dict{String,Any}())))
-    return check_input_windows(recipe,input)
+    return check_input_names(recipe,input)
 end
 
 function window_table(table,key)
@@ -197,21 +197,28 @@ function window_table(table,key)
 end
 
 """
-    check_input_windows(model, input)
+    check_input_names(model, input)
 
-The one model-dependent check of an input's window names, called by run files
-and by every `Run` constructor: every window named by a native OCO input's
-`pixel_ranges`, detector pixel map and `window_grid_step_nm` belongs to
-`model`. Scene files carry their own windows. Returns `input`.
+The one model-dependent check of an input's names, called by run files and by
+every `Run` constructor: every window named by a native OCO input's
+`pixel_ranges`, detector pixel map and `window_grid_step_nm`, and every gas of
+its `gas_vmr`, belongs to `model`. Scene files carry their own windows. Returns
+`input`.
 """
-check_input_windows(model,input) = input
-function check_input_windows(model,input::OCOInput)
+check_input_names(model,input) = input
+function check_input_names(model,input::OCOInput)
     windows = [w.id for w in model.windows]
     for (key,named) in (("pixel_ranges",keys(input.pixel_ranges)),("detector_pixel_map",keys(input.detector_pixels)),
                         ("window_grid_step_nm",keys(input.window_grid_step_nm)))
         unknown = sort!(collect(setdiff(named,windows)))
         isempty(unknown) || throw(ArgumentError("oco.$key names a window outside this model: $(join(unknown,", "))"))
     end
+    # O₂ and H₂O have defaults, so a misspelled entry would silently leave the default in use.
+    gases = union(recipe_gases(model),NATIVE_DEFAULT_GASES)
+    parents = [gas_id(isotope_for_id(gas).gas) for gas in gases if !isnothing(isotope_for_id(gas))]
+    unknown = sort!(collect(setdiff(keys(input.gas_vmr),gases,parents)))
+    isempty(unknown) || throw(ArgumentError("oco.gas_vmr names $(join(unknown,", ")), which this model does not use; " *
+                                            "its gases are $(join(sort!(union(gases,parents)),", "))"))
     return input
 end
 
