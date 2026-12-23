@@ -384,7 +384,9 @@ declared_fill(::Type{T}, ::Nothing) where {T} = default_fill(T)
 Compress every chunk of an uncompressed Zarr store with `codec`, in parallel over chunk files. The
 post-pass alternative to compressing while writing. The compressed store is written beside `path` and
 takes its place when it is complete, so the disk needs room for it. After a failure the store at
-`path` is unchanged.
+`path` is unchanged. A process killed at the moment of the exchange can leave nothing at `path`:
+rename `<path>$(ZARR_PARTIAL_SUFFIX)<pid>` (compressed) or `<path>$(ZARR_REPLACED_SUFFIX)<pid>`
+(the original) back to `path`; both are complete then.
 """
 function recompress(path::AbstractString, codec::Codec; tasks::Integer=Threads.nthreads())
     check_format(ZarrStore(codec))

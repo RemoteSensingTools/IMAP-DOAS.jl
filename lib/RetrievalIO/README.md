@@ -243,6 +243,9 @@ beside the old one, needs disk space for it, and then swaps the two.
     written after the data chunks of their rows, so `row_written = 1`
     implies the data; rows of incomplete chunks are lost and read as fill.
     There is no Zarr `reopen`.
+  * `recompress` killed between its two renames leaves no store at its path.
+    Both copies are complete then: rename `<path>.partial-<pid>` (compressed)
+    or `<path>.replaced-<pid>` (the original) back to `<path>`.
   * netCDF-4/HDF5 makes no such promise: an HDF5 file not closed may be
     unreadable.
 
