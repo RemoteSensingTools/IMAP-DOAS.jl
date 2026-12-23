@@ -984,6 +984,11 @@ end
         config["oco"]["detector_pixel_map"] = selection
         writetoml(run_path,config)
         @test read_run(run_path).scene.detector_pixels == run.scene.detector_pixels
+        # `validate` refuses what `run_retrieval` refuses: spectra need a fixed number of detector pixels.
+        config["output"] = "validated.nc"
+        delete!(config["oco"],"detector_pixel_map")
+        writetoml(run_path,config)
+        @test_throws "declared pixel capacity for window a" I.validate(read_run(run_path))
         config["oco"]["detector_pixel_map"] = basename(mapfile)
         writetoml(run_path,config)
         entry["range_nm"] = [758.,759.]

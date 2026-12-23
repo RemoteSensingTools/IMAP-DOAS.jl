@@ -127,6 +127,8 @@ scene = "scene.h5"
 output = "result.nc"
 ```
 
+`imap-doas validate run.toml` checks what `run` would refuse, without fitting or writing: the keys, the input files, an output that already exists, the declared product and the preparation of every selected sounding.
+
 For native OCO, use `[oco]` in place of `scene`. The recipe needs reflected-sun windows within the available detector bands, a Toon, tabulated or solar spline source, and file-backed spectroscopy for every fitted or fixed gas.
 
 ```toml
