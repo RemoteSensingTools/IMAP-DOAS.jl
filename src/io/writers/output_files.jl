@@ -44,7 +44,7 @@ directory.
 """
 function check_output(path::AbstractString; companion=nothing)
     check_new(isnothing(companion) ? (path,) : (companion(path), path))
-    directory = dirname(path)
+    directory = dirname(abspath(path))
     parent = directory
     while !ispath(parent)
         parent = dirname(parent)

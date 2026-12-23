@@ -92,14 +92,16 @@ detector_weights(R::CachedNativeResponse) = R.matrix
 
 Require the table `name` on the rest wavelengths `table_nm` to cover the
 window's detectors with their instrument response. Beyond a table's ends the
-spectrum is held at the end value. One node spacing of the table is allowed,
-as for a table on the instrument grid under a Doppler shift; farther out no
+spectrum is held at the end value. One node spacing, of the table or of the
+instrument grid, whichever is smaller, is allowed, as for a table on the
+instrument grid under a Doppler shift; farther out no
 detector may have more than `MAX_HELD_RESPONSE` of its response. `R` is the
 response (detector × `wavelength_nm`), at the nominal detector wavelengths and
 the Doppler factors `doppler` of the soundings.
 """
 function check_response_coverage(table_nm::AbstractVector,R,wavelength_nm::AbstractVector,doppler,name,w)
-    first_step, last_step = table_nm[begin+1]-table_nm[begin], table_nm[end]-table_nm[end-1]
+    first_step = min(table_nm[begin+1]-table_nm[begin],wavelength_nm[begin+1]-wavelength_nm[begin])
+    last_step = min(table_nm[end]-table_nm[end-1],wavelength_nm[end]-wavelength_nm[end-1])
     lower, upper = (table_nm[begin]-first_step)*maximum(doppler), (table_nm[end]+last_step)*minimum(doppler)
     below = searchsortedfirst(wavelength_nm,lower)-1
     above = searchsortedlast(wavelength_nm,upper)+1

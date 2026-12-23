@@ -86,9 +86,12 @@ function sample_scenes(orbit,l1b,input,stride)
     return sort!(selected;by=x -> (x.frame,x.fp))
 end
 
-function prepared(model,optics,scene,source)
-    IMAP.read_sounding(Dict("windows/$(only(model.windows).id)"=>optics),model,Float64,
-                       scene.frame,scene.fp,source;sounding_id=scene.id)
+# A recipe with its solar spectrum and window states, prepared once for all scenes.
+study_model(recipe) = (; recipe, sources=IMAP.prepare_sources(recipe,Dict(),IMAP.CPU()))
+
+function prepared((; recipe,sources),optics,scene)
+    IMAP.read_sounding(Dict("windows/$(only(recipe.windows).id)"=>optics),recipe,Float64,
+                       scene.frame,scene.fp,sources;sounding_id=scene.id)
 end
 
 function with_radiance(scene,y)
@@ -99,7 +102,7 @@ end
 
 function fit_response(model,data,y=nothing;reference_continuum=nothing)
     fitted_data = isnothing(y) ? data : with_radiance(data,y)
-    fit = only(only(IMAP.retrieve(model,fitted_data)).fits)
+    fit = only(only(IMAP.retrieve(model.recipe,fitted_data)).fits)
     w = only(only(data.groups))
     name = w.window.id
     sif_index = only(findall(==("$name.sif"),fit.names))
@@ -136,9 +139,10 @@ function write_fit(io,label,scene,name,policy,experiment,injected,n,total,fit)
                      sif,sigma,dofs,oxygen,rms),','))
 end
 
-function score_window(io,label,scene,input,band,detector,model,truth,fixed,source,absorption)
-    name = only(truth.windows).id
-    optics = OCO.native_window(truth,input,only(truth.windows),detector,band,scene.atmosphere,scene.geometry)
+function score_window(io,label,scene,input,band,detector,model,truth,fixed,absorption)
+    window = only(truth.recipe.windows)
+    name = window.id
+    optics = OCO.native_window(truth.recipe,input,window,detector,band,scene.atmosphere,scene.geometry)
     for policy in ("strict","flag2_experiment")
         if policy=="flag2_experiment"
             startswith(label,"oco2") && name in ("extended","tail") || continue
@@ -153,16 +157,16 @@ function score_window(io,label,scene,input,band,detector,model,truth,fixed,sourc
             key = "optical_depth/$gas"
             get!(optics,key) do
                 IMAP.depth_from(lut,optics,gas,optics["absorption_wavelength_nm"],optics["pressure_hpa"];
-                                model.absco_interpolation)
+                                model.recipe.absco_interpolation)
             end
         end
-        data = prepared(model,optics,scene,source)
+        data = prepared(model,optics,scene)
         real = fit_response(model,data)
         write_fit(io,label,scene,name,policy,"measured",NaN,n,total,real)
-        truth_data = prepared(truth,optics,scene,source)
-        fixed_data = prepared(fixed,optics,scene,source)
-        window = only(only(truth_data.groups))
-        continuum = median(window.y[isfinite.(window.noise)])
+        truth_data = prepared(truth,optics,scene)
+        fixed_data = prepared(fixed,optics,scene)
+        spectrum = only(only(truth_data.groups))
+        continuum = median(spectrum.y[isfinite.(spectrum.noise)])
         isfinite(continuum) && continuum>0 || throw(ArgumentError("invalid native continuum in controlled simulation"))
         for spec in SCENARIOS
             # Nonlinear coordinates follow the explicitly listed window states.
@@ -195,10 +199,8 @@ function run_study(args)
                       for (gas,path) in pairs(files))
     provenance = Dict{String,Any}(name=>Dict("path"=>path,"sha256"=>file_digest(path))
                                 for (name,path) in pairs(merge(files,Dict("solar"=>solar))))
-    definitions = Dict(window.id=>(recipe(window,solar,files,["O2"]),recipe(window,solar,files,["O2","H2O"]),
-                                    recipe(window,solar,files,String[]))
+    definitions = Dict(window.id=>map(gases -> study_model(recipe(window,solar,files,gases)),(["O2"],["O2","H2O"],String[]))
                        for window in WINDOWS)
-    source = IMAP.prepare_sources(first(first(values(definitions))),Dict(),IMAP.CPU())
     open(output,"w") do io
         println(io,"instrument,sounding_id,subset_frame,footprint,surface,water_kg_m2,airmass,window,mask,experiment,injected_pp,good_pixels,native_pixels,status,sif_pp,sigma_pp,sif_dofs,o2_scale,rms_sigma")
         for (label,l1b,met,step) in pairs_input
@@ -209,7 +211,7 @@ function run_study(args)
             OCO.with_oco(oco_input(l1b,met)) do orbit
                 maps = fixed_maps(orbit)
                 input = oco_input(l1b,met,maps)
-                detectors = Dict((id,fp)=>OCO.native_detector(only(definitions[id][1].windows),input,
+                detectors = Dict((id,fp)=>OCO.native_detector(only(first(definitions[id]).recipe.windows),input,
                     k-> OCO.native_calibration(orbit,k,fp),(1,),fp,Float64) for (id,by_fp) in maps for fp in keys(by_fp))
                 map_table = Dict(id=>Dict(string(fp)=>[first(p),last(p)] for (fp,p) in by_fp) for (id,by_fp) in maps)
                 open(file->TOML.print(file,map_table;sorted=true),joinpath(work,"$label-pixels.toml"),"w")
@@ -225,7 +227,7 @@ function run_study(args)
                     end
                     for window in WINDOWS
                         model,truth,fixed = definitions[window.id]
-                        score_window(io,label,scene,input,band,detectors[(window.id,scene.fp)],model,truth,fixed,source,absorption)
+                        score_window(io,label,scene,input,band,detectors[(window.id,scene.fp)],model,truth,fixed,absorption)
                     end
                 end
             end
