@@ -42,9 +42,11 @@ function check_effective_surface_emission(backend; precision=Float64)
         @test simulate(scene,[continuum,sif,area],[p,true_width,receding]) ≈ expected atol=(precision === Float32 ? 4e-6 : 2e-8)
         fit = only(only(retrieve(recipe,scene;backend)).fits)
         @test fit.status === :converged
-        @test fit.state[1:3] ≈ [continuum,sif,area] atol=2e-5
+        # Below 0.1 % of the K I area and, for the velocity, below the second-order Doppler term v²/c = 0.017 m/s.
+        area_tolerance, velocity_tolerance = precision === Float32 ? (1e-5,0.1) : (1e-6,0.005)
+        @test fit.state[1:3] ≈ [continuum,sif,area] atol=area_tolerance
         @test fit.state[4:5] ≈ [p,true_width] atol=0.05
-        @test fit.state[6] ≈ receding atol=1.0
+        @test fit.state[6] ≈ receding atol=velocity_tolerance
     end
 end
 

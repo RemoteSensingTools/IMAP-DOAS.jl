@@ -391,7 +391,7 @@ end
             recipe = Recipe(config; directory=dirname(run.recipe_path))
             r = scenario_product(recipe, run.scene, joinpath(dir, "ratios"); spectra=NoSpectra())
             value = RetrievalIO.read_variable(RetrievalIO.CDF5(), r.path, "column_ratios__reference__value")
-            @test only(value) ≈ 1.04 atol = 0.01
+            @test only(value) ≈ 1.04 atol = 1e-6         # as the noise-free fit of the same scene in model.jl
         end
     end
 end

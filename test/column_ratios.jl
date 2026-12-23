@@ -95,7 +95,7 @@ end
         format = IMAPDOAS.RetrievalIO.CDF5()
         outfile = run_retrieval(Run(model;scene=run.scene,output=joinpath(dir,"out.nc")))
         r(field) = only(IMAPDOAS.RetrievalIO.read_variable(format,outfile,"column_ratios__reference__"*field))
-        @test r("value") ≈ 1.04 atol=0.01
+        @test r("value") ≈ 1.04 atol=1e-6            # as the noise-free fit of the same scene in model.jl
         @test IMAPDOAS.RATIO_STATUS_MEANINGS[r("status")+1] == "ok"
         @test r("sigma") > 0
         check_run_continuum(format,outfile)

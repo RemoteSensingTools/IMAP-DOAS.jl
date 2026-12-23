@@ -128,7 +128,7 @@ function check_scene(scene,h,m,metids)
     edges = vcat(max(0.,1.5*pressure[1]-pressure[2]/2), (pressure[2:end] .+ pressure[1:end-1])./2, psurf)
     expected_dry = independent_dry_columns(edges,m[metkey("Meteorology/temperature_profile_met")][:,metfp,mt],q,
         h["SoundingGeometry/sounding_latitude"][fp,t],h["SoundingGeometry/sounding_altitude"][fp,t])
-    @test w.dry_air_column_molec_cm2 ≈ expected_dry rtol=5e-5
+    @test w.dry_air_column_molec_cm2 ≈ expected_dry rtol=5e-5    # the two gravity formulas differ by 1.5e-5
     p = 780:833
     @test w.pixel == p
     coef = Float64.(h["InstrumentHeader/dispersion_coef_samp"][:,fp,1])
