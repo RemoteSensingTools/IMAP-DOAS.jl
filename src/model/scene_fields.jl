@@ -2,6 +2,7 @@
 # `quantity`, `optional`), so preparation reads every input the same way.
 
 function sample(g::Union{Group,File},key)
+    haskey(g,key) || throw(ArgumentError("$(HDF5.name(g)) has no dataset $key"))
     node = g[key]
     try
         node isa Dataset || throw(ArgumentError("$key must be a dataset"))
@@ -10,7 +11,7 @@ function sample(g::Union{Group,File},key)
         close(node)
     end
 end
-sample(g::AbstractDict,key) = g[key]
+sample(g::AbstractDict,key) = get(() -> throw(ArgumentError("the scene window has no dataset $key")),g,key)
 sample(g,key::Symbol) = sample(g,String(key))
 sample(g::AbstractDict,key::Symbol) = sample(g,String(key))
 sample(g::Union{Group,File},key::Symbol) = sample(g,String(key))

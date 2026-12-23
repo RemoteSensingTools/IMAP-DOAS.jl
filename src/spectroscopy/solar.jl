@@ -143,8 +143,8 @@ function solar_config(table, directory)
         fields(table, ("source", "file"), "solar")
         return source == "solar_spline" ? SolarSplineBands(path) : TabulatedSolar(path)
     end
-    disk_fraction = Float64(get(table, "disk_fraction", 1))
-    margin = Float64(get(table, "line_margin_cm1", Inf))
+    disk_fraction = real_number(get(table,"disk_fraction",1),"solar.disk_fraction")
+    margin = real_number(get(table,"line_margin_cm1",Inf),"solar.line_margin_cm1")
     return ToonSolar(path, disk_fraction, margin)
 end
 

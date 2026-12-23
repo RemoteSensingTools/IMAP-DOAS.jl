@@ -10,11 +10,12 @@ function prepare(recipe::Recipe,path::AbstractString; precision=Float64, backend
         read_sounding(node,recipe,precision,Int(quantity(node,"frame",0)),Int(quantity(node,"footprint",0)),
                       sources;sounding_id=id,is_fire=flagged)
     end
+    isfile(path) || throw(ArgumentError("the scene file $path does not exist"))
     h5open(path,"r") do f
         if haskey(f,"soundings")
             scenes = with_subgroup(f,"soundings") do soundings
                 map(sort!(collect(keys(soundings)))) do key
-                    with_subgroup(from_node,soundings,key)
+                    reading_file(() -> with_subgroup(from_node,soundings,key),"$path, sounding $key")
                 end
             end
             if any(s -> s.sequence isa PreviousAccepted,recipe.states)
@@ -22,7 +23,7 @@ function prepare(recipe::Recipe,path::AbstractString; precision=Float64, backend
             end
             return scenes
         end
-        [from_node(f)]
+        [reading_file(() -> from_node(f),path)]
     end
 end
 

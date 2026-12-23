@@ -73,6 +73,6 @@ using Test, IMAPDOAS, HDF5, LinearAlgebra
         h5open(scene,"r+") do f
             f["soundings/1/is_fire"] = 2
         end
-        @test_throws "is_fire must be 0 or 1" prepare(run)
+        @test_throws "observations.h5, sounding 1: sounding is_fire must be 0 or 1" prepare(run)
     end
 end

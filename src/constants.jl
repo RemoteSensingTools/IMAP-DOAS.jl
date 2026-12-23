@@ -181,6 +181,11 @@ the Met surface pressure.
 """
 const DEFAULT_MAXIMUM_PRESSURE_FACTOR = 1.3
 
+## Error messages
+
+"""Valid names an error message lists for an unknown one, closest first."""
+const SUGGESTED_NAMES = 3
+
 ## Numerical tolerances
 
 """Rounding allowance, in units of eps of the support bounds, of `check_spectral_support`."""

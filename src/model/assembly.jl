@@ -101,7 +101,9 @@ function assemble_model(windows,states,algorithm,providers,solar,detection,snaps
                 throw(ArgumentError("detection template half-widths must fall within the width state bounds"))
         end
     end
-    issubset(keys(providers),species) || throw(ArgumentError("spectroscopy contains an unused species"))
+    unused = sort!(collect(setdiff(keys(providers),species)))
+    isempty(unused) || throw(ArgumentError("spectroscopy contains an unused species, $(join(unused,", ")); the gases of the " *
+                                           "recipe are $(join(sort!(collect(species)),", "))"))
     for (id,provider) in providers
         check_spectroscopy_provider(id,provider)
     end

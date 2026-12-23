@@ -192,26 +192,39 @@ function check_input_windows(model,input::OCOInput)
     return input
 end
 
-"""Read a run file. Paths are relative to the TOML containing the path."""
+const RUN_KEYS = ("run_version", "recipe", "scene", "oco", "output", "backend", "precision", "fire", "layer_optics",
+                  "sounding_batch_size", "float32_table_nodes", "product", "detect_potassium_emission", "potassium_quick")
+
+"""Read a run file. Paths are relative to the TOML containing the path. An error names the file it is in."""
 function read_run(path)
-    table = fields(parsefile(path), ("run_version", "recipe", "scene", "oco", "output", "backend", "precision", "fire",
-        "layer_optics", "sounding_batch_size", "float32_table_nodes", "product", "detect_potassium_emission",
-        "potassium_quick"), "run")
-    get(table, "run_version", nothing) === 1 || throw(ArgumentError("expected run_version = 1"))
-    directory = dirname(abspath(path))
-    resolve(key) = normpath(joinpath(directory, required(table, key, "run")))
-    recipe_path = resolve("recipe")
+    file = abspath(path)
+    isfile(file) || throw(ArgumentError("the run file $file does not exist"))
+    table, recipe_path = reading_toml(file) do
+        t = fields(parsefile(file),RUN_KEYS,"run")
+        get(t, "run_version", nothing) === 1 || throw(ArgumentError("expected run_version = 1"))
+        xor(haskey(t,"scene"),haskey(t,"oco")) || throw(ArgumentError("supply exactly one of scene or [oco]"))
+        t, run_file_path(t,"recipe",dirname(file))
+    end
+    recipe = read_recipe(recipe_path)
+    return reading_toml(() -> build_run(table,dirname(file),recipe,recipe_path),file)
+end
+
+function run_file_path(table, key, directory)
+    path = prior_string(table,key,"run")
+    isnothing(path) && throw(ArgumentError("missing run.$key"))
+    return normpath(joinpath(directory,path))
+end
+
+function build_run(table, directory, recipe, recipe_path)
     backend = choice(BACKENDS, get(table, "backend", "cpu"), "run.backend")
     precision = choice(PRECISIONS, get(table, "precision", "Float64"), "run.precision")
     layer_optics = choice(LAYER_OPTICS, get(table,"layer_optics","full_layers"),"run.layer_optics")
-    xor(haskey(table,"scene"),haskey(table,"oco")) || throw(ArgumentError("supply exactly one of scene or [oco]"))
-    recipe = read_recipe(recipe_path)
-    input = haskey(table,"oco") ? oco_input(table["oco"],directory,recipe) : resolve("scene")
+    input = haskey(table,"oco") ? oco_input(table["oco"],directory,recipe) : run_file_path(table,"scene",directory)
     ids = haskey(table,"fire") ? fire_ids(table["fire"]) : Set{Int64}()
     batch = checked_sounding_batch_size(get(table,"sounding_batch_size",default_sounding_batch_size(backend)))
     nodes = choice(FLOAT32_TABLE_NODE_POLICIES, get(table,"float32_table_nodes","warn"),"run.float32_table_nodes")
     product = product_output(get(table,"product",Dict{String,Any}()))
-    return Run(recipe, recipe_path, input, resolve("output"), backend, precision, ids, layer_optics, batch, nodes,
+    return Run(recipe, recipe_path, input, run_file_path(table,"output",directory), backend, precision, ids, layer_optics, batch, nodes,
                product, emission_screen(table))
 end
 
