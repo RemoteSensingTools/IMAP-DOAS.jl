@@ -98,7 +98,7 @@ solar_grid_nodes(::Nothing,grid) = collect(grid)
 solar_grid_nodes(scratch::PreparationScratch,grid) = copyto!(resize!(scratch.solar_grid_nm,length(grid)),grid)
 
 function prepare_sources(recipe, spectroscopy, backend; measure=unmeasured,native=false,layer_optics=FullLayerOptics(),
-                         precision=nothing,float32_table_nodes=WarnTableNodes())
+                         precision=nothing,float32_table_nodes=WarnTableNodes(),shared_with=())
     providers = prepare_spectroscopy(spectroscopy, backend; native)
     check_table_nodes(float32_table_nodes,providers,precision,layer_optics)
     # The states of each recipe window, resolved once per run (`window_states`).
@@ -107,7 +107,8 @@ function prepare_sources(recipe, spectroscopy, backend; measure=unmeasured,nativ
     return (; spectroscopy=providers, solar=prepare_solar(recipe.solar), recipe.radiative_transfer, backend, measure,
               window_states=states, scratch=nothing,
               layer_optics, layer_nodes=layer_node_cache(), interpolant=recipe.spectral_interpolant,
-              absco_interpolation=recipe.absco_interpolation, recipe_fingerprint=prepared_fingerprint(recipe))
+              absco_interpolation=recipe.absco_interpolation, recipe_fingerprint=prepared_fingerprint(recipe),
+              scene_names=SceneNames((recipe,shared_with...)))
 end
 
 native_layer_optics(run) = FullLayerOptics()
@@ -119,12 +120,16 @@ native_layer_optics(optics::ArchivedAbscoSubcolumnOptics,recipe) =
 # Batched sums need a stacked solve; one sounding at a time keeps host layers.
 native_layer_optics(optics::BatchedLayerOptics,recipe) = FullLayerOptics()
 native_layer_optics(optics::BatchedLayerOptics,recipe,batch) = batch > 1 ? optics : FullLayerOptics()
-"""Prepare in-memory instrument data. Keys are window IDs, values map scene dataset paths to arrays."""
+"""
+Prepare in-memory instrument data. Keys are window IDs, values map scene dataset paths to arrays. A
+dataset that `r` cannot read is an error, unless one of the recipes `shared_with` reads it.
+"""
 function prepare(r::Recipe, windows::AbstractDict; precision=Float64, frame=0, footprint=0,
                  backend=CPU(), spectroscopy=r.spectroscopy, sounding_id=0, is_fire::Bool=false,
-                 layer_optics::AbstractLayerOptics=FullLayerOptics())
+                 layer_optics::AbstractLayerOptics=FullLayerOptics(), shared_with=())
     node = Dict("windows/$id"=>data for (id,data) in pairs(windows))
-    scene = read_sounding(node,r,precision,frame,footprint,prepare_sources(r,spectroscopy,backend;layer_optics);sounding_id,is_fire)
+    sources = prepare_sources(r,spectroscopy,backend;layer_optics,shared_with)
+    scene = read_sounding(node,r,precision,frame,footprint,sources;sounding_id,is_fire)
     # A deferred effective O₂ slab is checked here, as host preparation checks it.
     only(negative_virtual_layers([scene],backend)) && throw(NEGATIVE_EFFECTIVE_OXYGEN)
     return scene

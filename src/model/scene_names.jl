@@ -1,5 +1,5 @@
-# The names a scene window may hold (docs/scene.md) and their check: a dataset under any
-# other name would be ignored, and a default used in place of a misspelled input.
+# The names a scene window may hold (docs/scene.md) and their check (`SceneNames`): a dataset
+# under any other name would be ignored, and a default used in place of a misspelled input.
 
 """Datasets of a scene window that have a name of their own."""
 const SCENE_WINDOW_DATASETS = ("wavelength_nm", "detector_nm", "detector_pixel", "fixed_detector_pixels", "detector_flag",
@@ -56,9 +56,31 @@ window_datasets(key,node) = [key]
 # A sparse response is one group of arrays, read whole.
 window_datasets(key,node::Group) = key == "response" ? [key] : string.(key,"/",window_datasets(node))
 
-"""Whether `id` names a gas of the recipe or any HITRAN molecule: a scene may serve several recipes."""
-function names_gas(id,recipe)
-    id in recipe_gases(recipe) && return true
+"""
+    SceneNames(recipes)
+
+The names a window of a scene may hold when the scene serves `recipes`: the
+datasets they read by name, and the gases and states that name datasets of the
+gas and state groups. Prior datasets of other states are reported once each.
+"""
+struct SceneNames
+    datasets::Set{String}
+    gases::Vector{String}
+    states::Vector{String}
+    reported::Set{String}
+end
+function SceneNames(recipes)
+    datasets = Set{String}(SCENE_WINDOW_DATASETS)
+    for r in recipes, component in (r.radiative_transfer,r.solar,(w.instrument for w in r.windows)...,
+                                    values(r.spectroscopy)...,(s.prior for s in r.states)...)
+        union!(datasets,scene_datasets(component))
+    end
+    return SceneNames(datasets,reduce(union,map(recipe_gases,recipes)),unique(s.id for r in recipes for s in r.states),Set{String}())
+end
+
+"""Whether `id` names a gas of the recipes or any HITRAN molecule."""
+function names_gas(id,names)
+    id in names.gases && return true
     try
         gas_id(Gas(first(split(id,':'))))
         return true
@@ -69,27 +91,34 @@ function names_gas(id,recipe)
 end
 
 """
-    check_scene_datasets(window_data, window, recipe)
+    check_scene_datasets(window_data, window, names::SceneNames)
 
-Refuse a scene window with a dataset that no part of `recipe` can read, and
-list the valid names closest to it.
+Refuse a scene window with a dataset that no recipe of the scene can read, and
+list the valid names closest to it. A prior dataset of a state that no recipe
+has is a warning instead: the scene may serve another recipe, but a misspelled
+state would leave the recipe's own prior in use.
 """
-function check_scene_datasets(g,window,recipe)
-    components = (recipe.radiative_transfer,recipe.solar,window.instrument,values(recipe.spectroscopy)...,
-                  (state.prior for state in recipe.states)...)
-    own = (SCENE_WINDOW_DATASETS...,(name for c in components for name in scene_datasets(c))...)
-    recorded = (name for (name,computed) in SCENE_RECORDED_DATASETS if haskey(g,computed))
-    states = [s.id for s in recipe.states]
+function check_scene_datasets(g,window,names)
     for name in window_datasets(g)
-        (name in own || name in recorded) && continue
-        group = first(split(name,'/'))
-        item = chopprefix(name,"$group/")
-        group in SCENE_GAS_GROUPS && names_gas(item,recipe) && continue
-        group in SCENE_STATE_GROUPS && item in states && continue
-        valid = [own...;["$group/$gas" for group in SCENE_GAS_GROUPS for gas in recipe_gases(recipe)];
-                 ["$group/$id" for group in SCENE_STATE_GROUPS for id in states]]
+        name in names.datasets && continue
+        any(((recorded,computed),) -> name == recorded && haskey(g,computed),SCENE_RECORDED_DATASETS) && continue
+        group, item = occursin('/',name) ? split(name,'/';limit=2) : (name,"")
+        group in SCENE_GAS_GROUPS && names_gas(item,names) && continue
+        if group in SCENE_STATE_GROUPS && !isempty(item)
+            item in names.states || warn_unread_prior(name,item,window,names)
+            continue
+        end
+        valid = [collect(names.datasets);["$group/$gas" for group in SCENE_GAS_GROUPS for gas in names.gases];
+                 ["$group/$id" for group in SCENE_STATE_GROUPS for id in names.states]]
         throw(ArgumentError("the scene window $(window.id) has an unknown dataset $name$(closest_names(name,valid)) " *
                             "(docs/scene.md lists them all)"))
     end
+    return nothing
+end
+function warn_unread_prior(name,state,window,names)
+    name in names.reported && return nothing
+    push!(names.reported,name)
+    @warn "the scene window $(window.id) has $name, which is not read: the recipe has no state $state. " *
+          "Its states are $(join(names.states,", "))"
     return nothing
 end

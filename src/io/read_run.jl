@@ -196,29 +196,41 @@ function oco_input(table, directory, recipe)
 end
 
 """
-    check_input_names(model, input)
+    check_input_names(models, input)
 
-The one model-dependent check of an input's names, called by run files and by
-every `Run` constructor: every window named by a native OCO input's
-`pixel_ranges`, detector pixel map and `window_grid_step_nm`, and every gas of
-its `gas_vmr`, belongs to `model`. Scene files carry their own windows. Returns
-`input`.
+The one model-dependent check of an input's names, called by run files, by
+every `Run` constructor and by `prepare`: every window named by a native OCO
+input's `pixel_ranges`, detector pixel map and `window_grid_step_nm`, and every
+gas of its `gas_vmr`, belongs to one of the `models` the input serves. Scene
+files carry their own windows. Returns `input`.
 """
-check_input_names(model,input) = input
-function check_input_names(model,input::OCOInput)
-    windows = [w.id for w in model.windows]
+check_input_names(models::Tuple,input) = input
+check_input_names(model,input) = check_input_names((model,),input)
+function check_input_names(models::Tuple,input::OCOInput)
+    windows = [w.id for model in models for w in model.windows]
     for (key,named) in (("pixel_ranges",keys(input.pixel_ranges)),("detector_pixel_map",keys(input.detector_pixels)),
                         ("window_grid_step_nm",keys(input.window_grid_step_nm)))
         unknown = sort!(collect(setdiff(named,windows)))
         isempty(unknown) || throw(ArgumentError("oco.$key names a window outside this model: $(join(unknown,", "))"))
     end
     # O₂ and H₂O have defaults, so a misspelled entry would silently leave the default in use.
-    gases = union(recipe_gases(model),NATIVE_DEFAULT_GASES)
-    parents = [gas_id(isotope_for_id(gas).gas) for gas in gases if !isnothing(isotope_for_id(gas))]
-    unknown = sort!(collect(setdiff(keys(input.gas_vmr),gases,parents)))
+    gases = reduce(union,map(native_gases,models))
+    unknown = sort!(collect(setdiff(keys(input.gas_vmr),gases)))
     isempty(unknown) || throw(ArgumentError("oco.gas_vmr names $(join(unknown,", ")), which this model does not use; " *
-                                            "its gases are $(join(sort!(union(gases,parents)),", "))"))
+                                            "its gases are $(join(sort!(gases),", "))"))
     return input
+end
+"""The gases whose mole fraction a native input may give a model: its absorbers, their parent molecules and the defaults."""
+function native_gases(model)
+    gases = union(recipe_gases(model),NATIVE_DEFAULT_GASES)
+    return union(gases,[gas_id(isotope_for_id(gas).gas) for gas in gases if !isnothing(isotope_for_id(gas))])
+end
+"""The part of an input shared by several models that names windows and gases of `model`."""
+function own_input(model,input::OCOInput)
+    windows, gases = [w.id for w in model.windows], native_gases(model)
+    own(entries,names) = filter(entry -> first(entry) in names,entries)
+    return OCOInput(input; pixel_ranges=own(input.pixel_ranges,windows),detector_pixels=own(input.detector_pixels,windows),
+                    window_grid_step_nm=own(input.window_grid_step_nm,windows),gas_vmr=own(input.gas_vmr,gases))
 end
 
 const RUN_KEYS = ("run_version", "recipe", "scene", "oco", "output", "backend", "precision", "fire", "layer_optics",

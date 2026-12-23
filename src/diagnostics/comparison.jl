@@ -33,7 +33,7 @@ the arithmetic precision of the residual and reference noise.
 """
 function compare_models(models::NamedTuple, observations::AbstractDict; backend=CPU(), precision=Float64)
     length(models)>=2 || throw(ArgumentError("compare_models requires at least two named variants"))
-    scenes = map(m -> prepare(m,observations;backend,precision),models)
+    scenes = map(m -> prepare(m,observations;backend,precision,shared_with=values(models)),models)
     fits = NamedTuple{keys(models)}(map((m,s) -> retrieve(m,s;backend),values(models),values(scenes)))
     return comparison_rows(scenes,fits)
 end
@@ -47,7 +47,7 @@ sequence history through the sounding series.
 """
 function compare_models(models::NamedTuple,input::Union{AbstractString,OCOInput};backend=CPU(),precision=Float64,fire_sounding_ids=Set{Int64}())
     length(models)>=2 || throw(ArgumentError("compare_models requires at least two named variants"))
-    series = map(m->prepare(m,input;backend,precision,fire_sounding_ids),models)
+    series = map(m->prepare(m,input;backend,precision,fire_sounding_ids,shared_with=values(models)),models)
     fits = NamedTuple{keys(models)}(map((m,ss)->retrieve_batch(m,ss;backend),values(models),values(series)))
     scene_key(s) = (s.sounding_id,s.frame,s.footprint)
     base = first(series)

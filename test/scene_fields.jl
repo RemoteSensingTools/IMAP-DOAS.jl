@@ -34,8 +34,8 @@ using Main.TestFixtures
     end
 end
 
-# A scene input that is misspelled, missing or too short is an error, never a default or a held end value.
-@testset "A scene window with a wrong name, no air mass or a short table is refused" begin
+"""An absorbing window on the fine grid `λ` whose last detector reads its node 92, and a model that fits its shift."""
+function shifted_band()
     λ = collect(range(758.,759.;length=101))
     centers = 11:10:91
     response = zeros(length(centers),length(λ))
@@ -46,27 +46,62 @@ end
     data = Dict{String,Any}("wavelength_nm"=>λ,"detector_nm"=>λ[centers],"response"=>response,"solar"=>1 .- line(758.3),
         "pressure_hpa"=>[800.],"optical_depth/O2"=>reshape(line(758.6),:,1),"incident_airmass"=>1.2,"viewing_airmass"=>1.1,
         "radiance"=>ones(length(centers)),"noise_sigma"=>fill(0.01,length(centers)))
-    model = RetrievalModel((Window(:band;range_nm=(758,759),fixed_gases=(:O2,),states=(:shift,)),
-                            State(:shift,Shift();prior=GaussianPrior(0.,1.),lower=-5,upper=5)))
+    return λ, data, band_model(:shift,Specified(0.))
+end
+band_model(state,center) = RetrievalModel((Window(:band;range_nm=(758,759),fixed_gases=(:O2,),states=(state,)),
+                                           State(state,Shift();prior=GaussianPrior(center,1.),lower=-5,upper=5)))
+
+# A scene input that is misspelled, missing or too short is an error, never a default or a held end value.
+@testset "A scene window with a wrong name, no air mass or a short table is refused" begin
+    λ, data, model = shifted_band()
     build(changes...) = prepare(model,Dict("band"=>merge(data,Dict(changes...))))
     without(key,changes...) = prepare(model,Dict("band"=>merge(filter(p -> first(p) != key,data),Dict(changes...))))
     @test build() isa SpectralScene
 
     @test_throws "unknown dataset incident_air_mass; the closest valid names are incident_airmass" without("incident_airmass","incident_air_mass"=>1.2)
     @test_throws "unknown dataset optical_depth/02; the closest valid names are optical_depth/O2" build("optical_depth/02"=>data["optical_depth/O2"])
-    @test_throws "unknown dataset prior_mean/shfit; the closest valid names are prior_mean/shift" build("prior_mean/shfit"=>0.1)
     # The golden scenes keep the velocity a Doppler factor was computed from; alone it would be ignored.
     @test build("solar_relative_velocity_mps"=>120.,"solar_doppler_factor"=>1+4e-7) isa SpectralScene
     @test_throws "unknown dataset solar_relative_velocity_mps; the closest valid names are solar_relative_velocity_m_s" build("solar_relative_velocity_mps"=>120.)
     @test_throws "scene window band has no viewing_airmass" without("viewing_airmass")
     @test_throws "no dataset noise_sigma" without("noise_sigma")
 
-    # The last detector reads node 92; a table that ends at its center, node 91, holds a quarter of its response.
+    # The last detector reads node 92. A table may end one step before, at node 91, as under a small Doppler shift.
     solar(n) = ("solar_wavelength_nm"=>λ[1:n],"solar"=>data["solar"][1:n])
     absorption(n) = ("absorption_wavelength_nm"=>λ[1:n],"optical_depth/O2"=>data["optical_depth/O2"][1:n,:])
-    @test build(solar(92)...,absorption(92)...) isa SpectralScene
-    @test_throws "the solar table of window band covers only" build(solar(91)...)
-    @test_throws "the absorption table of window band covers only" build(absorption(91)...)
+    @test build(solar(91)...,absorption(91)...) isa SpectralScene
+    @test_throws "the solar table of window band spans only" build(solar(90)...)
+    @test_throws "the gas table of window band spans only" build(absorption(90)...)
+
+    # The scene guide and the reader know the same names.
+    guide = read(joinpath(@__DIR__,"..","docs","scene.md"),String)
+    groups = (IMAPDOAS.SCENE_GAS_GROUPS...,IMAPDOAS.SCENE_STATE_GROUPS...)
+    @test all(name -> occursin("`$name`",guide),IMAPDOAS.SCENE_WINDOW_DATASETS) && all(group -> occursin("`$group/<",guide),groups)
+    rows = [split(line,'|')[2] for line in split(guide,'\n') if startswith(line,"| `")]
+    listed = [m[1] for row in rows for m in eachmatch(r"`([a-z0-9_]+)",row)]
+    @test !isempty(listed) && issubset(listed,(IMAPDOAS.SCENE_WINDOW_DATASETS...,groups...))
+end
+
+# Sensitivity studies fit one scene with recipes that differ in their states, prior sources or gases.
+@testset "One scene serves several recipes" begin
+    _, data, model = shifted_band()
+    renamed, guessed = band_model(:offset,Specified(0.)), band_model(:shift,SceneField("shift_guess"))
+    scene = Dict("band"=>merge(data,Dict("shift_guess"=>0.5,"prior_sigma/shift"=>2.0)))
+    @test length(compare_models((;model,renamed,guessed),scene).summary) == 3
+    @test_throws "unknown dataset shift_guess" prepare(model,scene)
+
+    # Alone, a prior of a state the recipe lacks may be misspelled: one warning for each name, not for each sounding.
+    run = read_run(joinpath(@__DIR__,"..","examples","oco2","run.toml"))
+    w758, w770 = run.recipe.windows
+    fixed_pressure = RetrievalModel((w758,IMAPDOAS.with_fields(w770;states=["shift770"]),
+                                     filter(s -> s.id != "pressure770",run.recipe.states)...))
+    @test_logs (:warn,r"w770 has prior_mean/pressure770, which is not read") (:warn,r"prior_upper/pressure770") prepare(fixed_pressure,run.scene)
+
+    # Native input: gases are checked against all models, and each model gets its own.
+    carbon = RetrievalModel((Window(:band;range_nm=(758,759),fixed_gases=(:CO2,)),))
+    input = IMAPDOAS.OCOInput(;l1b="l1b.h5",met="met.nc4",gas_vmr=Dict("CO2"=>4e-4))
+    @test IMAPDOAS.check_input_names((carbon,model),input) === input
+    @test isempty(IMAPDOAS.own_input(model,input).gas_vmr) && IMAPDOAS.own_input(carbon,input).gas_vmr == input.gas_vmr
 end
 
 @testset "Sum selected signed layer depths in place" begin

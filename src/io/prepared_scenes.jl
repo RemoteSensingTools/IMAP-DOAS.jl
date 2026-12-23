@@ -1,9 +1,13 @@
 # `prepare`: read prepared scene files or native OCO inputs into `SpectralScene`s,
 # sounding by sounding.
 
-"""Read spectra and resolve their base priors. `retrieve_batch` applies sequence updates in acquisition order."""
-function prepare(recipe::Recipe,path::AbstractString; precision=Float64, backend=CPU(), spectroscopy=recipe.spectroscopy, fire_sounding_ids=Set{Int64}())
-    sources = prepare_sources(recipe, spectroscopy, backend)
+"""
+Read spectra and resolve their base priors. `retrieve_batch` applies sequence updates in acquisition
+order. A dataset that `recipe` cannot read is an error, unless one of the recipes `shared_with` reads it.
+"""
+function prepare(recipe::Recipe,path::AbstractString; precision=Float64, backend=CPU(), spectroscopy=recipe.spectroscopy,
+                 fire_sounding_ids=Set{Int64}(), shared_with=())
+    sources = prepare_sources(recipe, spectroscopy, backend; shared_with)
     function from_node(node)
         id = Int64(quantity(node,"sounding_id",0))
         flagged = fire_marker(node) || id in fire_sounding_ids
@@ -76,17 +80,19 @@ function prepare_input(r,input::OCOInput;check_selection=no_selection_check)
 end
 
 """
-    prepare(recipe, input::OCOInput; options...)
+    prepare(recipe, input::OCOInput; shared_with=(), options...)
 
 Prepare selected native OCO spectra for inspection or paired-model studies.
 `options` are those of the keyword constructor `Run(model; …)` that apply to
-preparation, such as `precision`, `backend` and `fire_sounding_ids`.
+preparation, such as `precision`, `backend` and `fire_sounding_ids`. The input
+may also name windows and gases of the recipes `shared_with`.
 """
-function prepare(r::Recipe,input::OCOInput;options...)
+function prepare(r::Recipe,input::OCOInput;shared_with=(),options...)
+    check_input_names((r,shared_with...),input)
     # A run, so that the reader finds every option it asks for, with the run's default. Nothing is written.
-    run = Run(r;scene=input,output=UNWRITTEN_PRODUCT,options...)
+    run = Run(r;scene=own_input(r,input),output=UNWRITTEN_PRODUCT,options...)
     check_input_files(run)
-    return prepare_input(run,input)
+    return prepare_input(run,run.scene)
 end
 """Output of the run `prepare(recipe, ::OCOInput)` builds; a preparation writes no product."""
 const UNWRITTEN_PRODUCT = "unwritten.nc"

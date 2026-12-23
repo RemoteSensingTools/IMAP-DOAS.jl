@@ -52,18 +52,21 @@ end
                     "windows"=>Dict("band"=>Dict("range_nm"=>[758.,759.],"states"=>["target"])),
                     "states"=>Dict("target"=>state)))
     end
+    shift = Dict{String,Any}("kind"=>"shift","lower"=>-10.0,"upper"=>10.0)
+    gaussian = Dict("kind"=>"gaussian","center"=>stored("calibrated_shift"),
+                    "uncertainty"=>stored("calibration_error"))
+    gaussian_recipe = recipe_for(merge(shift,Dict("prior"=>gaussian)))
+    # The scene also serves the recipe whose prior reads the stored calibration.
     function scene_prior(recipe, scene; footprint=2)
-        state = only(only(prepare(recipe,Dict("band"=>scene);footprint).groups))
+        state = only(only(prepare(recipe,Dict("band"=>scene);footprint,shared_with=(gaussian_recipe,)).groups))
         return state.priors["target"]
     end
     λ = collect(range(758,759;length=15))
     n = length(λ)
     samples = Dict{String,Any}("wavelength_nm"=>λ,"detector_nm"=>λ,"solar"=>ones(n),
         "response"=>Matrix(1.0I,n,n),"radiance"=>ones(n),"noise_sigma"=>fill(0.01,n),"incident_airmass"=>1.0,"viewing_airmass"=>1.0,
-        "prior_mean/target"=>-2.0,"prior_sigma/target"=>3.0,"prior_upper/target"=>8.0)
-    # Datasets of their own names, read by the recipe whose prior names them.
-    calibrated = merge(samples,Dict("calibrated_shift"=>2.0,"calibration_error"=>0.5))
-    shift = Dict{String,Any}("kind"=>"shift","lower"=>-10.0,"upper"=>10.0)
+        "prior_mean/target"=>-2.0,"prior_sigma/target"=>3.0,"prior_upper/target"=>8.0,
+        "calibrated_shift"=>2.0,"calibration_error"=>0.5)
 
     legacy = recipe_for(merge(shift,Dict("mean"=>1.0,"sigma"=>Inf,"walk_sigma"=>0.2,"accept_chi2"=>5.0)))
     s = only(legacy.states)
@@ -84,17 +87,14 @@ end
     @test (p.mean,p.sigma,p.upper,p.mean_source,p.sigma_source) == (2.5,Inf,8.0,"specified","no_penalty")
     @test scene_prior(recipe_for(merge(shift,Dict("lower"=>1.0,"prior"=>Dict("kind"=>"uninformative")))),samples).mean == 1.0
 
-    gaussian = Dict("kind"=>"gaussian","center"=>stored("calibrated_shift"),
-                    "uncertainty"=>stored("calibration_error"))
-    gaussian_recipe = recipe_for(merge(shift,Dict("prior"=>gaussian)))
-    p = scene_prior(gaussian_recipe,calibrated)
+    p = scene_prior(gaussian_recipe,samples)
     @test (p.mean,p.sigma) == (2.0,0.5)
     @test (p.mean_source,p.sigma_source) == ("scene_field:calibrated_shift","scene_field:calibration_error")
     mktempdir() do directory
         path = joinpath(directory,"scene.h5")
         h5open(path,"w") do file
             window = create_group(file,"windows/band")
-            for (name,value) in calibrated
+            for (name,value) in samples
                 if !occursin('/',name)
                     window[name] = value
                 end

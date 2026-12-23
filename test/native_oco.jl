@@ -539,7 +539,7 @@ function check_native_optics(job,::Type{T}) where T
         @test eltype(I.response_input(raw).matrix) === T
         @test !I.has_sample(raw,:spike_eof_score)
         # Every name the reader supplies is one a scene window may hold.
-        @test isnothing(I.check_scene_datasets(raw,window,run.recipe))
+        @test isnothing(I.check_scene_datasets(raw,window,I.SceneNames((run.recipe,))))
 
         detector = cache[(1,window.id)]
         band = extension.native_band(orbit,detector.number,1,1)
