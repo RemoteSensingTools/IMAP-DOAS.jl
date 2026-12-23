@@ -133,6 +133,10 @@ Divisor of the detector-polynomial coordinate per order: the archived OCO
 continuum polynomial in pixel offset `x` uses `x·(x/1000)ⁿ⁻¹` for order `n`.
 """
 const DETECTOR_POLYNOMIAL_PIXEL_SCALE = 1000
+"""Names of the OCO bands 1, 2 and 3 in L1B dataset names (`radiance_o2`) and run keys."""
+const OCO_BAND_NAMES = ("o2", "weak_co2", "strong_co2")
+"""Spectral pixels of each OCO band, numbered 1 through 1016."""
+const OCO_DETECTOR_PIXELS = 1016
 """OCO band number of the O₂ A band; bands 2 and 3 are the weak and strong CO₂ bands."""
 const OCO_O2_BAND = 1
 """OCO band numbers of the two gas bands (weak and strong CO₂)."""

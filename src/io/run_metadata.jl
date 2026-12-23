@@ -34,6 +34,8 @@ function input_provenance!(a, input::OCOInput)
             a["detector_pixel_map_sha256"] = input.detector_pixel_map_sha256
         end
     end
+    excluded = excluded_pixel_table(input.excluded_detector_pixels)
+    isempty(excluded) || (settings["excluded_detector_pixels"] = excluded)
     isnothing(input.frames) || (settings["frames"] = input.frames)
     isnothing(input.footprints) || (settings["footprints"] = input.footprints)
     a["oco_settings_toml"] = sprint(io -> TOML.print(io,settings;sorted=true))

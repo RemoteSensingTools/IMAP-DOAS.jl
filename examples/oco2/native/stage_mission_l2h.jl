@@ -124,7 +124,9 @@ function write_mission_stage(work,l1b,met,solar,water,oxygen,options;effective_o
     cp(joinpath(@__DIR__,detector_map),joinpath(work,detector_map))
     oco = Dict{String,Any}("l1b"=>l1b,"met"=>met,"grid_step_nm"=>0.001,
         "geometry"=>"oco_v42_4","atmosphere"=>"hydrostatic","detector_quality"=>"early_o2_spatial",
-        "detector_pixel_map"=>detector_map)
+        "detector_pixel_map"=>detector_map,
+        # O₂ band, footprint 1: pixel 46 also sees light of footprint 2 (see modern_sif_run.toml).
+        "excluded_detector_pixels"=>Dict("o2"=>Dict("1"=>[46])))
     haskey(options,"frames") && (oco["frames"] = options["frames"])
     haskey(options,"footprints") && (oco["footprints"] = options["footprints"])
     # Keep spectra and the prior trace for the grid-pair scorers and the L2H bridge.

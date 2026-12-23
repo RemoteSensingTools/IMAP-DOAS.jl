@@ -23,15 +23,17 @@ struct OCOInput
     workers::Union{Int,Nothing}
     window_grid_step_nm::Dict{String,Float64}
     continue_from::Union{String,Nothing}
+    excluded_detector_pixels::ExcludedDetectorPixels
 
     function OCOInput(l1b,met,frames,footprints,step,ranges,vmr,pixels,path,digest,quality,
-                      geometry=PlaneParallelAirMass(), atmosphere=HydrostaticOCOAtmosphere(), workers=nothing, window_steps=Dict{String,Float64}(), continue_from=nothing)
+                      geometry=PlaneParallelAirMass(), atmosphere=HydrostaticOCOAtmosphere(), workers=nothing, window_steps=Dict{String,Float64}(), continue_from=nothing,
+                      excluded_pixels=ExcludedDetectorPixels())
         inputs = vmr isa Dict{String,NativeGasInput} ? vmr :
             Dict{String,NativeGasInput}(gas => value isa FixedInput ? value : Float64(value)
                                        for (gas,value) in vmr)
         isnothing(workers) || (workers isa Int && workers > 0) ||
             throw(ArgumentError("oco.workers must be a positive integer"))
-        return new(l1b,met,frames,footprints,step,ranges,inputs,pixels,path,digest,quality,geometry,atmosphere,workers,window_steps,continue_from)
+        return new(l1b,met,frames,footprints,step,ranges,inputs,pixels,path,digest,quality,geometry,atmosphere,workers,window_steps,continue_from,excluded_pixels)
     end
 end
 
@@ -72,10 +74,7 @@ function detector_pixel_map(source, directory, recipe, ranges, footprints)
         overrides = get(entry,"footprints",Dict())
         overrides isa AbstractDict || throw(ArgumentError("$name.footprints must be a table"))
         for (key,bounds) in overrides
-            fp = tryparse(Int,key)
-            !isnothing(fp) && 1 <= fp <= OCO_FOOTPRINTS && key == string(fp) ||
-                throw(ArgumentError("$name.footprints requires OCO footprint IDs 1 through $OCO_FOOTPRINTS"))
-            selected[fp] = detector_range(bounds, "$name.footprints.$key")
+            selected[footprint_key(key,"$name.footprints")] = detector_range(bounds, "$name.footprints.$key")
         end
         required_footprints = isnothing(footprints) ? (1:OCO_FOOTPRINTS) : footprints
         haskey(selected,0) || all(fp -> haskey(selected,fp),required_footprints) ||
@@ -83,6 +82,28 @@ function detector_pixel_map(source, directory, recipe, ranges, footprints)
         pixels[id] = selected
     end
     return pixels, path, isnothing(contents) ? nothing : bytes2hex(sha256(contents))
+end
+
+"""
+    excluded_detector_pixels(table) -> ExcludedDetectorPixels
+
+The run key `oco.excluded_detector_pixels`: a table per band (`o2`, `weak_co2`,
+`strong_co2`) that lists one-based pixels by footprint.
+"""
+function excluded_detector_pixels(table)
+    name = "oco.excluded_detector_pixels"
+    fields(table,OCO_BAND_NAMES,name)
+    pixels = Dict{Tuple{Int,Int},Vector{Int}}()
+    for (band,label) in enumerate(OCO_BAND_NAMES)
+        footprints = get(table,label,Dict{String,Any}())
+        footprints isa AbstractDict || throw(ArgumentError("$name.$label must be a table of footprints, such as 1 = [46]"))
+        for (key,ids) in footprints
+            ids isa AbstractVector && all(x -> x isa Int,ids) ||
+                throw(ArgumentError("$name.$label.$key must be a list of one-based detector pixels"))
+            pixels[band,footprint_key(key,"$name.$label")] = sort(ids)
+        end
+    end
+    return ExcludedDetectorPixels(pixels)
 end
 
 function native_indices(table, key)
@@ -135,7 +156,8 @@ end
 grid_spacing(input::OCOInput,window) = get(input.window_grid_step_nm,window.id,input.grid_step_nm)
 
 function oco_input(table, directory, recipe)
-    fields(table, ("l1b","met","frames","footprints","grid_step_nm","pixel_ranges","detector_pixel_map","gas_vmr","detector_quality","geometry","atmosphere","workers","window_grid_step_nm","continue_from"), "oco")
+    fields(table, ("l1b","met","frames","footprints","grid_step_nm","pixel_ranges","detector_pixel_map","gas_vmr","detector_quality","geometry","atmosphere","workers","window_grid_step_nm","continue_from",
+                   "excluded_detector_pixels"), "oco")
     path(key) = normpath(joinpath(directory,required(table,key,"oco")))
     step = checked_grid_spacing(get(table,"grid_step_nm",0.002),"oco.grid_step_nm")
     # Window names are checked against the recipe by `check_input_windows`.
@@ -163,7 +185,8 @@ function oco_input(table, directory, recipe)
     predecessor = prior_string(table,"continue_from","oco")
     continue_from = isnothing(predecessor) ? nothing : normpath(joinpath(directory,predecessor))
     input = OCOInput(path("l1b"),path("met"),native_indices(table,"frames"),footprints,
-                     step,ranges,vmr,pixels,map_path,map_hash,quality,geometry,atmosphere,get(table,"workers",nothing),window_steps,continue_from)
+                     step,ranges,vmr,pixels,map_path,map_hash,quality,geometry,atmosphere,get(table,"workers",nothing),window_steps,continue_from,
+                     excluded_detector_pixels(get(table,"excluded_detector_pixels",Dict{String,Any}())))
     return check_input_windows(recipe,input)
 end
 

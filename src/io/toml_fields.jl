@@ -108,3 +108,11 @@ function distinct_names(values, path)
     allunique(names) || throw(ArgumentError("$path must contain distinct names"))
     return names
 end
+
+"""The OCO footprint (1 through 8) that the key of a per-footprint table names."""
+function footprint_key(key, path)
+    footprint = tryparse(Int,key)
+    !isnothing(footprint) && 1 <= footprint <= OCO_FOOTPRINTS && key == string(footprint) ||
+        throw(ArgumentError("$path requires OCO footprint IDs 1 through $OCO_FOOTPRINTS"))
+    return footprint
+end

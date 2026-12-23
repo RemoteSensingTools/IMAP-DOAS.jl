@@ -630,7 +630,7 @@ end
 
 @testset "Early O₂ spatial-flag exception" begin
     ext = Base.get_extension(I,:IMAPDOASInstrumentOperatorExt)
-    good = ext.native_pixel_eligible
+    good(flag,pixel,band,quality) = ext.native_pixel_eligible(false,flag,pixel,band,quality)
     @test good(0,101,2,I.StrictDetectorQuality())
     @test !good(2,100,1,I.StrictDetectorQuality())
     @test good(2,100,1,I.EarlyO2SpatialQuality())
@@ -643,6 +643,9 @@ end
     @test !good(2,101,1,I.ArchivedOCODetectorQuality())
     @test !good(2,100,2,I.ArchivedOCODetectorQuality())
     @test !good(1,100,1,I.ArchivedOCODetectorQuality())
+    # A pixel the run excludes stays out, whatever its flag and the policy.
+    @test !ext.native_pixel_eligible(true,0,46,1,I.StrictDetectorQuality())
+    @test !ext.native_pixel_eligible(true,2,46,1,I.EarlyO2SpatialQuality())
     # An unknown policy names the run key and lists the accepted labels.
     r = I.RetrievalModel((I.Window(:gas;range_nm=(1600.,1601.),continuum_degree=0),))
     unknown = Dict("l1b"=>"unused-l1b.h5","met"=>"unused-met.h5","detector_quality"=>"lenient","grid_step_nm"=>0.1)
@@ -654,7 +657,7 @@ end
     w = I.Window(:gas;range_nm=(1600.,1601.),continuum_degree=0)
     r = I.RetrievalModel((w,))
     λ = [1600.,1600.5,1601.]
-    detector = (;number=2,pixels=1:3,detector_nm=λ,wavelength=λ,fixed_detector_pixels=true,response=ones(3,3)/3)
+    detector = (;number=2,pixels=1:3,excluded=falses(3),detector_nm=λ,wavelength=λ,fixed_detector_pixels=true,response=ones(3,3)/3)
     band = (;radiance_scale=1.,radiance=[-0.01,0.,0.02],noise=[0.03,0.03,0.03],flags=[0,1,0],spike=nothing)
     atm = (;p=[700.],t=[275.],edges=[100.,1000.],dry=[1e24],water_kg_m2=1.)
     path = (;incident=1.,viewing=1.,solar=1.,telluric=1.)
@@ -902,6 +905,10 @@ end
         writetoml(run_path,config)
         @test_throws "window_grid_step_nm names a window outside this model: b" read_run(run_path)
         delete!(config["oco"]["window_grid_step_nm"],"b")
+        config["oco"]["excluded_detector_pixels"] = Dict("o2"=>Dict("2"=>[1017]))
+        writetoml(run_path,config)
+        @test_throws "band o2, footprint 2 must be distinct one-based pixels from 1 to 1016" read_run(run_path)
+        config["oco"]["excluded_detector_pixels"]["o2"]["2"] = [805]
         writetoml(run_path,config)
         run = read_run(run_path)
         run.scene.window_grid_step_nm["b"] = 0.001
@@ -925,6 +932,8 @@ end
             @test first(w.pixel) < first(nominal) && last(w.pixel) > last(nominal)
             @test w.center_nm == sum(window["range_nm"])/2
             @test !isfinite(w.noise[findfirst(==(800),w.pixel),1])
+            # The run excludes pixel 805 of footprint 2 only.
+            @test isfinite(w.noise[findfirst(==(805),w.pixel),1]) == (scene.footprint == 1)
             idx = findfirst(==(789),w.pixel)
             @test w.spike.available && w.spike.score[idx,1] == 8
             @test w.noise[idx,1] == w.spike.nominal[idx,1]
@@ -961,6 +970,7 @@ end
         settings = TOML.parse(out.attributes["oco_settings_toml"])
         @test settings["detector_pixel_map"]["windows"]["a"]["footprints"]["2"] == [781,832]
         @test settings["window_grid_step_nm"]["a"] == 0.001
+        @test settings["excluded_detector_pixels"] == Dict("o2"=>Dict("2"=>[805]))
         config["output"] = basename(mapfile)
         writetoml(run_path,config)
         @test_throws "overlaps an input" run_retrieval(read_run(run_path))

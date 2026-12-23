@@ -73,10 +73,7 @@ function spike_policy(value, name)
     overrides = get(value,"footprints",Dict())
     overrides isa AbstractDict || throw(ArgumentError("$name.footprints must be a table"))
     for (key,ids) in overrides
-        fp = tryparse(Int,key)
-        !isnothing(fp) && 1 <= fp <= OCO_FOOTPRINTS && string(fp) == key ||
-            throw(ArgumentError("$name.footprints requires OCO footprint IDs 1 through $OCO_FOOTPRINTS"))
-        policy[fp] = spike_pixels(ids,"$name.footprints.$key")
+        policy[footprint_key(key,"$name.footprints")] = spike_pixels(ids,"$name.footprints.$key")
     end
     return SpikeEOFPolicy(policy,fire_only)
 end

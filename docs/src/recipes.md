@@ -153,7 +153,8 @@ CO2 = 0.000420
 | `workers` | Maximum simultaneous native soundings, capped by the Julia thread count and by distinct footprints for a walking prior. Defaults to the CPU thread count, or one CUDA worker when soundings are fitted one at a time. With `sounding_batch_size` above one, CUDA workers only prepare soundings and default to eight (`NVIDIA_PREPARATION_WORKERS`), capped by the thread count. |
 | `[oco.pixel_ranges]` | Optional inclusive `window_ID = [first, last]` detector pixel bounds, using one-based indices. The recipe wavelength interval still applies. |
 | `oco.detector_pixel_map` | A TOML file relative to the run file, or an inline table with the same structure. Fixed one-based pixel ranges override wavelength selection for the named windows. A window may use one of the two pixel selection options. |
-| `[oco.gas_vmr]` | Dry-air mole fractions between 0 and 1, keyed by species. O₂ defaults to `0.2095`. Supply values for other gases used in the recipe. H₂O comes from Met specific humidity. |
+| `[oco.excluded_detector_pixels.BAND]` | Detector pixels that no fit uses, by band (`o2`, `weak_co2`, `strong_co2`) and footprint: `1 = [46]` excludes one-based pixel 46 of footprint 1. For pixels known to be bad that their L1B flag does not mark, or that `detector_quality` keeps. Default: none. The product records them in `oco_settings_toml`. |
+| `[oco.gas_vmr]` | Dry-air mole fractions between 0 and 1, keyed by species. O₂ defaults to `0.2095`. Supply values for the other gases the recipe uses, and only for those. H₂O comes from Met specific humidity. |
 
 
 A fixed detector map links the window ID to the nominal science interval and to the physical detector pixels. Set `detector_pixel_map = "pixels.toml"` inside `[oco]`. The following `pixels.toml` uses pixels 38–89 by default and overrides footprint 2. The optional `range_nm` is checked against the recipe. A footprint-only map must cover every selected footprint.

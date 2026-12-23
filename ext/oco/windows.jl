@@ -165,7 +165,8 @@ function native_detector(window, input, read_band, bands, footprint,precision;
     normalized = I.NormalizedILS(precision.(I.response_matrix(op)))
     response = cache_instrument_response && native_response(window.instrument) ?
         cached_native_response(backend,window,normalized,wavelength,detector_nm,precision,measure) : normalized
-    return (; number, pixels, fixed_detector_pixels=!isnothing(mapped), detector_nm, wavelength, response)
+    excluded = I.excluded(input.excluded_detector_pixels,number,footprint,pixels)
+    return (; number, pixels, excluded, fixed_detector_pixels=!isnothing(mapped), detector_nm, wavelength, response)
 end
 
 """
@@ -187,10 +188,11 @@ function cached_native_response(::I.CPU,window,normalized,wavelength,detector_nm
     end
 end
 
+# Whether a detector pixel can carry weight: never one the run excludes, whatever its L1B flag.
 # The archived early-A-band SIF window used nominal noise on spatial-flagged pixels.
-native_pixel_eligible(flag,pixel,band,quality) =
-    iszero(flag) || (I.keeps_early_o2_spatial_flag(quality) && band == I.OCO_O2_BAND &&
-                     pixel <= I.ARCHIVE_EARLY_O2_SPATIAL_PIXELS && flag == I.OCO_SPATIAL_ONLY_FLAG)
+native_pixel_eligible(excluded,flag,pixel,band,quality) = !excluded &&
+    (iszero(flag) || (I.keeps_early_o2_spatial_flag(quality) && band == I.OCO_O2_BAND &&
+                      pixel <= I.ARCHIVE_EARLY_O2_SPATIAL_PIXELS && flag == I.OCO_SPATIAL_ONLY_FLAG))
 
 # Fixed native fields keep their types through the scene reader. String paths
 # remain available to physical providers and to the dictionary adapter used by examples.
@@ -387,7 +389,7 @@ function native_window_input(recipe,input,window,detector,band,atm,geometry,meta
     signed = I.keeps_signed_gas_radiance(input.detector_quality) && detector.number in I.OCO_GAS_BANDS &&
         I.accepts_signed_radiance(window.fit_space)
     for i in eachindex(noise)
-        if !native_pixel_eligible(flags[i],pixels[i],detector.number,input.detector_quality) ||
+        if !native_pixel_eligible(detector.excluded[i],flags[i],pixels[i],detector.number,input.detector_quality) ||
                 !isfinite(radiance[i]) || (!signed && radiance[i] <= 0) || !(0 < noise[i] < Inf)
             noise[i] = Inf
         end
@@ -457,7 +459,7 @@ function native_reflector_prior!(priors,state::I.State{<:I.ReflectorPressure},at
     return nothing
 end
 
-const NativeDetector{R} = @NamedTuple{number::Int,pixels::Vector{Int},
+const NativeDetector{R} = @NamedTuple{number::Int,pixels::Vector{Int},excluded::BitVector,
     fixed_detector_pixels::Bool,detector_nm::Vector{Float64},wavelength::Vector{Float64},response::R}
 const NativeResponseMatrix{T} = SparseMatrixCSC{T,Int}
 const EditableDetector{T} = NativeDetector{I.NormalizedILS{NativeResponseMatrix{T}}}
