@@ -30,11 +30,12 @@ The retrieval evaluates the saved cubic spline on the scene's solar rest grid. T
 
 ## Gas cross sections
 
-Stage one multi-state ABSCO slice for each gas and set `source = "absco"` and `file` under `[spectroscopy.GAS]`. IMAP-DOAS loads the saved pressure, temperature and broadener tables once per run. Each sounding supplies its own thermodynamic interpolation weights, gas columns, Doppler correction and path geometry.
+Stage one multi-state ABSCO slice for each gas and set `source = "absco"` and `file` under `[spectroscopy.GAS]`. Read the slice with `read_absco(…; exact_wavenumbers=true)`, as the staging scripts under `examples/` do. The default rounds the node wavenumbers to Float32, which shifts the lines. IMAP-DOAS loads the saved pressure, temperature and broadener tables once per run. Each sounding supplies its own thermodynamic interpolation weights, gas columns, Doppler correction and path geometry.
 
 For a standalone calculation, select a continuous band from the persisted LUT. This example assumes a table with weak-band CO₂ coverage and H₂O broadening. The broadener coordinate is the wet H₂O mole fraction.
 
 ```julia
+using AtmosphericAbsorption
 lut = load_absco_lut("CO2.jls")
 co2 = generate_absorption_cross_section(lut, 1597.0, 1606.0)
 σ = co2(800.0, 280.0; vmr=0.01)  # hPa, K
@@ -59,7 +60,7 @@ lut = load_absco_lut("CO2-reference.jls"; FT=Float32, exact_wavenumbers=true)
 save_absco_lut("CO2-l40s.jls", lut)
 ```
 
-Point the existing `[spectroscopy.CO2]` file setting at this saved table and repeat for H₂O. In the run TOML, use `backend = "cuda"` and `precision = "Float32"`. An input whose original wavenumbers were already rounded cannot recover them by conversion to Float64. The heritage O₂ table retains its native sampling.
+The conversion needs a table saved with Float64 wavenumbers. Point the existing `[spectroscopy.CO2]` file setting at this saved table and repeat for H₂O. In the run TOML, use `backend = "cuda"` and `precision = "Float32"`. An input whose original wavenumbers were already rounded cannot recover them by conversion to Float64. The heritage O₂ table retains its native sampling.
 
 On 111 weak-band OCO-2 fits that converged with CPU Float64 and with both GPU table variants, retaining the original coordinates reduced the 95th-percentile absolute XCO₂ difference from 0.258 to 0.027 ppm. The corresponding modeled-radiance RMS difference fell from 0.137 to 0.0053 detector noise standard deviations. The corrected weak-band retrieval still reported `no_descent` on 14 of 128 attempted fits. Carry the fit status into downstream screening.
 

@@ -35,7 +35,8 @@ end
 
 function four_window_absco(path, gas, bands; FT=Float32)
     tables = map(bands) do band
-        AA.read_absco(path; wavenumber_range=band, architecture=AA.CPU(), broadener_vmr=:all, FT)
+        AA.read_absco(path; wavenumber_range=band, architecture=AA.CPU(), broadener_vmr=:all, FT,
+                      exact_wavenumbers=true)
     end
     lower, upper = tables
     lower.mol == upper.mol == AA.resolve_molecule(gas) && lower.iso == upper.iso ||

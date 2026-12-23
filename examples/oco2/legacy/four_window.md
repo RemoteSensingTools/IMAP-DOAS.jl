@@ -42,6 +42,12 @@ pressure, temperature and broadener axes. The same saved lookup tables
 load on CPU or CUDA and can be reused for different sounding selections. The
 staged recipe declares continuous wavenumber ranges so a moved or widened
 window cannot interpolate across the unsampled gap between the bands.
+The tables keep the wavenumbers of the ABSCO files in Float64. The statistics
+in this guide and in the [ratio validation](ratio_validation.md) come from
+tables with wavenumbers rounded to Float32. On the four soundings of the run
+file, the exact wavenumbers raise XCO₂ by 0.09–0.10 ppm in the weak band and
+0.02–0.06 ppm in the strong band. They leave the SIF estimates unchanged and
+the 771 nm O₂ scale within 0.05 posterior standard deviations.
 Use the matching orbit 58704a L1B, L2Met and local Toon line list.
 
 ```sh

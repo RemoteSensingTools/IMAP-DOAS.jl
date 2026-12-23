@@ -33,6 +33,6 @@ scale = first_value("continuum_radiance_scale") * first_value("sif_to_mw_m2_sr_n
 @show first_value("sif_sigma") * scale
 ```
 
-The fitted amplitude of 0.01755 in normalized radiance units gives **0.914 ± 0.202 mW m⁻² sr⁻¹ nm⁻¹** at the recipe's 757 nm reference. The conversion restores the photon radiance scale and multiplies by the photon energy. OCO measures one linear polarization. Assuming unpolarized emission, the corresponding total intensity is 1.83 ± 0.40 in the same units.
+The fitted amplitude of 0.01755 in normalized radiance units gives **0.914 ± 0.202 mW m⁻² sr⁻¹ nm⁻¹** at the recipe's 757 nm reference. That number is a label: the window covers 758.29–759.17 nm, so the value is the SIF near 758.7 nm. The conversion restores the photon radiance scale and multiplies by the photon energy. OCO measures one linear polarization. Assuming unpolarized emission, the corresponding total intensity is 1.83 ± 0.40 in the same units.
 
-This is **apparent SIF** at the instrument. The uncertainty is formal. The example leaves zero-level biases and Raman filling uncorrected. See [validation against measured spectra](../oco-sif-validation.md) before interpreting spatial patterns, and the [native reader](../../examples/oco2/native/README.md) to process an orbit.
+This is **apparent SIF** at the instrument. The uncertainty is formal. The example leaves zero-level biases and Raman filling uncorrected. Read [known limits and biases](limits.md) before you interpret SIF or compare it with another product. See [validation against measured spectra](../oco-sif-validation.md) before interpreting spatial patterns, and the [native reader](../../examples/oco2/native/README.md) to process an orbit.

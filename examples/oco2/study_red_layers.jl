@@ -191,7 +191,8 @@ function run_study(args)
     pairs_input = [Tuple(args[i:i+3]) for i in 4:4:length(args)]
     allunique(first,pairs_input) || throw(ArgumentError("repeat labels are ambiguous"))
     files = Dict(gas=>joinpath(absco,lowercase(gas)*"_v52.hdf") for gas in ("O2","H2O"))
-    absorption = Dict(gas=>AA.read_absco(path;wavenumber_range=ABSCO_COVERAGE,architecture=AA.CPU(),broadener_vmr=:all)
+    absorption = Dict(gas=>AA.read_absco(path;wavenumber_range=ABSCO_COVERAGE,architecture=AA.CPU(),broadener_vmr=:all,
+                                         exact_wavenumbers=true)
                       for (gas,path) in pairs(files))
     provenance = Dict{String,Any}(name=>Dict("path"=>path,"sha256"=>file_digest(path))
                                 for (name,path) in pairs(merge(files,Dict("solar"=>solar))))

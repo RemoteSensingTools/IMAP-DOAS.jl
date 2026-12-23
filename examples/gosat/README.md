@@ -86,9 +86,9 @@ and a two-polarization radiance and ±1σ residual figure in PNG and PDF.
 ## Measured comparison
 
 All ten fits converged. Across the five soundings, the residual RMS is
-0.814–1.039 times the native nominal 1σ noise, and the fitted O₂ column scales
-range from 0.941 to 1.059. The fitted detector shifts range from +21.71 to
-+23.04 pm. The three independently archived Level 2 wavelength arrays with
+0.814–1.038 times the native nominal 1σ noise, and the fitted O₂ column scales
+range from 0.945 to 1.064. The fitted detector shifts range from +21.71 to
++23.03 pm. The three independently archived Level 2 wavelength arrays with
 detector indices shift the same L1B channels by +22.72 to +27.77 pm at the
 median. The Level 2 processor fits coadded P and S data with different physics.
 

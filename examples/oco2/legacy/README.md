@@ -95,10 +95,10 @@ intersection. Radiance RMS and SIF values below are in mW m⁻² sr⁻¹ nm⁻¹
 
 | Sounding ID | Radiance RMS, Julia / IDP | RMS in L1B σ, Julia / IDP | Reduced χ², Julia / Julia N−1 / IDP | Julia apparent SIF ± legacy 1σ | IDP apparent SIF ± 1σ |
 | --- | ---: | ---: | ---: | ---: | ---: |
-| 2025071511105374 | 0.0446 / 0.0430 | 0.941 / 0.913 | 0.945 / 0.869 / 0.850 | +0.323 ± 0.114 | +0.142 ± 0.115 |
-| 2025071511210734 | 0.1220 / 0.1483 | 1.090 / 1.327 | 1.291 / 1.187 / 1.794 | +1.770 ± 0.274 | +1.082 ± 0.277 |
-| 2025071511271934 | 0.0823 / 0.0892 | 0.959 / 1.057 | 0.931 / 0.856 / 1.139 | +0.848 ± 0.205 | +0.438 ± 0.207 |
-| 2025071511271974 | 0.0898 / 0.0794 | 1.068 / 0.941 | 1.458 / 1.340 / 0.901 | +0.960 ± 0.207 | +0.500 ± 0.209 |
+| 2025071511105374 | 0.0446 / 0.0430 | 0.941 / 0.913 | 0.946 / 0.870 / 0.850 | +0.308 ± 0.114 | +0.142 ± 0.115 |
+| 2025071511210734 | 0.1224 / 0.1483 | 1.094 / 1.327 | 1.300 / 1.195 / 1.794 | +1.788 ± 0.274 | +1.082 ± 0.277 |
+| 2025071511271934 | 0.0823 / 0.0892 | 0.960 / 1.057 | 0.932 / 0.857 / 1.139 | +0.857 ± 0.205 | +0.438 ± 0.207 |
+| 2025071511271974 | 0.0896 / 0.0794 | 1.066 / 0.941 | 1.455 / 1.337 / 0.901 | +0.886 ± 0.206 | +0.500 ± 0.209 |
 
 The Julia O₂ scale reached its zero lower bound for soundings 2025071511105374
 and 2025071511271974. The four-sounding comparison tests the historical
@@ -106,18 +106,18 @@ model and current native data path. These results use different spectroscopy
 and detector coverage from the official operational fit.
 
 The ABSCO v5.2 variant also converged for all four soundings. Relative to
-HITRAN2024, the maximum change was 0.0087 mW m⁻² sr⁻¹ nm⁻¹ in apparent SIF
+HITRAN2024, the maximum change was 0.0089 mW m⁻² sr⁻¹ nm⁻¹ in apparent SIF
 and 0.012 in reduced χ².
 
 ### Detector range sensitivity
 
 Refitting the same four HITRAN2024 spectra with `pixels = [38, 89]` isolates
 the impact of using the official 52-detector interval. All four fits converged.
-Over the shared pixels, Julia's median noise-weighted RMS decreased from 1.014
-to 0.963 times the L1B noise, and p95 decreased from 1.087 to 1.043. The IDP
+Over the shared pixels, Julia's median noise-weighted RMS decreased from 1.013
+to 0.963 times the L1B noise, and p95 decreased from 1.090 to 1.046. The IDP
 median and p95 on those same pixels were 0.999 and 1.286. Re-expressing both
-Julia estimates at detector 61, changing the range shifted SIF by −0.032 to
-+0.114 mW m⁻² sr⁻¹ nm⁻¹. The narrower range retained positive Julia–IDP
+Julia estimates at detector 61, changing the range shifted SIF by −0.026 to
++0.104 mW m⁻² sr⁻¹ nm⁻¹. The narrower range retained positive Julia–IDP
 differences for all four soundings. The comparison script accepts these two
 specific detector ranges, validates the corresponding continuum references
 and reports SIF at detector 61 for the range comparison.
@@ -125,24 +125,24 @@ and reports SIF at detector 61 for the range comparison.
 ### Larger native ABSCO batches
 
 All fits converged in two overlapping 58704a ABSCO v5.2 batches. The
-64-sounding batch used 8 frames and 8 footprints. The 512-sounding batch
-used 64 frames and the same 8 footprints. Every Julia fit used 63 detectors
-and shared 52 with IDP.
+64-sounding batch used frames 5298–5305 and all 8 footprints. The
+512-sounding batch used frames 5270–5333. Every Julia fit used 63 detectors
+and shared 52 with IDP. Two of the 512 fits exceed the reduced χ² ceiling of
+10 and report no SIF, so the SIF statistics use 510 pairs.
 
 | Soundings | Julia RMS / L1B σ, median / p95 | IDP RMS / L1B σ, median / p95 | Julia − IDP SIF, median / p95 (mW m⁻² sr⁻¹ nm⁻¹) |
 | ---: | ---: | ---: | ---: |
-| 64 | 1.107 / 1.443 | 1.089 / 1.310 | +0.465 / +0.551 |
-| 512 | 1.095 / 1.476 | 1.106 / 1.390 | +0.464 / +0.745 |
+| 64 | 1.107 / 1.444 | 1.089 / 1.310 | +0.452 / +0.569 |
+| 512 | 1.095 / 1.467 | 1.105 / 1.386 | +0.461 / +0.714 |
 
 The comparison writes `summary.csv` with these statistics and solver status
 counts by footprint. In the 512-sounding batch, each footprint had 64
-converged fits and a median SIF difference between +0.435 and +0.502 mW m⁻²
+converged fits and a median SIF difference between +0.430 and +0.503 mW m⁻²
 sr⁻¹ nm⁻¹.
 
-
 On those 512 soundings Julia's median reduced χ² was 1.294 using effective
-degrees of freedom, or 1.190 with the N−1 convention. The median reported
-B11.2 reduced χ² was 1.246. The Julia and B11.2 spectra use different
+degrees of freedom, or 1.189 with the N−1 convention. The median reported
+B11.2 reduced χ² was 1.245. The Julia and B11.2 spectra use different
 detector counts. Use the common-pixel RMS above for a comparison with
 identical support and noise.
 
@@ -153,11 +153,11 @@ in nm and dimensionless solar transmission. To replay the 2012 archived solar
 input, use `sun_transmission_wl_band1_simulator.dat` from `static_input/solarSpec`.
 The product records the SHA-256 of the spectrum used.
 
-On the same 512 ABSCO soundings, that solar file yielded 507 converged fits
-and five iteration limits. On the 507 common successes the median Julia minus
-IDP apparent SIF was +0.464 with the Toon spectrum and −0.077 with the archived
-spectrum, in mW m⁻² sr⁻¹ nm⁻¹. Their median residual RMS values were 1.094 and
-1.192 times L1B noise, respectively (official IDP 1.104). Switching solar spectra alone accounts for the magnitude and direction of
+On the same 512 ABSCO soundings, that solar file yielded 510 converged fits
+and two iteration limits. On the 508 common fits with SIF the median Julia minus
+IDP apparent SIF was +0.461 with the Toon spectrum and −0.084 with the archived
+spectrum, in mW m⁻² sr⁻¹ nm⁻¹. Their median residual RMS values were 1.095 and
+1.191 times L1B noise, respectively (official IDP 1.104). Switching solar spectra alone accounts for the magnitude and direction of
 the median offset in this sample. Keep the newer Toon spectrum for the
 science recipe. For an IDP algorithm comparison, match the solar spectrum
 before comparing raw SIF. B11.2 names a 2021 table, and the 2012 table here
@@ -206,6 +206,9 @@ julia --project=. examples/oco2/legacy/toon_resolution.jl /data/toon-2024 /data/
 ```
 
 ### Operational throughput
+
+The timings and full-orbit statistics of this section were measured before the
+air columns used local gravity and have not been repeated.
 
 With Julia 1.12.6 on an Intel Xeon Platinum 8462Y+, the native ABSCO v5.2
 757 nm run took 14.44 s on one CPU thread and 6.65 s on eight for the same
@@ -295,16 +298,16 @@ SIF columns are in mW m⁻² sr⁻¹ nm⁻¹.
 
 | Sounding ID | RMS in L1B σ, Julia / IDP | Reduced χ², Julia / IDP | Julia SIF ± legacy 1σ | IDP SIF ± 1σ |
 | --- | ---: | ---: | ---: | ---: |
-| 2025071511105374 | 0.872 / 0.894 | 0.872 / 0.813 | +0.170 ± 0.086 | +0.045 ± 0.086 |
-| 2025071511210734 | 1.013 / 1.080 | 1.178 / 1.190 | +1.897 ± 0.207 | +1.181 ± 0.207 |
-| 2025071511271934 | 0.868 / 0.892 | 0.865 / 0.810 | +1.192 ± 0.156 | +0.795 ± 0.156 |
-| 2025071511271974 | 0.918 / 0.890 | 0.967 / 0.807 | +1.106 ± 0.158 | +0.691 ± 0.157 |
+| 2025071511105374 | 0.856 / 0.894 | 0.842 / 0.813 | +0.167 ± 0.086 | +0.045 ± 0.086 |
+| 2025071511210734 | 0.967 / 1.080 | 1.074 / 1.190 | +1.883 ± 0.206 | +1.181 ± 0.207 |
+| 2025071511271934 | 0.859 / 0.892 | 0.848 / 0.810 | +1.187 ± 0.156 | +0.795 ± 0.156 |
+| 2025071511271974 | 0.912 / 0.890 | 0.955 / 0.807 | +1.097 ± 0.157 | +0.691 ± 0.157 |
 
 All 512 fits in frames 5270–5333 converged and matched 54 official detectors.
-Median noise-normalized RMS was 0.962 for Julia and 1.001 for IDP. Median
-reduced χ² was 1.063 for Julia and 1.021 for IDP. Julia's N−1 diagnostic
-was 0.943. The median Julia–IDP raw SIF difference was +0.400 mW m⁻² sr⁻¹
-nm⁻¹, and the 95th percentile of the absolute difference was 0.632.
+Median noise-normalized RMS was 0.949 for Julia and 1.001 for IDP. Median
+reduced χ² was 1.033 for Julia and 1.021 for IDP. Julia's N−1 diagnostic
+was 0.916. The median Julia–IDP raw SIF difference was +0.397 mW m⁻² sr⁻¹
+nm⁻¹, and the 95th percentile of the absolute difference was 0.645.
 
 ### Solar-reference controls
 
@@ -318,9 +321,9 @@ removing `solar_stretch` from the window's state list and recipe.
 
 | Solar source | Stretch | Median RMS in L1B σ | Median reduced χ² | Median raw SIF difference from IDP | p95 absolute difference |
 | --- | --- | ---: | ---: | ---: | ---: |
-| Toon 2024 | Fitted | 0.962 | 1.063 | +0.400 | 0.632 |
-| Archived table | Fitted | 1.019 | 1.192 | −0.007 | 0.024 |
-| Toon 2024 | Unity | 0.978 | 1.075 | +0.398 | 0.621 |
+| Toon 2024 | Fitted | 0.949 | 1.033 | +0.397 | 0.645 |
+| Archived table | Fitted | 0.998 | 1.145 | −0.013 | 0.019 |
+| Toon 2024 | Unity | 0.963 | 1.043 | +0.393 | 0.635 |
 
 Differences use mW m⁻² sr⁻¹ nm⁻¹. All runs converged on all 512 soundings.
 The sample contains 510 land soundings (at least 99.9% L1B land fraction)
@@ -343,6 +346,8 @@ statuses. The largest modeled-spectrum difference was 4.94 × 10⁻⁷ of the
 L1B noise. These are single warmed timings with concurrent jobs on the host.
 
 ### Full orbit 58704a
+
+This orbit was run before the air columns used local gravity and has not been repeated.
 
 On eight threads of an Intel Xeon Platinum 8462Y+, the warmed Toon/ABSCO
 run took 305.73 s end to end (175.4 input soundings/s), including L1B/Met
