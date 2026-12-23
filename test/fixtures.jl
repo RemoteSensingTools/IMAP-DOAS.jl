@@ -119,7 +119,8 @@ function dense_covariance_mixed_input(;transform=identity)
     n = length(λ)
     perturbation = [sin(1.3k) for k in 1:n]
     table = Dict("wavelength_nm"=>λ,"detector_nm"=>λ,"response"=>Matrix{Float64}(I,n,n),
-        "solar"=>solar,"noise_sigma"=>fill(DENSE_MIXED_NOISE,n),"pressure_hpa"=>[750.],"optical_depth/O2"=>reshape(tau,:,1))
+        "solar"=>solar,"noise_sigma"=>fill(DENSE_MIXED_NOISE,n),"pressure_hpa"=>[750.],"optical_depth/O2"=>reshape(tau,:,1),
+        "incident_airmass"=>[1.],"viewing_airmass"=>[1.])
     a = 0.8 .* (beam .+ 0.02) .* exp.(DENSE_MIXED_NOISE .* perturbation)
     b = 2 .* beam .+ 0.01 .+ 0.004 .* DENSE_MIXED_OFFSET_SHAPE .+ DENSE_MIXED_NOISE .* reverse(perturbation)
     return recipe, Dict("a"=>merge(table,Dict("radiance"=>a)),"b"=>merge(table,Dict("radiance"=>b)))
@@ -332,7 +333,7 @@ function mixed_fit_scene(;precision=Float64,independent=false)
     beam = solar .* exp.(-2 .* tau)
     table = Dict("wavelength_nm"=>λ,"detector_nm"=>λ,"response"=>Matrix{Float64}(I,24,24),
         "solar"=>solar,"noise_sigma"=>fill(0.001,24),"pressure_hpa"=>[750.],
-        "optical_depth/O2"=>reshape(tau,:,1))
+        "optical_depth/O2"=>reshape(tau,:,1),"incident_airmass"=>1.0,"viewing_airmass"=>1.0)
     a,b = 0.8 .* (beam .+ 0.02), 2 .* beam
     noise_b = independent ? fill(Inf,length(b)) : table["noise_sigma"]
     scene = prepare(recipe,Dict("a"=>merge(table,Dict("radiance"=>a)),

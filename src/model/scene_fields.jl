@@ -96,6 +96,7 @@ function read_sounding(node,r,T,frame,footprint,sources; sounding_id=0, is_fire=
             haskey(node,path) || throw(ArgumentError("scene lacks $path"))
             input = subgroup(node,path)
             isnothing(opened) || push!(opened,input)
+            check_scene_datasets(input,w,r)
             return input
         end
         return read_sounding_windows(windows,r,T,frame,footprint,sources;sounding_id,is_fire,quality_flag)

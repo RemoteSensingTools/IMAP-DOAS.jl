@@ -175,9 +175,7 @@ function record_run_metadata!(a,r)
     solar = r.recipe.solar
     a["solar_source"] = solar_source_name(solar)
     solar_provenance!(a, solar)
-    absorbers = union((w.fixed_gases for w in r.recipe.windows)...,
-                      [s.species for s in r.recipe.states if s.kind isa GasProfileState])
-    for id in absorbers
+    for id in recipe_gases(r.recipe)
         isotope = isotope_for_id(id)
         isnothing(isotope) && continue
         a["spectroscopy_$(id)_hitran_molecule"] = isotope.gas.molecule

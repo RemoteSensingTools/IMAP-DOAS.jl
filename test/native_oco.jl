@@ -554,6 +554,8 @@ function check_native_optics(job,::Type{T}) where T
         raw = only(extension.native_windows(run.recipe,run.scene,orbit,obs,cache,(metadata,);precision=T))
         @test eltype(I.response_input(raw).matrix) === T
         @test !I.has_sample(raw,:spike_eof_score)
+        # Every name the reader supplies is one a scene window may hold.
+        @test isnothing(I.check_scene_datasets(raw,window,run.recipe))
 
         detector = cache[(1,window.id)]
         band = extension.native_band(orbit,detector.number,1,1)
@@ -768,7 +770,7 @@ end
         "radiance"=>[0.2,0.6,0.3],"noise_sigma"=>[0.01,Inf,0.01],"pressure_hpa"=>[700.],
         "optical_depth/O2"=>reshape(collect(range(0.1;step=0.01,length=n)),:,1),"solar"=>collect(range(0.8;step=0.02,length=n)),
         "absorption_wavelength_nm"=>gasgrid,"solar_wavelength_nm"=>sungrid,
-        "telluric_doppler_factor"=>tel,"solar_doppler_factor"=>sol)
+        "telluric_doppler_factor"=>tel,"solar_doppler_factor"=>sol,"incident_airmass"=>1.0,"viewing_airmass"=>1.0)
     build() = only(only(I.prepare(recipe,Dict("a"=>g)).groups))
     @test build().pixel == [38,39,40]
     for (key,grid,name,ends) in (("absorption_wavelength_nm",gasgrid,"gas",(left+1,left+nodes)),

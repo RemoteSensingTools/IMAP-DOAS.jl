@@ -92,6 +92,7 @@ end
                 node["optical_depth/H2O"]=reshape(tau,:,1)
                 node["radiance"]=expected
                 node["noise_sigma"]=fill(1e-4,length(expected))
+                node["incident_airmass"], node["viewing_airmass"] = 1., 1.
             end
         end
         r=read_recipe(recipe)
@@ -157,7 +158,8 @@ end
     mixed = RetrievalModel((b,w(:a;fit_space=LogRadianceSpace()),gas))
     data = Dict("wavelength_nm"=>λ,"detector_nm"=>λ,"solar"=>ones(21),
         "response"=>Matrix{Float64}(I,21,21),"radiance"=>1.2 .* exp.(-2τ),
-        "noise_sigma"=>fill(0.002,21),"pressure_hpa"=>[500.],"optical_depth/O2"=>reshape(τ,:,1))
+        "noise_sigma"=>fill(0.002,21),"pressure_hpa"=>[500.],"optical_depth/O2"=>reshape(τ,:,1),
+        "incident_airmass"=>[1.],"viewing_airmass"=>[1.])
     noisy = deepcopy(data)
     noisy["radiance"][3] = -0.1   # finite in radiance space, excluded from log space
     noisy["noise_sigma"][3] = 10

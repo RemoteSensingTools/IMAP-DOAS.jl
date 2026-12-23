@@ -85,6 +85,32 @@ function check_spectral_support(grid, required, name; fixed=true, reach=(0,0))
     return nothing
 end
 
+detector_weights(R::AbstractMatrix) = R
+detector_weights(R::CachedNativeResponse) = R.matrix
+"""
+    check_response_coverage(table_nm, R, wavelength_nm, doppler, name, window)
+
+Require the table `name` on the rest wavelengths `table_nm` to cover the
+window's detectors with their instrument response: beyond a table's ends the
+spectrum is held at the end value, so no detector may have more than
+`MAX_HELD_RESPONSE` of its response there. `R` is the response (detector ×
+`wavelength_nm`), at the nominal detector wavelengths and the Doppler factors
+`doppler` of the soundings.
+"""
+function check_response_coverage(table_nm,R,wavelength_nm,doppler,name,w)
+    tolerance = SPECTRAL_SUPPORT_ULPS*eps(last(wavelength_nm))
+    lower, upper = first(table_nm)*maximum(doppler), last(table_nm)*minimum(doppler)
+    below = searchsortedfirst(wavelength_nm,lower-tolerance)-1
+    above = searchsortedlast(wavelength_nm,upper+tolerance)+1
+    outside = [1:below;above:length(wavelength_nm)]
+    isempty(outside) && return nothing
+    held = maximum(sum(abs,view(detector_weights(R),:,outside);dims=2))
+    held <= MAX_HELD_RESPONSE || throw(ArgumentError(
+        "the $name table of window $(w.id) covers only $lower to $upper nm at the instrument, and $(round(100held;digits=1)) % of a " *
+        "detector's response lies outside; extend the table toward the instrument grid $(first(wavelength_nm)) to $(last(wavelength_nm)) nm"))
+    return nothing
+end
+
 # Visit adjacent samples directly. These grids have at least two nodes here.
 minimum_grid_spacing(v) = minimum(i -> v[i+1]-v[i],firstindex(v):lastindex(v)-1)
 
@@ -436,8 +462,24 @@ function emission_samples(g,w,λ,::Type{T},sources) where T
     return samples, emission_wl, emission
 end
 
+"""
+Whether the light path's air masses enter the modeled radiance: without an
+absorber they do not in the non-scattering model, and only then may a scene
+leave them out.
+"""
+uses_air_mass(::NonScattering,gases) = !isempty(gases)
+uses_air_mass(::AbstractRadiativeTransfer,gases) = true
+air_mass_fields(::ReflectedSun) = (:incident_airmass,:viewing_airmass)
+air_mass_fields(::DirectSun) = (:incident_airmass,)
+
 """Validate each light path and compute the two Doppler factors in Float64."""
-function prepare_geometry(g,w,b,::Type{T}) where T
+function prepare_geometry(g,w,gases,transport,b,::Type{T}) where T
+    if uses_air_mass(transport,gases)
+        for key in air_mass_fields(w.path)
+            isnothing(quantity(g,key,nothing)) && throw(ArgumentError(
+                "the scene window $(w.id) has no $key; give the air mass of each leg (1 for a vertical path)"))
+        end
+    end
     sun = per_sounding(quantity(g,:incident_airmass, 1), b, T)
     view = view_airmass(w.path, g, b, T)
     all(>=(0),sun) && all(>=(0),view) || throw(ArgumentError("negative optical path air mass"))
@@ -532,7 +574,7 @@ function read_window(g,w,states,::Type{T},sources; frame=0, footprint=0, soundin
     interpolation_grid(x,name) = checked_interpolation_grid(centered(x),name)
     λc = centered_wavelength(sources.scratch,g,λ,ref,T)
     samples, emission_wl, emission = emission_samples(g,w,λ,T,sources)
-    sun, view, tel, solar_to_instrument = prepare_geometry(g,w,b,T)
+    sun, view, tel, solar_to_instrument = prepare_geometry(g,w,gases,sources.radiative_transfer,b,T)
     dry, vmr = prepare_gas_profiles(g,gases,pressure)
     context = PreparedPriorContext(g,pressure,dry,vmr,sources.spectroscopy,coefficients,states,Int(frame),Int(footprint),Int64(sounding_id))
     priors = Dict{String,ResolvedPrior}(s.id=>resolve_state_prior(s,context) for s in states
@@ -551,17 +593,22 @@ function read_window(g,w,states,::Type{T},sources; frame=0, footprint=0, soundin
     centered_solar_wl = centered(solar_wl)
     check_centered_solar_grid(sources.solar,centered_solar_wl)
     checked_interpolation_grid(centered_solar_wl,"$(w.id) solar wavelength grid")
-    if fixed_pixels || calibrated
-        # Flat or unused inputs have no spectral edge dependence.
-        if spectrally_varies(solar)
+    # Flat or unused inputs have no spectral edge dependence.
+    if spectrally_varies(solar)
+        if fixed_pixels || calibrated
             check_spectral_support(solar_wl, solar_spectral_support(λ,w,states,priors,solar_to_instrument,T), "solar";
                                    fixed=fixed_pixels, reach=stencil_reach(sources.interpolant))
+        else
+            check_response_coverage(solar_wl,R,λ,solar_to_instrument,"solar",w)
         end
     end
-    if (fixed_pixels || calibrated || shifts_absorption_wavelength(states)) &&
-            layer_depth_varies(fixed,coefficients,reflector_layer_depth,reflector_layer_curvature)
-        check_spectral_support(abs_wl, absorption_spectral_support(λ,w,states,s->priors[s.id].upper,tel,T), "gas";
-                               fixed=fixed_pixels, reach=stencil_reach(sources.interpolant))
+    if layer_depth_varies(fixed,coefficients,reflector_layer_depth,reflector_layer_curvature)
+        if fixed_pixels || calibrated || shifts_absorption_wavelength(states)
+            check_spectral_support(abs_wl, absorption_spectral_support(λ,w,states,s->priors[s.id].upper,tel,T), "gas";
+                                   fixed=fixed_pixels, reach=stencil_reach(sources.interpolant))
+        else
+            check_response_coverage(abs_wl,R,λ,tel,"absorption",w)
+        end
     end
     pixel = isnothing(mapped) ? Int[] : scene_vector(Int,mapped[sel])
     detector_ids = isempty(pixel) ? sel : pixel

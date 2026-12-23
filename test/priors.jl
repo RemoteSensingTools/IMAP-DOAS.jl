@@ -59,9 +59,10 @@ end
     λ = collect(range(758,759;length=15))
     n = length(λ)
     samples = Dict{String,Any}("wavelength_nm"=>λ,"detector_nm"=>λ,"solar"=>ones(n),
-        "response"=>Matrix(1.0I,n,n),"radiance"=>ones(n),"noise_sigma"=>fill(0.01,n),
-        "prior_mean/target"=>-2.0,"prior_sigma/target"=>3.0,"prior_upper/target"=>8.0,
-        "calibrated_shift"=>2.0,"calibration_error"=>0.5)
+        "response"=>Matrix(1.0I,n,n),"radiance"=>ones(n),"noise_sigma"=>fill(0.01,n),"incident_airmass"=>1.0,"viewing_airmass"=>1.0,
+        "prior_mean/target"=>-2.0,"prior_sigma/target"=>3.0,"prior_upper/target"=>8.0)
+    # Datasets of their own names, read by the recipe whose prior names them.
+    calibrated = merge(samples,Dict("calibrated_shift"=>2.0,"calibration_error"=>0.5))
     shift = Dict{String,Any}("kind"=>"shift","lower"=>-10.0,"upper"=>10.0)
 
     legacy = recipe_for(merge(shift,Dict("mean"=>1.0,"sigma"=>Inf,"walk_sigma"=>0.2,"accept_chi2"=>5.0)))
@@ -84,14 +85,14 @@ end
     gaussian = Dict("kind"=>"gaussian","center"=>stored("calibrated_shift"),
                     "uncertainty"=>stored("calibration_error"))
     gaussian_recipe = recipe_for(merge(shift,Dict("prior"=>gaussian)))
-    p = scene_prior(gaussian_recipe,samples)
+    p = scene_prior(gaussian_recipe,calibrated)
     @test (p.mean,p.sigma) == (2.0,0.5)
     @test (p.mean_source,p.sigma_source) == ("scene_field:calibrated_shift","scene_field:calibration_error")
     mktempdir() do directory
         path = joinpath(directory,"scene.h5")
         h5open(path,"w") do file
             window = create_group(file,"windows/band")
-            for (name,value) in samples
+            for (name,value) in calibrated
                 if !occursin('/',name)
                     window[name] = value
                 end

@@ -195,6 +195,14 @@ const SUGGESTED_NAMES = 3
 """Rounding allowance, in units of eps of the support bounds, of `check_spectral_support`."""
 const SPECTRAL_SUPPORT_ULPS = 16
 """
+Largest fraction of a detector's instrument response that may lie beyond the
+ends of a solar or absorption table, where the spectrum is held at its end
+value (`check_response_coverage`). The far wings of the measured OCO-2 line
+shape leave 0.5 % there in the bundled OCO-2 scene; a table that ends at the
+last detector's center leaves half.
+"""
+const MAX_HELD_RESPONSE = 0.01
+"""
 Smallest node spacing of an interpolation grid relative to its mean spacing.
 Bessel tangents divide node differences by the spacing, so near-duplicate
 nodes would amplify rounding of the node values into the interpolant.

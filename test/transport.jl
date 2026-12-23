@@ -10,6 +10,7 @@ function IMAPDOAS.parse_radiative_transfer(::Val{:analytic_slab}, table, directo
     return AnalyticSlab()
 end
 IMAPDOAS.transport_name(::AnalyticSlab) = "analytic_slab"
+IMAPDOAS.scene_datasets(::AnalyticSlab) = ("slab_source",)
 
 function IMAPDOAS.prepare_transport(::AnalyticSlab, raw, window, context)
     window.path isa ReflectedSun && isnothing(window.potassium) ||

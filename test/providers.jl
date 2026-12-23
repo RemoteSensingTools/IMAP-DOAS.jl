@@ -32,7 +32,7 @@ end
         data = Dict{String,Any}("wavelength_nm"=>λ, "detector_nm"=>d, "solar"=>ones(length(λ)),
             "pressure_hpa"=>p, "temperature_k"=>t, "dry_air_column"=>dry, "prior_vmr/CO2"=>vmr,
             "ils_delta_nm"=>deltas, "ils_response"=>shape, "radiance"=>ones(length(d)),
-            "noise_sigma"=>fill(0.001,length(d)))
+            "noise_sigma"=>fill(0.001,length(d)), "incident_airmass"=>1.0, "viewing_airmass"=>1.0)
         op = Instruments.prepare_compact_ils(λ,d,shape,deltas)
         mixed = joinpath(tmp,"mixed.par")
         write(mixed,hitran_line(2,6199.5)*"\n"*hitran_line(1,6200.5)*"\n")
