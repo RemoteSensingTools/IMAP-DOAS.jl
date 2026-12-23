@@ -13,7 +13,7 @@ julia --project=. bin/imap-doas run examples/spectroscopy/run.toml
 
 The first command prints the fitted parameters, priors, and continuum. The second writes `examples/spectroscopy/result.nc`. The synthetic observation has two atmospheric layers and a CO₂ column 4% above its reference.
 
-The product is a classic netCDF file in the CDF-5 variant. In MATLAB R2026a, the high-level readers such as `ncread` reject CDF-5, and the low-level `netcdf.getVar` can read it. For `format = "netcdf4"` in the run file's `[product]` table, `ncinfo`, `ncread` and `ncreadatt` work as usual.
+The product is a classic netCDF file in the CDF-5 variant. In MATLAB R2026a, the high-level readers such as `ncread` reject CDF-5, and the low-level `netcdf.getVar` can read it. With `format = "netcdf4"` in the run file's `[product]` table the same command writes a netCDF-4 file, which `ncinfo`, `ncread` and `ncreadatt` read as usual.
 
 In MATLAB, keep the repository root as your working directory. Open the CO₂ fit, find the column multiplier by name, and plot the measurement and fitted spectrum. The [bundled run](../../examples/spectroscopy/run.toml) sets `spectra = "all"` under `[product]` to keep the per-pixel spectra. If an older file lacks `co2__modeled`, or its `co2__radiance` is all NaN, move the old product aside and rerun the example with this setting.
 

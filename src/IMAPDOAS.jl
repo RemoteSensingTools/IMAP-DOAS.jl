@@ -18,8 +18,9 @@ import AtmosphericAbsorption as AA
 import RetrievalIO
 import Dates
 using FileWatching.Pidfile: trymkpidlock
-# Loaded for its RetrievalIO extension: Blosc codecs for Zarr products.
+# Loaded for their RetrievalIO extensions: Blosc codecs for Zarr products, and netCDF-4 products.
 import Blosc
+import NCDatasets
 
 export RetrievalModel, Recipe, Window, State, Run, CPU, NVIDIA, DetectorConvolution, SparseConvolution, FootprintConvolution, read_recipe, read_run, inspect,
     AnalyticJacobian, FiniteDifferenceJacobian, FitAcceptance, ConvergedOnly, DecrementBounded, ReducedChi2Ceiling, AbstractFirstGuess, RecipeFirstGuess, PreviousFootprintMedian, SpectralInterpolant, LinearInterpolant, CatmullRomInterpolant,

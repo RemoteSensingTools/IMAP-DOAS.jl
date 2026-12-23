@@ -27,7 +27,7 @@ The choices are parsed once into types (`ColumnarOutput{F,P}` with a
 `RetrievalIO` format `F` and a spectra policy `P`). In Julia, pass one to
 `Run`: `Run(model; scene, output, product=ColumnarOutput(IMAPDOAS.RetrievalIO.CDF5(); omit=()))`
 writes CDF-5 and keeps the prior trace. An unsupported combination fails when
-the run file is read: CDF-5 has no compression, netCDF-4 needs NCDatasets loaded and cannot store Blosc
+the run file is read: CDF-5 has no compression, netCDF-4 cannot store Blosc
 codecs, and the zstd filter is used only if netCDF-C has the HDF5 plugin.
 
 ## Products of earlier versions
