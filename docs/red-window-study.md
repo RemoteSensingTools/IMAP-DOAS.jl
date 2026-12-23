@@ -218,7 +218,8 @@ Use [the OCO-3 subset assembler](../examples/oco2/assemble_red_l1b.py) when
 input fields arrive in multiple OPeNDAP files. Pass the ILS/header subset,
 science subset, supplementary L1B geometry/continuum subset, Met subset and
 output path. If one L1B subset already contains both science and supplementary
-variables, pass its path twice. The replay saves each fixed map, the input
+variables, pass its path twice. The native reader needs `sounding_altitude` for
+local gravity; assemble subsets made before 2026-12-23 again. The replay saves each fixed map, the input
 SHA-256s and per-scene outcomes. The Python summary preserves both fit-pair
 denominators and the absolute signed-injection errors.
 

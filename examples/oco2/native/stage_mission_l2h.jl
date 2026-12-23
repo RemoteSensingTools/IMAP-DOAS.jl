@@ -125,7 +125,7 @@ function write_mission_stage(work,l1b,met,solar,water,oxygen,options;effective_o
     oco = Dict{String,Any}("l1b"=>l1b,"met"=>met,"grid_step_nm"=>0.001,
         "geometry"=>"oco_v42_4","atmosphere"=>"hydrostatic","detector_quality"=>"early_o2_spatial",
         "detector_pixel_map"=>detector_map,
-        # O₂ band, footprint 1: pixel 46 also sees light of footprint 2 (see modern_sif_run.toml).
+        # O₂ band, footprint 1: the signal of pixel 46 depends on the brightness of footprint 2 (see modern_sif_run.toml).
         "excluded_detector_pixels"=>Dict("o2"=>Dict("1"=>[46])))
     haskey(options,"frames") && (oco["frames"] = options["frames"])
     haskey(options,"footprints") && (oco["footprints"] = options["footprints"])

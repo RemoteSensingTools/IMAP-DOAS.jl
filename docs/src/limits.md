@@ -4,9 +4,11 @@ Read this page before you interpret fluorescence (SIF) or the fitted reflector p
 
 | Limit | Size of the effect | Most important for |
 |---|---|---|
+| [Fitted pressure above Met](#The-fitted-pressure-is-above-the-surface-pressure) | +6 to +16 hPa over clear, bright land; partly unexplained | Every use of the pressure |
 | [SIF is fitted as if nothing absorbed it](#Fluorescence-is-not-re-absorbed) | Per 1 % of real SIF: pressure +4 hPa, 771 nm SIF 1 % too low | Vegetation |
-| [No Rayleigh scattering](#Rayleigh-scattering-is-missing) | Pressure −27 hPa at albedo 0.10 to +4 hPa at 0.50 | Dark surfaces |
-| [O₂ table read linearly in temperature](#The-oxygen-absorption-table) | Pressure 0.9–1.4 hPa too low | Every sounding |
+| [No Rayleigh scattering](#Rayleigh-scattering-is-missing) | High sun: pressure −27 hPa at albedo 0.10 to +4 hPa at 0.50. Low sun: about twice as negative | Dark surfaces, low sun |
+| [No Raman scattering](#Raman-scattering-is-missing) | Looks like SIF of about 0.2–0.5 % of the continuum | Dark surfaces, low sun |
+| [O₂ table read linearly in temperature](#The-oxygen-absorption-table) | Pressure 0.9–1.4 hPa too low in warm scenes, more in cold ones | Every sounding |
 | [O₂ table without NASA's empirical factor](#The-oxygen-absorption-table) | Pressure 1.7 hPa higher than with the factor | Comparison with NASA's Level 2 |
 | [Plane-parallel air mass](#Air-mass-at-low-sun) | Solar path 3 % too long at 80°, 11 % at 85°; pressure −9 hPa at 80° | Low sun |
 | [Labels 757 and 771 nm](#The-labels-757-and-771-nm) | SIF refers to 758.7 and 769.95 nm | Comparison of SIF products |
@@ -14,6 +16,17 @@ Read this page before you interpret fluorescence (SIF) or the fitted reflector p
 | [Detector noise is correlated](#Posterior-errors-are-too-small) | Real random error 10–20 % above the posterior σ | Averages and significance tests |
 
 SIF in percent means percent of the continuum radiance. "Pressure" is the reflector pressure fitted near 770 nm by the [modern SIF recipe](../../examples/oco2/native/modern_sif_recipe.toml). Unless a section says otherwise, the numbers come from clear land soundings of OCO-2 orbit 58704a (15 July 2025) at solar zenith angles of 17° to 33°, viewed near nadir. They show the size and sign of each effect. They are not corrections.
+
+## The fitted pressure is above the surface pressure
+
+Over clear, bright land the fitted pressure should be close to the surface pressure of the meteorology (Met). It is higher. The size depends on the orbit, and the effects on this page explain only part of it.
+
+| Orbit | Scenes | Soundings | Median of fitted minus Met pressure | Middle 68 % |
+|---|---|---:|---:|---:|
+| 58704a, July 2025 | Sahara, 17–30° N, sun at 18° | 4751 | +16.3 hPa | +12 to +21 hPa |
+| 34792a, 2021 | All land, every 40th frame | 487 | +6.1 hPa | −11 to +16 hPa |
+
+These are accepted fits with a reduced χ² below 1.5 that lie within 50 hPa of Met. Albedo 0.5 and high sun add about 4 hPa through missing Rayleigh scattering, the oxygen table takes away about 1 hPa, and there is no fluorescence in the Sahara. About 13 hPa of the difference on orbit 58704a has no known cause. Do not read the fitted pressure as an absolute surface pressure.
 
 ## Fluorescence is not re-absorbed
 
@@ -46,12 +59,25 @@ The model follows direct sunlight only. Air molecules also scatter light, about 
 
 The simulated spectra contain single Rayleigh scattering over a Lambertian surface, without polarization and aerosol, for the same two soundings. A cruder treatment of the diffuse light moves the pressure by up to 6 hPa at albedo 0.50, so trust the trend more than the sign at high albedo. Aerosol and thin cloud scatter too, and the model omits them as well.
 
+Low sun makes the effect larger, because sunlight crosses more air. For one sounding with the sun at 66°, the pressure changes by −88, −46, −21, −11 and −3 hPa at albedo 0.05, 0.10, 0.20, 0.30 and 0.50.
+
+## Raman scattering is missing
+
+About 3 % of the light that air molecules scatter changes its wavelength (rotational Raman scattering). It fills in the solar lines, just as SIF does, and the fit counts it as SIF. A single-scattering estimate gives these amounts.
+
+| Surface albedo | Sun at 33° | Sun at 60° |
+|---:|---:|---:|
+| 0.10 | 0.35 % | 0.55 % |
+| 0.30 | 0.2 % | 0.3 % |
+
+The estimate ignores absorption by O₂, so the real effect in the 771 nm window is somewhat smaller. It is part of the fitted zero level, but it changes with brightness and sun angle.
+
 ## The oxygen absorption table
 
 Two properties of the ABSCO v5.2 O₂ table affect every fitted pressure. For scale, a 1 % larger O₂ optical depth lowers the pressure by 3.2–3.8 hPa.
 
-- **Temperature.** The table has a node every 10 K, and the model interpolates linearly between them. Compared with a cubic interpolation this makes the O₂ optical depth 0.2–0.3 % too large and the pressure 0.9–1.4 hPa too low (five soundings, independent forward model).
-- **Empirical factor.** NASA's own Level 2 retrieval multiplies the O₂ table by 1.0048. This is an empirical tuning that reduces the bias of its surface pressure, documented for the B10 retrievals with table v5.1. The v5.2 O₂ table is identical to v5.1, so it does not contain the factor. IMAP-DOAS uses the table as distributed, without the factor. With it, the pressure of four measured soundings falls by 1.5–1.8 hPa and SIF stays the same. Whether to apply it is undecided. (OCO-2 and OCO-3 Level 2 Full Physics ATBD, OCO D-55207, Version 2.0 Rev 3, p. 19.)
+- **Temperature.** The table has a node every 10 K, and the model interpolates linearly between them. Compared with a cubic interpolation this makes the O₂ optical depth 0.2–0.3 % too large and the pressure 0.9–1.4 hPa too low (five warm soundings, independent forward model). Cold air is worse: halfway between two nodes at 932 hPa, the optical depth is 0.23 % too large at 316 K and 0.60 % at 256 K.
+- **Empirical factor.** NASA's own Level 2 retrieval multiplied the O₂ table v5.1 by 1.0048 in build B10. This is an empirical tuning that reduces the bias of its surface pressure. The v5.2 O₂ table is identical to v5.1, so it does not contain the factor. IMAP-DOAS uses the table as distributed, without the factor. With it, the pressure of four measured soundings falls by 1.5–1.8 hPa and SIF stays the same. Whether to apply it is undecided. (OCO-2 and OCO-3 Level 2 Full Physics ATBD, OCO D-55207, p. 19. The cover says Version 2.0 Rev 3, December 2020; the title page says Version 3.0 Rev 1, January 2021.)
 
 ## Air mass at low sun
 
@@ -63,6 +89,8 @@ The default `[oco] geometry = "plane_parallel"` uses 1/cos of the zenith angle f
 | Change of the fitted pressure | −0.6 hPa | −2.2 hPa | −4.0 hPa | −8.8 hPa | −23 hPa |
 
 The pressures are medians of 64 measured soundings of orbit 58704a per column, fitted with both formulas. The excess reaches 11 % at 85° and 47 % at 88°. The fits still converge and are accepted. SIF changes by less than 0.01 %. `geometry = "oco_v42_4"` uses Kasten–Young and rejects solar zenith angles of 85° and more. The [modern run template](../../examples/oco2/native/modern_sif_run.toml) selects it.
+
+The table compares two formulas. O₂ absorbs lower in the atmosphere than the average air molecule, so the true excess of 1/cos for the O₂ absorption is smaller, 1.9–2.5 % at 80° instead of 3.1 %. Kasten–Young therefore corrects slightly too much.
 
 ## The labels 757 and 771 nm
 
