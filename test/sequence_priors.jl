@@ -66,6 +66,9 @@ using Test, IMAPDOAS, LinearAlgebra, TOML
     @test all(r -> r.warm_started && r.previous_frame == 1 && r.previous_sounding_id == 1001,warm.prior_trace)
     @test warm.prior_trace[shift].base_mean == 0.1
     @test warm.prior_trace[shift].base_sigma == 1.0
+    # A warm start beyond this sounding's upper bound starts at the bound.
+    bounded = module_ref.group_inputs(group(8.;shift_upper=0.5),context(2),history;acceptance=module_ref.DEFAULT_FIT_ACCEPTANCE)
+    @test bounded.initial[shift,1] == 0.5f0
     ambiguous = group(8.;second_anchor=9.)
     @test_throws "one positive slant-column anchor" module_ref.group_inputs(ambiguous,context(2),history;acceptance=module_ref.DEFAULT_FIT_ACCEPTANCE)
     @test_throws "one positive slant-column anchor" module_ref.save_walk!(copy(history),context(2),ambiguous,warm,accepted)

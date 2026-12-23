@@ -16,7 +16,7 @@ import InstrumentOperator
 const IMC = IMAPDOAS
 const RIO = IMAPDOAS.RetrievalIO
 
-export product_extension, delivered_soundings, check_product_fits, check_row_assembly
+export product_extension, delivered_soundings, check_product_fits, check_units, check_row_assembly
 
 product_extension(::RIO.ZarrStore) = "zarr"
 product_extension(::RIO.ProductFormat) = "nc"
@@ -68,6 +68,40 @@ function check_product_fits(run, path; soundings=delivered_soundings(run))
     @test isempty(product.differing)
     @test compared > 0
     return compared
+end
+
+#### Declared units
+
+"""Unit of every dimensional column, by its field name (the name without its fit group)."""
+const PRODUCT_UNITS = Dict(field => unit for (unit, fields) in (
+    "hPa" => ["surface_pressure_hpa"],
+    "kg m-2" => ["h2o_anchor_kg_m2"],
+    "molecules cm-2" => ["column_vertical_column", "column_vertical_column_sigma", "column_reference_vertical_column",
+                         "column_dry_air_column", "numerator_column", "denominator_column"],
+    "photons s-1 m-2 sr-1 um-1" => ["radiance_scale_photons"],
+    "mW m-2 sr-1 nm-1 per (photons s-1 m-2 sr-1 um-1)" => ["sif_to_mw_m2_sr_nm_per_photon_radiance"],
+    "mW m-2 sr-1" => ["potassium_area_mw_m2_sr", "potassium_sigma_mw_m2_sr"],
+    "mW m-2 sr-1 nm" => ["potassium_area_fwhm_covariance_mw_m2_sr_nm"],
+    "nm" => ["detector_nm", "continuum_detector_nm", "continuum_wavelength_nm", "sif_reference_nm", "potassium_intrinsic_fwhm_nm",
+             "potassium_intrinsic_fwhm_sigma_nm", "potassium_lorentz_hwhm_nm"],
+    "pm" => ["potassium_screen_seed_lorentz_hwhm_pm", "potassium_quick_lorentz_hwhm_pm"],
+    "degree" => ["solar_zenith_angle", "solar_azimuth_angle", "sensor_zenith_angle", "sensor_azimuth_angle"],
+    "degrees_north" => ["latitude", "latitude_bounds"], "degrees_east" => ["longitude", "longitude_bounds"],
+    "m" => ["surface_altitude"], "percent" => ["land_fraction"], "s" => ["time_tai93"],
+    "seconds since 1970-01-01 00:00:00" => ["time"]) for field in fields)
+
+"""
+The product `run` declares gives each field of `PRODUCT_UNITS` its unit, and gives none of these
+units to another field: a new dimensional column needs an entry.
+"""
+function check_units(run)
+    schema = IMC.describe_product(run, run.product).main.schema
+    units = [v.name => v.attributes["units"] for v in vcat(schema.variables, schema.statics) if haskey(v.attributes, "units")]
+    wrong = filter(units) do (name, unit)
+        field = last(split(name, IMC.COLUMNAR_NAME_SEPARATOR))
+        (haskey(PRODUCT_UNITS, field) || unit in values(PRODUCT_UNITS)) && get(PRODUCT_UNITS, field, nothing) != unit
+    end
+    @test isempty(wrong)
 end
 
 #### Values placed by the IDs the product stores

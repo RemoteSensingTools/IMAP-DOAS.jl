@@ -53,7 +53,7 @@ using Main.TestFixtures
 ```
 
 The product checks of the writer tests (every delivered fit read back from the
-product) are loaded the same way from [product_checks.jl](product_checks.jl).
+product, every dimensional column declared in its unit) are loaded the same way from [product_checks.jl](product_checks.jl).
 Almost all of the suite's time is compilation: each distinct type combination of a recipe (windows,
 states and their priors, solver, interpolant, precision) is compiled once per
 process. A test therefore reuses a fixture's recipe unless its own

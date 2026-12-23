@@ -670,6 +670,7 @@ end
     allbits = reduce(|,ext.RADIANCE_QUALITY_BITS)
     @test iszero(ext.documented_radiance_bits(""))
     @test ext.documented_radiance_bits("34: sco2 rad wrapped, 37: anything") == UInt64(1)<<34
+    @test iszero(ext.documented_radiance_bits("34: o2 rad wrapped"))    # bit 34 belongs to the strong CO₂ band
     @test !ext.native_quality_ok([1],UInt64(1)<<34,UInt64(0))
     for band in 1:3, bit in (15+band,28+band,31+band)
         flag = UInt64(1)<<bit
@@ -827,6 +828,12 @@ end
                     @test only(w.incident_airmass) ≈ secd(h["SoundingGeometry/sounding_solar_zenith"][fp,frame])
                 end
             end
+        end
+        # The hydrostatic atmosphere is one per band and ends at the band's own Met surface pressure.
+        NativeExtension.with_oco(run.scene) do orbit
+            surface_hpa(band) = last(NativeExtension.native_profile(orbit,1,1;band).pressure_edges_hpa)
+            @test surface_hpa.(1:3) == orbit.variables.meteo.surface_pressure[:,1,end] ./ 100
+            @test allunique(NativeExtension.atmosphere_key.(Ref(I.HydrostaticOCOAtmosphere()),1:3))
         end
         # The fit of the archived water subcolumns, and its provenance in the product.
         attrs = product_rows(run_retrieval(run)).attributes

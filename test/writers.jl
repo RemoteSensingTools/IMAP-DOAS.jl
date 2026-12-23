@@ -26,6 +26,7 @@ function writer_scene(dir; frames=WRITER_FRAMES, offset=0.0, name="observations.
         recipe_version=1
         [windows."$window"]
         range_nm=[769.96,770.26]
+        reference_nm=771.0
         emission="apparent"
         """)
     scene = joinpath(dir, name)
@@ -90,6 +91,7 @@ function scenario_product(recipe, scene, stem; spectra=AllSpectra())
     run = Run(recipe; scene, output=stem * ".nc", product=ColumnarOutput(RetrievalIO.CDF5(), spectra; batch_rows=2))
     path = run_retrieval(run)
     check_product_fits(run, path)
+    check_units(run)
     header = RetrievalIO.read_classic_header(path)
     @test header.attributes["schema_violation_count"] == 0
     @test header.attributes["product_qa"] == "passed"
@@ -319,12 +321,13 @@ end
             @test all(isnan, undeclared.sif_to_mw_m2_sr_nm)
             statics = [s.name for s in IM.describe_product(job("units.nc", o), o).main.schema.statics]
             @test "red__sif_reference_nm" in statics && !("red__sif_to_mw_m2_sr_nm_per_photon_radiance" in statics)
-            # A scene that gives the scale in every sounding declares photon radiance.
+            # A scene that gives the scale in every sounding declares photon radiance. The energy of a photon
+            # is that at the reference wavelength (771 nm here), not at the window center (770.11 nm).
             photon_dir = mkpath(joinpath(dir, "photon"))
             _, photon_scene = writer_scene(photon_dir; radiance_scale_photons=2.5e19)
             photon = job("photon.nc", o; scene=photon_scene)
             g = only(IM.describe_product(photon, o).groups)
-            @test g.sif_to_mw_m2_sr_nm == IM.photon_to_mw_m2_sr_nm.(g.sif_reference_nm)
+            @test g.sif_reference_nm == [771.0] && g.sif_to_mw_m2_sr_nm == IM.photon_to_mw_m2_sr_nm.(g.sif_reference_nm)
             path = run_retrieval(photon)
             reference = RetrievalIO.read_variable(RetrievalIO.CDF5(), path, "red__sif_reference_nm")
             @test reference == g.sif_reference_nm

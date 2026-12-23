@@ -184,6 +184,20 @@ function stacked_fit_inputs(; precision=Float64)
     return groups, inputs, recipe.algorithm
 end
 
+"""
+A fit that ends without descent is accepted by its remaining step √d² in posterior σ, not by the
+solver's d²: steps just inside and just outside `DEFAULT_DECREMENT_BOUND`.
+"""
+function check_stalled_acceptance()
+    groups, inputs, alg = stacked_fit_inputs()
+    fit = only(first(IStack.stacked_fit(groups,inputs,alg,CPU(),IdDict{Any,Any}();jacobian=AnalyticJacobian())))
+    for (step,accepted) in ((0.9IStack.DEFAULT_DECREMENT_BOUND,true),(1.1IStack.DEFAULT_DECREMENT_BOUND,false))
+        stalled = IStack.solver_outcome(OE.BatchNoDescent,3,OE.StopNone,step^2)
+        r = IStack.result(first(groups),first(inputs),1,fit.state,fit.covariance,fit.averaging_kernel,fit.modeled,stalled)
+        @test r.newton_decrement ≈ step && r.accepted == accepted
+    end
+end
+
 # Groups that the CPU fits with the dense per-sounding solver stay scene by
 # scene, so a batch size above one reproduces batch size one exactly.
 function check_stacked_cpu_solver_choice(; precision=Float64)
@@ -303,6 +317,7 @@ end
     check_stacked_retrieval(CPU())
     check_stacked_streaming(CPU())
     check_stacked_inference()
+    check_stalled_acceptance()
     check_first_guess(CPU())
     check_stacked_reflector(CPU())
     # The production precision against one-sounding solves.
