@@ -91,23 +91,24 @@ detector_weights(R::CachedNativeResponse) = R.matrix
     check_response_coverage(table_nm, R, wavelength_nm, doppler, name, window)
 
 Require the table `name` on the rest wavelengths `table_nm` to cover the
-window's detectors with their instrument response: beyond a table's ends the
-spectrum is held at the end value, so no detector may have more than
-`MAX_HELD_RESPONSE` of its response there. `R` is the response (detector ×
-`wavelength_nm`), at the nominal detector wavelengths and the Doppler factors
-`doppler` of the soundings.
+window's detectors with their instrument response. Beyond a table's ends the
+spectrum is held at the end value. One node spacing of the table is allowed,
+as for a table on the instrument grid under a Doppler shift; farther out no
+detector may have more than `MAX_HELD_RESPONSE` of its response. `R` is the
+response (detector × `wavelength_nm`), at the nominal detector wavelengths and
+the Doppler factors `doppler` of the soundings.
 """
 function check_response_coverage(table_nm::AbstractVector,R,wavelength_nm::AbstractVector,doppler,name,w)
-    tolerance = SPECTRAL_SUPPORT_ULPS*eps(last(wavelength_nm))
-    lower, upper = first(table_nm)*maximum(doppler), last(table_nm)*minimum(doppler)
-    below = searchsortedfirst(wavelength_nm,lower-tolerance)-1
-    above = searchsortedlast(wavelength_nm,upper+tolerance)+1
+    first_step, last_step = table_nm[begin+1]-table_nm[begin], table_nm[end]-table_nm[end-1]
+    lower, upper = (table_nm[begin]-first_step)*maximum(doppler), (table_nm[end]+last_step)*minimum(doppler)
+    below = searchsortedfirst(wavelength_nm,lower)-1
+    above = searchsortedlast(wavelength_nm,upper)+1
     outside = [1:below;above:length(wavelength_nm)]
     isempty(outside) && return nothing
     held = maximum(sum(abs,view(detector_weights(R),:,outside);dims=2))
     held <= MAX_HELD_RESPONSE || throw(ArgumentError(
-        "the $name table of window $(w.id) covers only $lower to $upper nm at the instrument, and $(round(100held;digits=1)) % of a " *
-        "detector's response lies outside; extend the table toward the instrument grid $(first(wavelength_nm)) to $(last(wavelength_nm)) nm"))
+        "the $name table of window $(w.id) spans only $(first(table_nm)) to $(last(table_nm)) nm, and $(round(100held;digits=1)) % of a " *
+        "detector's response lies outside; extend the table to cover the instrument grid $(first(wavelength_nm)) to $(last(wavelength_nm)) nm"))
     return nothing
 end
 
@@ -593,23 +594,16 @@ function read_window(g,w,states,::Type{T},sources; frame=0, footprint=0, soundin
     centered_solar_wl = centered(solar_wl)
     check_centered_solar_grid(sources.solar,centered_solar_wl)
     checked_interpolation_grid(centered_solar_wl,"$(w.id) solar wavelength grid")
+    # A fixed detector selection and states that move wavelengths need a table over its whole `support`.
+    check_table(table_nm,name,doppler,moves,support) = fixed_pixels || calibrated || moves ?
+        check_spectral_support(table_nm,support(),name;fixed=fixed_pixels,reach=stencil_reach(sources.interpolant)) :
+        check_response_coverage(table_nm,R,λ,doppler,name,w)
     # Flat or unused inputs have no spectral edge dependence.
-    if spectrally_varies(solar)
-        if fixed_pixels || calibrated
-            check_spectral_support(solar_wl, solar_spectral_support(λ,w,states,priors,solar_to_instrument,T), "solar";
-                                   fixed=fixed_pixels, reach=stencil_reach(sources.interpolant))
-        else
-            check_response_coverage(solar_wl,R,λ,solar_to_instrument,"solar",w)
-        end
-    end
-    if layer_depth_varies(fixed,coefficients,reflector_layer_depth,reflector_layer_curvature)
-        if fixed_pixels || calibrated || shifts_absorption_wavelength(states)
-            check_spectral_support(abs_wl, absorption_spectral_support(λ,w,states,s->priors[s.id].upper,tel,T), "gas";
-                                   fixed=fixed_pixels, reach=stencil_reach(sources.interpolant))
-        else
-            check_response_coverage(abs_wl,R,λ,tel,"absorption",w)
-        end
-    end
+    spectrally_varies(solar) && check_table(solar_wl,"solar",solar_to_instrument,false,
+        () -> solar_spectral_support(λ,w,states,priors,solar_to_instrument,T))
+    layer_depth_varies(fixed,coefficients,reflector_layer_depth,reflector_layer_curvature) &&
+        check_table(abs_wl,"gas",tel,shifts_absorption_wavelength(states),
+                    () -> absorption_spectral_support(λ,w,states,s->priors[s.id].upper,tel,T))
     pixel = isnothing(mapped) ? Int[] : scene_vector(Int,mapped[sel])
     detector_ids = isempty(pixel) ? sel : pixel
     flag = has_sample(g,:detector_flag) ? scene_vector(Int,sample(g,:detector_flag)[sel]) : Int[]
