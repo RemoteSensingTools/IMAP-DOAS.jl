@@ -4,10 +4,10 @@
 using Test, IMAPDOAS
 
 const COMMAND = joinpath(@__DIR__, "..", "bin", "imap-doas")
-"""Exit status, standard output and standard error of `imap-doas args...`."""
-function command_line(args...)
+"""Exit status, standard output and standard error of `imap-doas args...` with the environment variables `env`."""
+function command_line(args...; env=())
     out, err = IOBuffer(), IOBuffer()
-    process = run(pipeline(ignorestatus(`$(Base.julia_cmd()) --project=$(Base.active_project()) $COMMAND $args`);
+    process = run(pipeline(ignorestatus(addenv(`$(Base.julia_cmd()) --project=$(Base.active_project()) $COMMAND $args`,env...));
                            stdout=out, stderr=err))
     return (; status=process.exitcode, out=String(take!(out)), err=String(take!(err)))
 end
@@ -18,7 +18,10 @@ end
         @test help.status == 0 && occursin("usage: imap-doas", help.out) && isempty(help.err)
         missing_file = command_line("run", joinpath(dir, "missing.toml"))
         @test missing_file.status == 1 && isempty(missing_file.out)
-        @test missing_file.err == "imap-doas: no such file: $(joinpath(dir, "missing.toml"))\n"
+        @test startswith(missing_file.err, "imap-doas: no such file: $(joinpath(dir, "missing.toml"))\n")
+        @test occursin("IMAPDOAS_STACK_TRACE=1", missing_file.err) && !occursin("Stacktrace", missing_file.err)
+        traced = command_line("run", joinpath(dir, "missing.toml"); env=("IMAPDOAS_STACK_TRACE" => "1",))
+        @test traced.status == 1 && occursin("no such file", traced.err) && occursin("Stacktrace", traced.err)
         # Pinned bug: a run file with this format always failed, because nothing had loaded NCDatasets.
         recipe = joinpath(@__DIR__, "..", "examples", "spectroscopy", "recipe.toml")
         run_file = joinpath(dir, "run.toml")

@@ -43,7 +43,7 @@ the outcome from the exit status:
 | 2 | The product is written, but no fit in it was accepted. `status` and `<group>__status` say why. |
 
 An error in the input, such as a wrong key or a missing file, prints its message only. To see where such an error arose,
-call `IMAPDOAS.main(["run", "FILE.toml"])` in Julia. Any other error prints its stack trace.
+run the command with `IMAPDOAS_STACK_TRACE=1` in the environment. Any other error prints its stack trace.
 
 `product_qa` answers another question: `passed` says that every value fits its declared variable. A product
 without a single accepted fit can pass.

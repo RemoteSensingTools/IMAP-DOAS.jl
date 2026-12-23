@@ -3,6 +3,8 @@
 
 """Exit status of a run whose product holds no accepted fit. The product is written."""
 const NO_ACCEPTED_FIT_STATUS = 2
+"""Environment variable that makes the command line print the stack trace of an input error as well."""
+const STACK_TRACE_VARIABLE = "IMAPDOAS_STACK_TRACE"
 const COMMAND_LINE_HELP = """
     usage: imap-doas {validate|inspect|run} FILE.toml
 
@@ -13,7 +15,10 @@ const COMMAND_LINE_HELP = """
     Exit status:
       0  done; for run, the product holds at least one accepted fit
       1  error
-      2  the run finished and wrote its product, but no fit in it was accepted"""
+      2  the run finished and wrote its product, but no fit in it was accepted
+
+    An error in the input prints its message only; with $STACK_TRACE_VARIABLE=1 in the environment
+    it prints its stack trace too."""
 
 """
     main(args) -> status
