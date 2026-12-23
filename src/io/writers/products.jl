@@ -18,7 +18,7 @@ mutable struct ColumnarSink{O<:ColumnarOutput,W<:RetrievalIO.ProductWriter,A<:As
     const output::O
     const description::ProductDescription
     const final_path::String
-    const path::String
+    const path::String             # where it is written (`write_output`), and its spectra table
     const spectra_path::String
     const nrows::Int
     const rows_per_batch::Int
@@ -39,51 +39,26 @@ function ColumnarSink(o::ColumnarOutput, d::ProductDescription, final_path, path
 end
 outcomes(s::ColumnarSink) = s.assembler.outcomes
 
-"""Path of the spectra table next to a main product path (`orbit.nc` -> `orbit.spectra.nc`)."""
-spectra_table_path(path::AbstractString) = (p = splitext(path); string(p[1], ".", SPECTRA_FILE_TAG, p[2]))
-temporary_product_path(path) = joinpath(dirname(path), string(".", basename(path), ".partial-", getpid(), "-", time_ns()))
-companion_paths(s::ColumnarSink) = ((s.spectra_path, spectra_table_path(s.final_path)),)
-
 function with_product(f, o::ColumnarOutput, r)
-    mkpath(dirname(r.output))
-    description = describe_product(r, o)
-    sink = ColumnarSink(o, description, r.output, temporary_product_path(r.output), expected_soundings(r, r.scene), read_l1b(r))
-    for (_, final) in companion_paths(sink)
-        ispath(final) && throw(ArgumentError("output already exists: $final"))
+    x = write_output(r.output; companion=spectra_table_path) do partial
+        sink = ColumnarSink(o, describe_product(r, o), r.output, partial, expected_soundings(r, r.scene), read_l1b(r))
+        try
+            f(sink)
+            sink.finished || throw(ArgumentError("columnar product $(r.output) was not finished (finish_product!)"))
+        finally
+            release_writer!(sink)
+        end
+        outcomes(sink).violations
     end
-    try
-        f(sink)
-        move_into_place!(sink)
-    finally
-        discard_partial!(sink)
-    end
-    x = outcomes(sink).violations
     violation_count(x) == 0 || throw(ProductSchemaViolation(r.output, x.counts))
     return r.output
 end
 
-# Companions first, the main product last: a main product in place always has its companions.
-function move_into_place!(s::ColumnarSink)
-    s.finished || throw(ArgumentError("columnar product $(s.final_path) was not finished (finish_product!)"))
-    moved = String[]
-    try
-        for (partial, final) in companion_paths(s)
-            ispath(partial) || continue
-            mv(partial, final)
-            push!(moved, final)
-        end
-        mv(s.path, s.final_path)
-    catch
-        foreach(p -> rm(p; force=true, recursive=true), moved)
-        rethrow()
-    end
-end
-function discard_partial!(s::ColumnarSink)
+"""Stop the writer tasks of a product that failed (a finished product has none left)."""
+function release_writer!(s::ColumnarSink)
     isnothing(s.background) || RetrievalIO.abandon(s.background)
     s.background = nothing
-    for p in (s.path, first.(companion_paths(s))...)
-        ispath(p) && rm(p; recursive=true)
-    end
+    return s
 end
 
 product_attributes(s::ColumnarSink) = s.attributes

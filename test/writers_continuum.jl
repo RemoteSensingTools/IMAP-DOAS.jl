@@ -155,6 +155,11 @@ IMAPDOAS.prepare_interpolant(::HeldLinear, grid, lengths, values) =
 IMAPDOAS.interpolant_value(::HeldLinear, grid, prepared, k, f, b) =
     IMAPDOAS.interpolant_value(IMAPDOAS.LinearInterpolant(), grid, prepared, k, f, b)
 
+"""A product format that writes a part of its file and fails."""
+struct FullDisk <: RetrievalIO.ProductFormat end
+RetrievalIO.create(::FullDisk, path::AbstractString, schema::RetrievalIO.ProductSchema, nrows::Integer) =
+    (write(path, "half a file"); error("disk full"))
+
 """A columnar product whose run recorded `scheme` as its spectral interpolation."""
 function product_recording(run, scheme)
     scenes = prepare(run)
@@ -251,6 +256,11 @@ end
             touch(joinpath(sampled, "extra"))
             @test IMAPDOAS.content_sha256(RetrievalIO.ZarrStore(), sampled) != back("product_sha256")[2]
             rm(joinpath(sampled, "extra"))
+            # Pinned bug: a catalog that failed half-way stayed at its path and blocked the next try.
+            retried = joinpath(dir, "retried.nc")
+            @test_throws "disk full" write_catalog(FullDisk(), retried, entries)
+            @test !ispath(retried)
+            @test isfile(write_catalog(RetrievalIO.CDF5(), retried, entries))
         end
 
         @testset "a scene SIF shape is flagged, not stored" begin

@@ -17,6 +17,7 @@ import OptimalEstimationRetrievals as OE
 import AtmosphericAbsorption as AA
 import RetrievalIO
 import Dates
+using FileWatching.Pidfile: trymkpidlock
 # Loaded for its RetrievalIO extension: Blosc codecs for Zarr products.
 import Blosc
 
@@ -140,6 +141,7 @@ include("io/writers/columns.jl")
 include("io/writers/extraction.jl")
 include("io/writers/l1b.jl")
 include("io/writers/assembly.jl")
+include("io/writers/output_files.jl")
 include("io/writers/products.jl")
 include("io/writers/readers.jl")
 include("io/writers/catalog.jl")

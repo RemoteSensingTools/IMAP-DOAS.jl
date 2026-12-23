@@ -5,7 +5,8 @@
 # Recipes beyond one plain window (a fire-only K I line with a detection
 # screen, column ratios with cloud decisions) declare every value too. A run of
 # prepared scenes fitted in chunks delivers the fits of one-by-one fitting, in
-# order.
+# order. An output path is written by one run at a time, holds a complete file or
+# none, and is never replaced; the command line says whether a fit was accepted.
 
 using Test, IMAPDOAS, HDF5, LinearAlgebra
 const IM = IMAPDOAS
@@ -20,7 +21,8 @@ const WIDE_FRAME = 4            # sampled on a coarser detector grid: fewer pixe
 # Chunked and one-by-one fits of a sounding, in posterior σ: a stacked solve sums in another order.
 const CHUNKED_FIT_TOL = 1e-8
 
-function writer_scene(dir; frames=WRITER_FRAMES, offset=0.0, name="observations.h5", window="red", radiance_scale_photons=nothing)
+function writer_scene(dir; frames=WRITER_FRAMES, offset=0.0, name="observations.h5", window="red", radiance_scale_photons=nothing,
+                      noise=0.001, observations=1)
     science = joinpath(dir, window == "red" ? "science.toml" : "science-$window.toml")
     write(science, """
         recipe_version=1
@@ -43,8 +45,8 @@ function writer_scene(dir; frames=WRITER_FRAMES, offset=0.0, name="observations.
             obs["detector_nm"] = λ
             obs["response"] = Matrix{Float64}(LinearAlgebra.I, length(λ), length(λ))
             obs["solar"] = solar
-            obs["radiance"] = (0.8 + 0.01frame + offset) .* solar .+ 0.01
-            obs["noise_sigma"] = fill(0.001, length(λ))
+            obs["radiance"] = repeat((0.8 + 0.01frame + offset) .* solar .+ 0.01, 1, observations)
+            obs["noise_sigma"] = fill(noise, length(λ), observations)
             isnothing(radiance_scale_photons) || (obs["radiance_scale_photons"] = radiance_scale_photons)
         end
     end
@@ -227,6 +229,34 @@ end
                 ColumnarOutput(RetrievalIO.CDF5(); pixel_capacity=Dict("blue" => 3)))
             @test_throws ArgumentError IM.product_output(Dict{String,Any}("format" => "netcdf", "omit" => ["state"]))
             @test IM.product_output(Dict{String,Any}("format" => "netcdf", "omit" => ["prior_trace"])).omit == (IM.PriorTraceContent(),)
+        end
+
+        @testset "an output path holds one complete file or none" begin
+            path = joinpath(dir, "one-writer.nc")
+            hidden() = filter(startswith(".one-writer.nc"), readdir(dir))
+            # A second run stops before its work while the first one writes, and does not touch its files.
+            IM.write_output(path) do partial
+                write(partial, "first")
+                @test_throws "another run is writing" IM.write_output(p -> write(p, "second"), path)
+            end
+            @test read(path, String) == "first" && isempty(hidden())
+            @test_throws "already exists" IM.write_output(p -> write(p, "second"), path)
+            rm(path)
+            # A file that appears during a run is not replaced.
+            @test_throws "exists" IM.write_output(path) do partial
+                write(partial, "second")
+                write(path, "first")
+            end
+            @test read(path, String) == "first" && isempty(hidden())
+            rm(path)
+            # A killed run leaves its files behind; once its lock file is old, they do not stop a new run.
+            write(joinpath(dir, ".one-writer.nc.partial-1-1"), "killed")
+            lock = IM.output_lock_path(path)
+            write(lock, "$(getpid()) $(gethostname())")
+            @test_throws "another run is writing" IM.write_output(p -> write(p, "new"), path)
+            run(`touch -t 202001010000 $lock`)
+            @test_logs (:warn, r"stale") IM.write_output(p -> write(p, "new"), path)
+            @test read(path, String) == "new" && hidden() == [".one-writer.nc.partial-1-1"]
         end
 
         @testset "odd names" begin

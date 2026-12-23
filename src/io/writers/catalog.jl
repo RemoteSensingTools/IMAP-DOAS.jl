@@ -18,7 +18,7 @@ or "").
 function catalog_entry(format::RetrievalIO.ProductFormat, path::AbstractString)
     p = ColumnarProduct(format, path)
     a = p.attributes
-    written = stored(p, RetrievalIO.ROW_WRITTEN_VARIABLE) .== RetrievalIO.ROW_WRITTEN
+    written = written_rows(p)
     spectra = string(get(a, "spectra_file", ""))
     text(key) = string(get(a, key, ""))
     count_of(key) = Int64(get(a, key, CATALOG_INT_FILL))
@@ -29,13 +29,14 @@ function catalog_entry(format::RetrievalIO.ProductFormat, path::AbstractString)
         spectra_sha256=isempty(spectra) ? "" : content_sha256(format, joinpath(dirname(path), spectra)),
         orbit=count_of("orbit"), time_start=extreme(minimum, time), time_end=extreme(maximum, time),
         latitude_min=extreme(minimum, latitude), latitude_max=extreme(maximum, latitude), longitude_min=west, longitude_max=east,
-        rows=Int64(length(written)), rows_written=Int64(count(written)),
-        rows_fitted=rows_with(p, written, "fit_present"), rows_accepted=rows_with(p, written, "accepted"),
+        rows=Int64(length(written)), rows_written=Int64(count(written)), fit_counts(p, written)...,
         product_qa=text("product_qa"), schema_violation_count=count_of("schema_violation_count"),
         schema_version=text("schema_version"), schema_sha256=text("schema_sha256"), date_created=text("date_created"),
         (Symbol(k) => text(k) for k in CATALOG_PROVENANCE_ATTRIBUTES)...)
 end
 
+"""Which rows of a product were written."""
+written_rows(p::ColumnarProduct) = stored(p, RetrievalIO.ROW_WRITTEN_VARIABLE) .== RetrievalIO.ROW_WRITTEN
 """Finite values over the written rows of every stored variable of `names` (footprint bounds and the coordinate)."""
 function written_values(p::ColumnarProduct, written, names...)
     values = Float64[]
@@ -62,6 +63,9 @@ function longitude_extent(values)
     wrap = first(v) + 2HALF_TURN_DEGREES - last(v)
     return k == 0 || wrap >= gaps[k] ? (first(v), last(v)) : (v[k+1], v[k])
 end
+"""The number of written rows with a fit and with an accepted fit, in any fit group."""
+fit_counts(p::ColumnarProduct, written) =
+    (; rows_fitted=rows_with(p, written, "fit_present"), rows_accepted=rows_with(p, written, "accepted"))
 """
 Written rows with `field` set in any fit group; fill where the product does not
 say (no `fit_groups`, or any group without the variable: a partial count would
@@ -86,7 +90,8 @@ end
     write_catalog(format, path, entries) -> path
 
 Write catalog rows (`catalog_entry`) as a table with one row per product
-along `$CATALOG_ROW_DIMENSION`.
+along `$CATALOG_ROW_DIMENSION`. The file appears at `path` when it is
+complete; an existing file is an error.
 """
 function write_catalog(format::RetrievalIO.ProductFormat, path::AbstractString, entries::AbstractVector{<:NamedTuple})
     isempty(entries) && throw(ArgumentError("a catalog needs at least one product"))
@@ -97,17 +102,19 @@ function write_catalog(format::RetrievalIO.ProductFormat, path::AbstractString, 
         attributes=Dict{String,Any}("title" => "IMAP-DOAS columnar product catalog", "Conventions" => COLUMNAR_CONVENTIONS,
                                     "catalog_version" => CATALOG_VERSION, "product_tree_hash" => CATALOG_TREE_HASH,
                                     "date_created" => Dates.format(Dates.now(Dates.UTC), COLUMNAR_DATE_FORMAT)))
-    w = RetrievalIO.create(format, path, schema, length(entries))
-    try
-        b = RetrievalIO.RowBatch(schema, collect(eachindex(entries)))
-        for (j, e) in enumerate(entries), k in keys_
-            RetrievalIO.set_row!(b, schema, String(k), j, getfield(e, k))
+    b = RetrievalIO.RowBatch(schema, collect(eachindex(entries)))
+    for (j, e) in enumerate(entries), k in keys_
+        RetrievalIO.set_row!(b, schema, String(k), j, getfield(e, k))
+    end
+    write_output(path) do partial
+        w = RetrievalIO.create(format, partial, schema, length(entries))
+        try
+            RetrievalIO.write_rows!(w, b)
+            RetrievalIO.finalize!(w)
+        catch
+            RetrievalIO.abort!(w)
+            rethrow()
         end
-        RetrievalIO.write_rows!(w, b)
-        RetrievalIO.finalize!(w)
-    catch
-        RetrievalIO.abort!(w)
-        rethrow()
     end
     return path
 end

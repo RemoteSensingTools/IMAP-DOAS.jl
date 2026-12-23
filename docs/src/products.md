@@ -444,12 +444,17 @@ if p + "averaging_kernel" in ds:
 ds.close()
 ```
 
-### Interrupted runs
+### Interrupted runs and two runs with one output
 
-A columnar product is written to a hidden `.partial` name and moved into
-place when the run completes; a failed run removes it. The CDF-5 format itself stays readable when a process dies: rows
+A columnar product, or a catalog, is written to a hidden name (`.orbit.nc.partial-…`) and moved into
+place when it is complete. It never replaces an existing file, and a failed run removes the hidden file. The CDF-5 format itself stays readable when a process dies: rows
 written so far have `row_written = 1`, and `RetrievalIO.reopen` can continue
-it.
+it. A killed run leaves its hidden file behind. No later run uses it, so delete it when you do not need it.
+
+While a run writes `orbit.nc` it holds the lock file `.orbit.nc.lock` beside it. A second run with the same
+output stops at once instead of after its fits, also when it runs on another computer that shares the
+directory. The lock file of a killed run stops counting by itself: after one minute on the same computer,
+after five minutes on another one. To rerun earlier, delete the lock file.
 
 ### Measured cost
 

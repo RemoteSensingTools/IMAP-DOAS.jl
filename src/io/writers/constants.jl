@@ -33,6 +33,12 @@ const SPECTRA_ROW_DIMENSION = "spectrum"
 const SPECTRA_ROW_INDEX_VARIABLE = "sounding_row"
 """Per-spectrum bitmask saying why a spectrum was kept (see `SPECTRA_SELECTION_BITS`)."""
 const SPECTRA_SELECTION_VARIABLE = "selection_reason"
+"""
+A run renews its output's lock file every half of this time. A lock file left by a killed run counts as
+abandoned after this time on the same computer, and after five times this time on another computer or
+if another process has the run's process ID.
+"""
+const OUTPUT_LOCK_STALE_SECONDS = 60
 """Suffix that turns a main product path (`orbit.nc`) into its spectra table (`orbit.spectra.nc`)."""
 const SPECTRA_FILE_TAG = "spectra"
 
