@@ -21,6 +21,8 @@ Recipe IDs may contain '.', '+' and '_', but not this separator."""
 const COLUMNAR_NAME_SEPARATOR = "__"
 """Joins the windows of a fit group into its name (`a+b`)."""
 const FIT_GROUP_SEPARATOR = "+"
+"""Axis of a scene file's `radiance` (detector × observation) that counts the observations (docs/scene.md)."""
+const OBSERVATION_AXIS = 2
 """Spectrum of a scene that columnar products hold (they hold one per scene)."""
 const COLUMNAR_FIT_INDEX = 1
 """`date_created`: ISO 8601 UTC to the second (fixed length, so that headers differ only in its digits)."""

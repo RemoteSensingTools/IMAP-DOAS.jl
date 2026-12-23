@@ -231,6 +231,12 @@ end
             @test IM.product_output(Dict{String,Any}("format" => "netcdf", "omit" => ["prior_trace"])).omit == (IM.PriorTraceContent(),)
         end
 
+        @testset "several observations in one sounding are an error before the first fit" begin
+            _, columns = writer_scene(dir; name="columns.h5", observations=2)
+            @test_throws "holds 2 observations" run_retrieval(job("columns.nc"; scene=columns))
+            @test !ispath(joinpath(dir, "columns.nc"))
+        end
+
         @testset "an output path holds one complete file or none" begin
             path = joinpath(dir, "one-writer.nc")
             hidden() = filter(startswith(".one-writer.nc"), readdir(dir))

@@ -44,8 +44,8 @@ A columnar product has one variable per quantity with a `sounding` dimension
 (the slowest axis: last in Julia, first in C/NumPy). Row `i` (0-based
 `i - 1` in NumPy) is the `i`-th acquisition slot of the run in delivery order;
 `read_fit`, `continuum_model` and the `sounding_index` of `explain_prior` count
-rows from 1. A row holds the fit of one spectrum; a second spectrum in one
-scene is a schema violation (see below). The number of rows
+rows from 1. A row holds the fit of one spectrum; a scene file with several
+observation columns in one sounding is an error before the first fit. The number of rows
 is known before the run (frames × footprints of the L1B selection, or the
 soundings of a scene file), so the file is preallocated and rows are written
 in batches while the retrieval goes on.
@@ -199,7 +199,7 @@ thresholds keep their earlier names `potassium_quick_leave_one_out_snr` and
 
 **Values that do not fit their declaration are errors.** A state the group
 does not declare, more pixels than a window's capacity, an integer out of
-range, an unknown status label or a second spectrum in one scene leave fill at
+range or an unknown status label leave fill at
 that place and are counted. The run completes, writes
 `schema_violation_count`, `schema_violations` (per variable counts and
 examples, TOML) and `product_qa = "failed: schema violations"`, moves the

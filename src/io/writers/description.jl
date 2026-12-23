@@ -327,6 +327,7 @@ function describe_product(r, o::ColumnarOutput)
     foreach(s -> check_id(s.id, "state ID"), recipe.states)
     unknown = setdiff(keys(o.pixel_capacity), [w.id for w in recipe.windows])
     isempty(unknown) || throw(ArgumentError("product.pixel_capacity names unknown windows $(collect(unknown))"))
+    check_one_observation(r.scene, recipe)
     spectra_kept = keeps_spectra(o.spectra)
     units = Dict(w.id => radiance_units(r.scene, w) for w in recipe.windows)
     groups = map(possible_groups(recipe)) do (name, ix)
@@ -360,6 +361,23 @@ function describe_product(r, o::ColumnarOutput)
     add_coordinates!(fields, main.schema)
     spectra = spectra_table_description(groups)
     return ProductDescription(groups, sounding, main, spectra, RetrievalIO.schema_fingerprint(main.schema))
+end
+
+"""
+    check_one_observation(input, recipe)
+
+A product row holds one spectrum per window, so a scene file whose soundings hold several observation
+columns is an error before anything is fitted.
+"""
+check_one_observation(::OCOInput, recipe) = nothing
+check_one_observation(path::AbstractString, recipe) = h5open(path, "r") do f
+    for node in scene_nodes(f), w in recipe.windows
+        key = "windows/$(w.id)/radiance"
+        haskey(node, key) || continue
+        columns = size(node[key], OBSERVATION_AXIS)
+        columns == 1 || throw(ArgumentError("$path: $(rstrip(HDF5.name(node), '/'))/$key holds $columns observations (detector × " *
+            "observation), and a product holds one per sounding. Give each observation its own group soundings/<key>"))
+    end
 end
 
 keeps_spectra(::NoSpectra) = false
