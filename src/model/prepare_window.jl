@@ -97,7 +97,7 @@ spectrum is held at the end value, so no detector may have more than
 `wavelength_nm`), at the nominal detector wavelengths and the Doppler factors
 `doppler` of the soundings.
 """
-function check_response_coverage(table_nm,R,wavelength_nm,doppler,name,w)
+function check_response_coverage(table_nm::AbstractVector,R,wavelength_nm::AbstractVector,doppler,name,w)
     tolerance = SPECTRAL_SUPPORT_ULPS*eps(last(wavelength_nm))
     lower, upper = first(table_nm)*maximum(doppler), last(table_nm)*minimum(doppler)
     below = searchsortedfirst(wavelength_nm,lower-tolerance)-1
