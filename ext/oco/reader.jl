@@ -312,7 +312,8 @@ function native_band(orbit::NativeOCOOrbit, band::Integer, footprint, frame)
     percent = max_signal / I.OCO_NOISE_PERCENT_SCALE
     noise = map(eachindex(radiance)) do pixel
         r, photon, background = radiance[pixel], snr[1, pixel], snr[2, pixel]
-        if isfinite(r) && r < saturation && 0 <= photon < Inf && 0 <= background < Inf
+        # The L1B fill has no noise, so no policy that keeps signed radiance can take it for a dark channel.
+        if isfinite(r) && r != I.OCO_L1B_FILL && r < saturation && 0 <= photon < Inf && 0 <= background < Inf
             return percent * sqrt(abs(r / percent) * photon^2 + background^2)
         end
         return Inf

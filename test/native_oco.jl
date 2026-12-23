@@ -538,6 +538,8 @@ function fixture_native_window(recipe,input,window,detector,band,atmosphere,geom
     NativeExtension.native_window_input(recipe,input,window,detector,band,atmosphere,geometry,metadata;precision=T)
 end
 
+const NATIVE_FILL_PIXEL = 820
+
 function check_native_optics(job,::Type{T}) where T
     extension = NativeExtension
     run = I.Run(job.recipe,job.recipe_path,job.scene,job.output,I.CPU(),T)
@@ -555,6 +557,8 @@ function check_native_optics(job,::Type{T}) where T
 
         detector = cache[(1,window.id)]
         band = extension.native_band(orbit,detector.number,1,1)
+        # The L1B fill is no measurement under any quality policy: a signed radiance near zero would pass for a dark channel.
+        @test band.radiance[NATIVE_FILL_PIXEL] == I.OCO_L1B_FILL && band.noise[NATIVE_FILL_PIXEL] == Inf
         band_type = extension.NativeBand{eltype(band.flags)}
         profile = extension.native_profile(orbit,1,1;band=detector.number,atmosphere)
         atm = extension.normalize_native_atmosphere(extension.native_atmosphere(atmosphere,profile,obs))
@@ -593,6 +597,7 @@ end
         l1,met = joinpath(dir,"obs.h5"),joinpath(dir,"met.nc4")
         ids = offline_l1(l1)
         offline_met(met,ids;reduced=true)
+        h5open(f -> f["SoundingMeasurements/radiance_o2"][NATIVE_FILL_PIXEL,1,1] = I.OCO_L1B_FILL,l1,"r+")
         job = write_run(dir,l1,met,[1],[1];workers=1)
         check_native_optics(job,Float64)
         extended_tests(() -> check_native_optics(job,Float32))
