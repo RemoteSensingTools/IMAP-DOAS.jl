@@ -14,7 +14,7 @@ InstrumentOperator = {url = "https://github.com/RemoteSensingTools/InstrumentOpe
 OptimalEstimationRetrievals = {url = "https://github.com/RemoteSensingTools/OptimalEstimationRetrievals.jl.git", rev = "9453259fe5169f7e5233e42554ff49abab5c7821"}
 
 [compat]
-AtmosphericAbsorption = "0.2.2"
+AtmosphericAbsorption = "0.2.3"
 CUDA = "5"
 HDF5 = "0.17"
 InstrumentOperator = "0.1.4"

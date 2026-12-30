@@ -14,5 +14,5 @@ OptimalEstimationRetrievals = {url = "https://github.com/RemoteSensingTools/Opti
 RetrievalIO = {path = "../../lib/RetrievalIO"}
 
 [compat]
-AtmosphericAbsorption = "0.2.2"
+AtmosphericAbsorption = "0.2.3"
 OptimalEstimationRetrievals = "0.1.1"

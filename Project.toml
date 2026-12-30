@@ -32,7 +32,7 @@ IMAPDOASInstrumentOperatorExt = "InstrumentOperator"
 
 [compat]
 Adapt = "4"
-AtmosphericAbsorption = "0.2.2"
+AtmosphericAbsorption = "0.2.3"
 Blosc = "0.7"
 Dates = "1"
 CUDA = "5"

@@ -10,7 +10,7 @@ IMAPDOAS = {path = ".."}
 OptimalEstimationRetrievals = {url = "https://github.com/RemoteSensingTools/OptimalEstimationRetrievals.jl.git", rev = "9453259fe5169f7e5233e42554ff49abab5c7821"}
 
 [compat]
-AtmosphericAbsorption = "0.2.2"
+AtmosphericAbsorption = "0.2.3"
 Documenter = "1"
 DocumenterVitepress = "0.2.7"
 IMAPDOAS = "0.1"

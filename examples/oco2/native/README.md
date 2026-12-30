@@ -12,7 +12,7 @@ julia --project=examples/oco2/native examples/oco2/native/stage.jl "$L1B" "$MET"
 julia --project=examples/oco2/native bin/imap-doas run my-orbit/run.toml
 ```
 
-The staging step writes the example TOMLs to a new directory and obtains the Toon and HITRAN line lists through AtmosphericAbsorption.jl. It records paths to your existing mission files. Run one staging command at a time: they share the line-list cache of AtmosphericAbsorption.jl, and a second download at the same time can leave a list incomplete. To use already available spectroscopy, copy the two TOMLs and set their paths directly. The default selections refer to frames 5305 and 5306 of `oco2_L1bScND_58704a_250715_B11213r_250811204620.h5`. For other granules change or omit the frame selection.
+The staging step writes the example TOMLs to a new directory and obtains the Toon and HITRAN line lists through AtmosphericAbsorption.jl. It records paths to your existing mission files. To use already available spectroscopy, copy the two TOMLs and set their paths directly. The default selections refer to frames 5305 and 5306 of `oco2_L1bScND_58704a_250715_B11213r_250811204620.h5`. For other granules change or omit the frame selection.
 
 For a result with native detector radiances, plot one sounding by its full ID.
 
